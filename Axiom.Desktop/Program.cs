@@ -1,0 +1,50 @@
+using Avalonia;
+using Malx_AI;
+
+namespace Axiom.Desktop;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        // On Windows this app runs for development only. Without its own folder it would open the WPF app's profile.
+        if (OperatingSystem.IsWindows() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AXIOM_DATA_DIR")))
+        {
+            Console.Error.WriteLine("Set AXIOM_DATA_DIR to a test folder before running this build on Windows.");
+            return 2;
+        }
+        using InstanceLock? instance = InstanceLock.TryTake(AppDataPaths.Root);
+        if (instance == null)
+        {
+            Console.Error.WriteLine("Axiom is already running.");
+            return 1;
+        }
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+}
+
+/// <summary>One running copy per data folder. The system releases the lock even when the app crashes.</summary>
+internal sealed class InstanceLock : IDisposable
+{
+    private readonly FileStream _file;
+
+    private InstanceLock(FileStream file) => _file = file;
+
+    public static InstanceLock? TryTake(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        try
+        {
+            return new(new FileStream(Path.Combine(folder, "axiom.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    public void Dispose() => _file.Dispose();
+}

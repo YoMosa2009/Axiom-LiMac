@@ -25,6 +25,7 @@ using LLama;
 using LLama.Common;
 using LLama.Sampling;
 using LLama.Transformers;
+using static Malx_AI.CloudChatPrompts;
 
 namespace Malx_AI
 {

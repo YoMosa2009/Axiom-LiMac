@@ -27,6 +27,8 @@ using LLama.Common;
 using LLama.Sampling;
 using LLama.Transformers;
 using Malx_AI.Mcp;
+using static Malx_AI.ChatReplyText;
+using static Malx_AI.CloudChatPrompts;
 
 namespace Malx_AI
 {
@@ -328,12 +330,6 @@ namespace Malx_AI
             "user inputs", "user enters", "ask the user", "prompt the user", "takes input"
         ];
 
-        private static readonly string[] CodingIntentPhrases =
-        [
-            "write", "code", "script", "function", "program", "generate", "build", "create", "implement",
-            "python", "javascript", "c#", "java", "html", "css", "sql", "debug", "fix this", "error", "bug"
-        ];
-
         private static readonly string[] PythonIntentPhrases =
         [
             "python", "python 3", "main.py", "online python compiler", "python compiler", "python interpreter"
@@ -377,24 +373,12 @@ namespace Malx_AI
         };
 
         private static readonly Regex LabeledInjectionBlockRegex = new(@"\[\[(?<label>[A-Z0-9 _-]+)\]\]\s*(?<body>[\s\S]*?)\s*\[\[END \k<label>\]\]", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex QwenThinkBlockStripRegex = new(@"<think>[\s\S]*?</think>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex LeadingBlankLinesRegex = new(@"^(?:[^\S\r\n]*\r?\n)+", RegexOptions.Compiled);
-        private static readonly Regex CloudHistoryBracketedMetadataBlockRegex = new(@"\[\[(?<label>WEB SEARCH RESULTS|PYTHON RESULT|CALCULATOR RESULTS|VERIFIED CONSTANTS|PRIOR COMPUTATION RESULTS|PYTHON EXECUTION RESULTS)\]\][\s\S]*?\[\[END \k<label>\]\]\s*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex CloudHistoryPlainMetadataBlockRegex = new(@"(?ims)^[ \t]*(?:WEB SEARCH RESULTS|PYTHON RESULT|CALCULATOR RESULTS|VERIFIED CONSTANTS|PRIOR COMPUTATION RESULTS|PYTHON EXECUTION RESULTS)(?::|\s*$)\s*(?:\r?\n)?[\s\S]*?(?=^[ \t]*(?:WEB SEARCH RESULTS|PYTHON RESULT|CALCULATOR RESULTS|VERIFIED CONSTANTS|PRIOR COMPUTATION RESULTS|PYTHON EXECUTION RESULTS)(?::|\s*$)|^\s*$|\z)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Multiline);
         private static readonly Regex DigitLetterMultiplicationRegex = new(@"(?<digit>\d)(?<letter>[A-Za-z])", RegexOptions.Compiled);
         private static readonly Regex CaretExponentRegex = new(@"(?<left>[A-Za-z0-9_\)\.]+)\s*\^\s*(?<right>[A-Za-z0-9_\(\.]+)", RegexOptions.Compiled);
         private static readonly Regex SqrtRegex = new(@"\bsqrt\s*(?=\(|[A-Za-z0-9])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex PiRegex = new(@"\bpi\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NumericOnlyLineRegex = new(@"^(?<value>-?\d+(?:\.\d+)?(?:[eE][\+\-]?\d+)?)$", RegexOptions.Compiled);
         private static readonly Regex NumericWithOptionalLabelRegex = new(@"^(?:(?<label>[^:=]+?)\s*[:=]\s*)?(?<value>-?\d+(?:\.\d+)?(?:[eE][\+\-]?\d+)?)(?<suffix>\s*[%A-Za-z/]+)?$", RegexOptions.Compiled);
-        // Plain text on purpose: a message bubble only switches to HTML rendering when its text
-        // looks like markdown, so an HTML placeholder was displayed literally, tags included.
-        private const string EmptyStrippedResponseNotice = "The model did not produce a response for this input.";
-
-        // Shown when the model streamed reasoning but no answer -- usually the whole token budget
-        // went to thinking. Naming that is far more actionable than "no response".
-        private const string ReasoningOnlyResponseNotice = "The model spent this turn on reasoning and returned no answer. Open \u201CView reasoning\u201D to see it, or turn Thinking off (or raise the response limit) and try again.";
-        private const string LocalMathLatexInstruction = "When writing mathematical expressions, use LaTeX notation. Use single dollar signs for inline math and double dollar signs for standalone equations on their own line.";
 
         // One steady heading: a rotating set of chatbot pleasantries ("I'm here to help") read as a
         // generic chat wrapper.

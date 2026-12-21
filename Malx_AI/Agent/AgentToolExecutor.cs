@@ -1054,6 +1054,10 @@ namespace Malx_AI.Agent
         /// </summary>
         private string? CommandScopeViolation(string command)
         {
+            // The scope check below only recognises Windows paths. Anywhere else it would miss a command
+            // that leaves the project folder, so no command runs there at all.
+            if (!OperatingSystem.IsWindows())
+                return "Commands are turned off on this system: Axiom cannot yet check that they stay inside the project folder.";
             if (_scope.EntireComputer || string.IsNullOrWhiteSpace(_scope.RootPath))
                 return null;
             if (!CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath, _scope.AllowsRead))

@@ -12,4 +12,4 @@ fi
 # A throwaway profile, and no real server key inherited by test runs.
 export AXIOM_DATA_DIR="$_root/.cache/profile"
 unset AXIOM_API_KEY
-export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1

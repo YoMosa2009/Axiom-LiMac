@@ -1,0 +1,108 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Axiom.Desktop.App" Name="Axiom" RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <!-- Brushes come from ThemeResources, under the same names as in the Windows app. -->
+      <FontFamily x:Key="AppUiFont">avares://Axiom/Assets/Fonts#Geist</FontFamily>
+      <!-- What the Fluent theme gives menus, tooltips and lists, which do not inherit from the window. -->
+      <FontFamily x:Key="ContentControlThemeFontFamily">avares://Axiom/Assets/Fonts#Geist</FontFamily>
+
+      <!-- Paths marked * are the Windows app's own. The others replace glyphs of Segoe Fluent Icons, which exists only on Windows. -->
+      <StreamGeometry x:Key="ChatIcon">M9,11 H5 L2,14 V7 A5,5 0 0 1 7,2 H9 A5,5 0 0 1 13,5 M16,14 L18,16 V10 A4,4 0 0 0 10,10 A4,4 0 0 0 14,14 Z</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="WorkplaceIcon">M5,5 L1,9 L5,13 M13,5 L17,9 L13,13 M11,2 L7,16</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="PersonaIcon">M8,8 A3,3 0 1 0 8,2 A3,3 0 1 0 8,8 M2,16 V14 A4,4 0 0 1 6,10 H9 M12,13 H17 M14.5,10.5 V15.5</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="CollapseIcon">M5.5,1 L1.5,5 L5.5,9</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="ExpandIcon">M1.5,1 L5.5,5 L1.5,9</StreamGeometry>
+      <StreamGeometry x:Key="PlusIcon">M7,1 V13 M1,7 H13</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="SkillsIcon">M7,1 L8.3,4.7 L12,3.4 L9.8,6.7 L13,9 L9,9 L9,13 L6.7,9.8 L3.4,12 L4.7,8.3 L1,7 L4.7,5.7 L3.4,2.2 L6.7,4.2 Z</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="PluginsIcon">M5,1 L9,1 L9,5 L13,5 L13,9 L9,9 L9,13 L5,13 L5,9 L1,9 L1,5 L5,5 Z</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="SendIcon">M7.5,13.2 V2.6 M2.6,7.5 L7.5,2.4 L12.4,7.5</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="ChevronIcon">M0,0 L8,0 L4,4.5 Z</StreamGeometry><!-- * -->
+      <StreamGeometry x:Key="SearchIcon">M6,1 A5,5 0 1 0 6,11 A5,5 0 1 0 6,1 M9.6,9.6 L13,13</StreamGeometry>
+      <StreamGeometry x:Key="CloseIcon">M1,1 L9,9 M9,1 L1,9</StreamGeometry>
+      <StreamGeometry x:Key="DownloadIcon">M7,1 V9 M3.5,5.8 L7,9.3 L10.5,5.8 M1.5,12.5 H12.5</StreamGeometry>
+      <StreamGeometry x:Key="ImportIcon">M7,9 V1 M3.5,4.2 L7,0.7 L10.5,4.2 M1.5,8 V12.5 H12.5 V8</StreamGeometry>
+      <StreamGeometry x:Key="SettingsIcon">M1,3.5 H8 M12,3.5 H13 M1,10.5 H2 M6,10.5 H13 M10,1.5 A2,2 0 1 0 10,5.5 A2,2 0 1 0 10,1.5 M4,8.5 A2,2 0 1 0 4,12.5 A2,2 0 1 0 4,8.5</StreamGeometry>
+      <StreamGeometry x:Key="MoreIcon">M1,1.5 H1.2 M6,1.5 H6.2 M11,1.5 H11.2</StreamGeometry>
+
+      <ControlTheme x:Key="QuietButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource DarkSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <ContentPresenter x:Name="PART_ContentPresenter" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}" />
+        </Style>
+        <Style Selector="^:pressed"><Setter Property="Opacity" Value="0.84" /></Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
+          <Setter Property="Opacity" Value="0.58" />
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+        <Setter Property="Background" Value="{DynamicResource PrimaryAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+        </Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
+          <Setter Property="Opacity" Value="1" />
+        </Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="PlainTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource NotebookTextBrush}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource PrimaryAccentBrush}" />
+        <Setter Property="MinHeight" Value="0" />
+        <Style Selector="^:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent" /></Style>
+        <Style Selector="^:focus /template/ Border#PART_BorderElement">
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="BorderThickness" Value="0" />
+        </Style>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="Path.icon">
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+      <Setter Property="StrokeThickness" Value="1.6" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
+    </Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /></Style>
+    <Style Selector="TextBox.field">
+      <Setter Property="Background" Value="{DynamicResource NotebookSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}" />
+      <Setter Property="SelectionBrush" Value="{DynamicResource PrimaryAccentBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+  </Application.Styles>
+</Application>

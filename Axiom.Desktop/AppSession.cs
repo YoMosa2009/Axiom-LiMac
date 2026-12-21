@@ -1,0 +1,88 @@
+using Axiom.Core;
+using Axiom.Core.Chat;
+using Axiom.Core.Platform;
+using Malx_AI;
+
+namespace Axiom.Desktop;
+
+/// <summary>What the windows share: the platform, the settings, the chats and the cloud connection.</summary>
+public sealed class AppSession
+{
+    public AppSession(PlatformServices platform, SettingsStore settings)
+    {
+        Platform = platform;
+        Settings = settings;
+        Chats = new ChatLibrary(new JsonChatPersistence());
+        Engine = new CloudChatEngine(Cloud);
+        string saved = settings.Get(SettingsStore.SelectedModelSetting);
+        if (Models.Any(model => model.Id == saved))
+            Engine.ModelId = saved;
+    }
+
+    public PlatformServices Platform { get; }
+    public SettingsStore Settings { get; }
+    public ChatLibrary Chats { get; }
+    public OpenRouterChatService Cloud { get; } = new();
+    public CloudChatEngine Engine { get; }
+
+    /// <summary>Raised when the model or the keys changed.</summary>
+    public event Action? ModelChanged;
+
+    /// <summary>The keys in use, held in memory only.</summary>
+    public string OpenRouterKey { get; private set; } = string.Empty;
+    public string ServerKey { get; private set; } = string.Empty;
+
+    /// <summary>Reads the saved keys. Off the UI thread, because a locked key store first asks the user to unlock it.</summary>
+    public async Task LoadKeysAsync()
+    {
+        string? key = await Task.Run(() => Platform.Secrets.Load(SettingsStore.OpenRouterKeyName));
+        string? serverKey = await Task.Run(() => Platform.Secrets.Load(SettingsStore.CustomEndpointKeyName));
+        // A key the user typed while the store was locked wins over the saved one.
+        if (OpenRouterKey.Length == 0)
+            Cloud.SetApiKey(OpenRouterKey = key ?? string.Empty);
+        if (ServerKey.Length == 0)
+            ApplyCustomEndpoint(serverKey ?? string.Empty);
+        ModelChanged?.Invoke();
+    }
+
+    /// <summary>The Axiom subscription's model needs the account sign-in, which is not ported yet (PORTING.md).</summary>
+    public IEnumerable<(string Id, string Label)> Models => Cloud.SelectableModels
+        .Where(model => !Cloud.IsManagedEndpointModel(model.Id) && !Cloud.IsCustomEndpointModel(model.Id))
+        .Append((OpenRouterChatService.CustomEndpointModelId, "Hybrid Local"));
+
+    public string ModelLabel => Cloud.ResolveModelLabel(Engine.ModelId);
+
+    public void SelectModel(string id)
+    {
+        Engine.ModelId = id;
+        Settings.Set(SettingsStore.SelectedModelSetting, id);
+        ModelChanged?.Invoke();
+    }
+
+    public async Task<bool> SaveOpenRouterKeyAsync(string key)
+    {
+        Cloud.SetApiKey(OpenRouterKey = key.Trim());
+        ModelChanged?.Invoke();
+        await Task.Run(() => Platform.Secrets.Save(SettingsStore.OpenRouterKeyName, OpenRouterKey));
+        return OpenRouterKey.Length > 0 && await Cloud.TestConnectionAsync();
+    }
+
+    public async Task<bool> SaveCustomEndpointAsync(string url, string model, string key)
+    {
+        Settings.Set(SettingsStore.CustomEndpointUrlSetting, url.Trim());
+        Settings.Set(SettingsStore.CustomEndpointModelSetting, model.Trim());
+        ApplyCustomEndpoint(key.Trim());
+        await Task.Run(() => Platform.Secrets.Save(SettingsStore.CustomEndpointKeyName, ServerKey));
+        bool works = Cloud.HasValidCustomEndpoint && await Cloud.TestCustomEndpointConnectionAsync();
+        if (works && !Cloud.HasValidKey)
+            SelectModel(OpenRouterChatService.CustomEndpointModelId);
+        else if (!Cloud.HasValidCustomEndpoint && Cloud.IsCustomEndpointModel(Engine.ModelId))
+            SelectModel(OpenRouterChatService.DefaultModelId);
+        else
+            ModelChanged?.Invoke();
+        return works;
+    }
+
+    private void ApplyCustomEndpoint(string key) =>
+        Cloud.SetCustomEndpoint(Settings.Get(SettingsStore.CustomEndpointUrlSetting), ServerKey = key, Settings.Get(SettingsStore.CustomEndpointModelSetting));
+}

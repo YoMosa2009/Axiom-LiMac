@@ -1,0 +1,101 @@
+#if DEV_SCRIPT
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
+using Axiom.Desktop.Views;
+using Malx_AI;
+
+namespace Axiom.Desktop;
+
+/// <summary>
+/// Drives the app for a test run from the file in AXIOM_DEV_SCRIPT, one command per line, without mouse or keyboard.
+/// Compiled only with -p:DevScript=true; never part of a build for users.
+/// </summary>
+internal static class DevScript
+{
+    public static void Start(MainWindow window, IClassicDesktopStyleApplicationLifetime app)
+    {
+        if (Environment.GetEnvironmentVariable("AXIOM_DEV_SCRIPT") is not { Length: > 0 } file)
+            return;
+        window.Opened += async (_, _) =>
+        {
+            foreach (string line in await File.ReadAllLinesAsync(file))
+            {
+                string[] parts = line.Split(' ', 2);
+                string argument = parts.Length > 1 ? parts[1] : string.Empty;
+                try
+                {
+                    string? result = await RunAsync(window, parts[0], argument);
+                    Console.WriteLine($"DEV {DateTime.Now:HH:mm:ss.fff} {parts[0]} -> {result}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"DEV {parts[0]} FAILED {ex}");
+                }
+            }
+            app.Shutdown();
+        };
+    }
+
+    private static async Task<string?> RunAsync(MainWindow window, string command, string argument)
+    {
+        switch (command)
+        {
+            case "ready":
+                return await UntilAsync(() => window.Transcript?.IsReady == true, 20);
+            case "server": // url model key
+                string[] values = argument.Split(' ');
+                return "works=" + await window.Session.SaveCustomEndpointAsync(values[0], values[1], values[2]) + " | " + window.Session.Platform.Secrets.Status;
+            case "saveserver": // As "server", without waiting: a locked keyring may be asking for its password.
+                string[] pending = argument.Split(' ');
+                _ = window.Session.SaveCustomEndpointAsync(pending[0], pending[1], pending[2]);
+                return "saving";
+            case "haskey":
+                return await UntilAsync(() => window.Session.ServerKey.Length > 0, 10);
+            case "send":
+                window.FindControl<TextBox>("Input")!.Text = argument;
+                _ = window.SendAsync();
+                return "sent";
+            case "stop":
+                window.StopReply();
+                return "stopped";
+            case "idle":
+                return await UntilAsync(() => !window.IsReplying, 30);
+            case "script":
+                return await window.Transcript!.RunScriptAsync(argument);
+            case "settings":
+                window.ShowSettings(argument == "open");
+                return argument;
+            case "theme":
+                AppTheme.Apply(argument);
+                return AppTheme.Current.Id;
+            case "menu": // Opens a menu, so that a picture can show it above the web view.
+                window.FindControl<Button>(argument)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                return argument;
+            case "new":
+                window.Session.Chats.StartNew();
+                return window.Session.Chats.Current.Id.ToString();
+            case "wait":
+                await Task.Delay(int.Parse(argument));
+                return argument;
+            case "shot": // The test runner takes the picture of its virtual screen when it sees this file.
+                await Task.Delay(700);
+                await File.WriteAllTextAsync(argument + ".want", string.Empty);
+                return await UntilAsync(() => !File.Exists(argument + ".want"), 15);
+            default:
+                return "unknown command";
+        }
+    }
+
+    private static async Task<string> UntilAsync(Func<bool> condition, int seconds)
+    {
+        for (int i = 0; i < seconds * 20; i++)
+        {
+            if (condition())
+                return "ok";
+            await Task.Delay(50);
+        }
+        return "TIMEOUT";
+    }
+}
+#endif

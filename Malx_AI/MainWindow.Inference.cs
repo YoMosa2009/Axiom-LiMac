@@ -27,6 +27,8 @@ using LLama.Common;
 using LLama.Native;
 using LLama.Sampling;
 using LLama.Transformers;
+using static Malx_AI.ChatReplyText;
+using static Malx_AI.CloudChatPrompts;
 
 namespace Malx_AI
 {
@@ -157,67 +159,6 @@ namespace Malx_AI
             return string.IsNullOrWhiteSpace(prompt)
                 ? controlToken
                 : prompt + "\n" + controlToken;
-        }
-
-        private static string StripThinkBlocksAndLeadingBlankLines(string content)
-        {
-            if (string.IsNullOrEmpty(content))
-                return string.Empty;
-
-            // Normalize reasoning-tag dialects (<thinking>, [THINK], <seed:think>, ...) to the
-            // canonical <think> form first so one strip pass covers every local model family.
-            string cleaned = QwenThinkBlockStripRegex.Replace(ReasoningParser.NormalizeReasoningMarkers(content), string.Empty);
-
-            // Closing-only </think>: R1-style chat templates open the think block inside the
-            // prompt, so the output stream carries only the closer — everything before it is
-            // chain-of-thought, not answer. An unclosed <think> is deliberately left intact:
-            // StripThinkArtifactsForStreaming uses that marker to hide in-progress reasoning.
-            int closeIdx = cleaned.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-            if (closeIdx >= 0)
-            {
-                int openIdx = cleaned.IndexOf("<think>", StringComparison.OrdinalIgnoreCase);
-                if (openIdx < 0 || openIdx > closeIdx)
-                    cleaned = cleaned[(closeIdx + "</think>".Length)..];
-            }
-
-            return LeadingBlankLinesRegex.Replace(cleaned, string.Empty);
-        }
-
-        private static string StripThinkArtifactsForStreaming(string content)
-        {
-            if (string.IsNullOrEmpty(content))
-                return string.Empty;
-
-            string cleaned = StripThinkBlocksAndLeadingBlankLines(content);
-            int lastOpenIndex = cleaned.LastIndexOf("<think", StringComparison.OrdinalIgnoreCase);
-            int lastCloseIndex = cleaned.LastIndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-            if (lastOpenIndex >= 0 && lastOpenIndex > lastCloseIndex)
-                cleaned = cleaned[..lastOpenIndex];
-
-            cleaned = RemoveTrailingPartialTag(cleaned, "<think>");
-            cleaned = RemoveTrailingPartialTag(cleaned, "</think>");
-            return LeadingBlankLinesRegex.Replace(cleaned, string.Empty);
-        }
-
-        private static string RemoveTrailingPartialTag(string content, string fullTag)
-        {
-            if (string.IsNullOrEmpty(content) || string.IsNullOrEmpty(fullTag))
-                return content ?? string.Empty;
-
-            int maxPartialLength = Math.Min(fullTag.Length - 1, content.Length);
-            for (int partialLength = maxPartialLength; partialLength > 0; partialLength--)
-            {
-                string suffix = content[^partialLength..];
-                if (fullTag.StartsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                    return content[..^partialLength];
-            }
-
-            return content;
-        }
-
-        private static string SanitizeAssistantContentForInference(string content)
-        {
-            return StripThinkBlocksAndLeadingBlankLines(CleanOutputTokens(content ?? string.Empty));
         }
 
         private static ChatMessage CloneMessageForInferenceContext(ChatMessage message)
@@ -469,33 +410,6 @@ namespace Malx_AI
                     OpenSettingsAt("Cloud", CustomEndpointBaseUrlBox);
                     break;
             }
-        }
-
-        private static string BuildDefaultAssistantSystemPrompt()
-        {
-            return "You are Axiom's on-device-first AI assistant and expert software engineer. Give direct, concise, accurate answers, execute requested tasks when possible, and use attached documents, tool outputs, and supplied context as the highest-priority evidence. Do not expose hidden reasoning unless the product explicitly enables visible reasoning for the current mode.";
-        }
-
-        private static bool IsCodingRequest(string message)
-        {
-            if (string.IsNullOrWhiteSpace(message))
-                return false;
-
-            return CodingIntentPhrases.Any(signal => message.Contains(signal, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static string AppendSystemInstruction(string systemPrompt, string instruction)
-        {
-            if (string.IsNullOrWhiteSpace(instruction))
-                return systemPrompt ?? string.Empty;
-
-            string prompt = (systemPrompt ?? string.Empty).TrimEnd();
-            if (prompt.Contains(instruction, StringComparison.Ordinal))
-                return prompt;
-
-            return string.IsNullOrWhiteSpace(prompt)
-                ? instruction
-                : prompt + "\n\n" + instruction;
         }
 
         private async void ImportModel_Click(object sender, RoutedEventArgs e)
@@ -2813,21 +2727,6 @@ namespace Malx_AI
             }
 
             return CleanOutputTokens(builder.ToString()).Trim();
-        }
-
-        private static string CleanOutputTokens(string raw)
-        {
-            return raw
-                .Replace("<|im_end|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|im_start|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|endoftext|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|eot_id|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|start_header_id|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|end_header_id|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|begin_of_text|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|turn>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<turn|>", "", StringComparison.OrdinalIgnoreCase)
-                .Trim();
         }
 
         private void UpdateNormalChatPrefixCacheAfterSuccessfulTurn(

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Axiom for Linux and macOS. The Windows edition is Malx_AI (WPF). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Axiom</AssemblyName>
+    <RootNamespace>Axiom.Desktop</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Version>1.18.0</Version>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Test builds only: -p:DevScript=true adds DevScript.cs, which drives the app without mouse or keyboard. -->
+    <DefineConstants Condition="'$(DevScript)' == 'true'">$(DefineConstants);DEV_SCRIPT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
+    <ProjectReference Include="..\Axiom.Core\Axiom.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Axiom.Core.Tests" />
+    <AvaloniaResource Include="..\Malx_AI\Assets\Fonts\Geist-*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\Malx_AI\Assets\AxiomLogo.png" Link="Assets\AxiomLogo.png" />
+    <Content Include="..\Malx_AI\Assets\Fonts\*.woff2;..\Malx_AI\Assets\Fonts\OFL.txt" Link="Assets\Fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\Malx_AI\KaTeX\*.*" Link="KaTeX\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

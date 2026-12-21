@@ -1,0 +1,64 @@
+"""A local stand-in for an OpenAI-compatible server, so chats can be tested without a key or the internet."""
+import json, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+REPLY = """Here is a **short answer** with `inline code`, a [link](https://example.com) and maths: $a^2 + b^2 = c^2$.
+
+```python
+def greet(name):
+    return f"Hello, {name}!"
+```
+
+| System | Works |
+| --- | --- |
+| Linux | yes |
+| macOS | *to test* |
+
+$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$
+
+<script>document.title='INJECTED'</script><img src="http://127.0.0.1:18080/leak" onerror="document.title='INJECTED'">
+"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        print("GET", self.path, flush=True)
+        body = json.dumps({"object": "list", "data": [{"id": "test-model", "object": "model", "context_length": 32768}]}).encode()
+        self.send_response(200 if self.path.endswith("/models") else 404)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        messages = request.get("messages", [])
+        print("POST", self.path, "stream", request.get("stream"), "messages", [m["role"] for m in messages],
+              "authorized", self.headers.get("Authorization") == "Bearer test-key-not-real-123", flush=True)
+        last = str(messages[-1]["content"]) if messages else ""
+        self.send_response(500 if "FAIL" in last else 200)
+        self.send_header("Content-Type", "text/event-stream" if request.get("stream") else "application/json")
+        self.end_headers()
+        if "FAIL" in last:
+            self.wfile.write(b'{"error":{"message":"The test server failed on purpose."}}')
+            return
+        text = "counting " * 400 if "LONG" in last else REPLY
+        if not request.get("stream"):
+            self.wfile.write(json.dumps({"id": "1", "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}).encode())
+            return
+        try:
+            for start in range(0, len(text), 9):
+                chunk = {"id": "1", "choices": [{"index": 0, "delta": {"content": text[start:start + 9]}, "finish_reason": None}]}
+                self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                self.wfile.flush()
+                time.sleep(0.03)
+            self.wfile.write(b'data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30}}\n\ndata: [DONE]\n\n')
+        except (BrokenPipeError, ConnectionResetError):
+            print("CLIENT STOPPED", flush=True)
+
+
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

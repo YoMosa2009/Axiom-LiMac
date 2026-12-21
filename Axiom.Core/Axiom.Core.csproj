@@ -1,0 +1,184 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The platform-neutral half of Axiom. Files are linked from Malx_AI, never copied, so the Windows app and the
+       Linux/macOS app cannot drift. Axiom.Core.Tests fails when a file the Windows tests link is missing here. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Warnings in linked files belong to the Windows project. -->
+    <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS8619;CS8620;CS8765;CS8767;CS8622;CS1591;CA1416;CS8612</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
+    <PackageReference Include="Markdig" Version="0.37.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Axiom.Desktop" />
+    <InternalsVisibleTo Include="Axiom.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Malx_AI\DocumentChunker.cs" Link="Shared\DocumentChunker.cs" />
+    <Compile Include="..\Malx_AI\DocumentRetriever.cs" Link="Shared\DocumentRetriever.cs" />
+    <Compile Include="..\Malx_AI\WebSearchService.cs" Link="Shared\WebSearchService.cs" />
+    <Compile Include="..\Malx_AI\ReasoningParser.cs" Link="Shared\ReasoningParser.cs" />
+    <Compile Include="..\Malx_AI\MarkdownParser.cs" Link="Shared\MarkdownParser.cs" />
+    <Compile Include="..\Malx_AI\LineDiff.cs" Link="Shared\LineDiff.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceFileChange.cs" Link="Shared\WorkplaceFileChange.cs" />
+    <Compile Include="..\Malx_AI\SmartContextCompaction.cs" Link="Shared\SmartContextCompaction.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceCompactionEngine.cs" Link="Shared\WorkplaceCompactionEngine.cs" />
+    <Compile Include="..\Malx_AI\CriticContract.cs" Link="Shared\CriticContract.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceContextUsage.cs" Link="Shared\WorkplaceContextUsage.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpModels.cs" Link="Shared\Mcp\McpModels.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpMentionHelper.cs" Link="Shared\Mcp\McpMentionHelper.cs" />
+    <Compile Include="..\Malx_AI\LocalVisionSupport.cs" Link="Shared\LocalVisionSupport.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseModels.cs" Link="Shared\ComputerUse\ComputerUseModels.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\BrowserActionRisk.cs" Link="Shared\ComputerUse\BrowserActionRisk.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseStrokeGeometry.cs" Link="Shared\ComputerUse\ComputerUseStrokeGeometry.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseLogFormatting.cs" Link="Shared\ComputerUse\ComputerUseLogFormatting.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseTargetId.cs" Link="Shared\ComputerUse\ComputerUseTargetId.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseSessionController.State.cs" Link="Shared\ComputerUse\ComputerUseSessionController.State.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseSessionController.Prompts.cs" Link="Shared\ComputerUse\ComputerUseSessionController.Prompts.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseVisualAssessment.cs" Link="Shared\ComputerUse\ComputerUseVisualAssessment.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseTaskContract.cs" Link="Shared\ComputerUse\ComputerUseTaskContract.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseDeterministicPlanBuilder.cs" Link="Shared\ComputerUse\ComputerUseDeterministicPlanBuilder.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUsePlanning.cs" Link="Shared\ComputerUse\ComputerUsePlanning.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseInference.cs" Link="Shared\ComputerUse\ComputerUseInference.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseImageGeometry.cs" Link="Shared\ComputerUse\ComputerUseImageGeometry.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseExecutionLedger.cs" Link="Shared\ComputerUse\ComputerUseExecutionLedger.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseApplicationVerification.cs" Link="Shared\ComputerUse\ComputerUseApplicationVerification.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseBrowserVerification.cs" Link="Shared\ComputerUse\ComputerUseBrowserVerification.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseTrustedNavigation.cs" Link="Shared\ComputerUse\ComputerUseTrustedNavigation.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseGoalAnalysis.cs" Link="Shared\ComputerUse\ComputerUseGoalAnalysis.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseObservationEvidence.cs" Link="Shared\ComputerUse\ComputerUseObservationEvidence.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseCoordinateMapper.cs" Link="Shared\ComputerUse\ComputerUseCoordinateMapper.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseMention.cs" Link="Shared\ComputerUse\ComputerUseMention.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseCapability.cs" Link="Shared\ComputerUse\ComputerUseCapability.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseActionParser.cs" Link="Shared\ComputerUse\ComputerUseActionParser.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseSafety.cs" Link="Shared\ComputerUse\ComputerUseSafety.cs" />
+    <Compile Include="..\Malx_AI\UpdateReleaseParser.cs" Link="Shared\UpdateReleaseParser.cs" />
+    <Compile Include="..\Malx_AI\UpdateDeltaPackage.cs" Link="Shared\UpdateDeltaPackage.cs" />
+    <Compile Include="..\Malx_AI\UpdateStoragePaths.cs" Link="Shared\UpdateStoragePaths.cs" />
+    <Compile Include="..\Malx_AI\UpdateDownloadFile.cs" Link="Shared\UpdateDownloadFile.cs" />
+    <Compile Include="..\Malx_AI\UpdatePackageSafety.cs" Link="Shared\UpdatePackageSafety.cs" />
+    <Compile Include="..\Malx_AI\UpdateProcessGuard.cs" Link="Shared\UpdateProcessGuard.cs" />
+    <Compile Include="..\Malx_AI\UpdateApplyService.cs" Link="Shared\UpdateApplyService.cs" />
+    <Compile Include="..\Malx_AI\AxiomCapabilityRegistry.cs" Link="Shared\AxiomCapabilityRegistry.cs" />
+    <Compile Include="..\Malx_AI\NormalChatToolHarness.cs" Link="Shared\NormalChatToolHarness.cs" />
+    <Compile Include="..\Malx_AI\AppThemeRecolorMap.cs" Link="Shared\AppThemeRecolorMap.cs" />
+    <Compile Include="..\Malx_AI\CloudToolReliability.cs" Link="Shared\CloudToolReliability.cs" />
+    <Compile Include="..\Malx_AI\ConstraintLedger.cs" Link="Shared\ConstraintLedger.cs" />
+    <Compile Include="..\Malx_AI\AskUser.cs" Link="Shared\AskUser.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceRewind.cs" Link="Shared\WorkplaceRewind.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceGoal.cs" Link="Shared\WorkplaceGoal.cs" />
+    <Compile Include="..\Malx_AI\DiffReview.cs" Link="Shared\DiffReview.cs" />
+    <Compile Include="..\Malx_AI\ToolProgram.cs" Link="Shared\ToolProgram.cs" />
+    <Compile Include="..\Malx_AI\CouncilHandoff.cs" Link="Shared\CouncilHandoff.cs" />
+    <Compile Include="..\Malx_AI\ArtifactPreflight.cs" Link="Shared\ArtifactPreflight.cs" />
+    <Compile Include="..\Malx_AI\ConnectorToolCatalog.cs" Link="Shared\ConnectorToolCatalog.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterContentParts.cs" Link="Shared\OpenRouterContentParts.cs" />
+    <Compile Include="..\Malx_AI\StreamReasoningAccumulator.cs" Link="Shared\StreamReasoningAccumulator.cs" />
+    <Compile Include="..\Malx_AI\AxiomAccountClient.cs" Link="Shared\AxiomAccountClient.cs" />
+    <Compile Include="..\Malx_AI\AxiomTrialDevice.cs" Link="Shared\AxiomTrialDevice.cs" />
+    <Compile Include="..\Malx_AI\AxiomAccountBuiltIns.cs" Link="Shared\AxiomAccountBuiltIns.cs" />
+    <Compile Include="..\Malx_AI\CustomEndpointMetadataParser.cs" Link="Shared\CustomEndpointMetadataParser.cs" />
+    <Compile Include="..\Malx_AI\AtomicFileWriter.cs" Link="Shared\AtomicFileWriter.cs" />
+    <Compile Include="..\Malx_AI\PersonaReplyPresentation.cs" Link="Shared\PersonaReplyPresentation.cs" />
+    <Compile Include="..\Malx_AI\PersonaModelContext.cs" Link="Shared\PersonaModelContext.cs" />
+    <Compile Include="..\Malx_AI\PersonaMemoryService.cs" Link="Shared\PersonaMemoryService.cs" />
+    <Compile Include="..\Malx_AI\ArtifactRenderService.cs" Link="Shared\ArtifactRenderService.cs" />
+    <Compile Include="..\Malx_AI\JavaExecutionService.cs" Link="Shared\JavaExecutionService.cs" />
+    <Compile Include="..\Malx_AI\JsonPersistenceRecovery.cs" Link="Shared\JsonPersistenceRecovery.cs" />
+    <Compile Include="..\Malx_AI\AttachmentReferenceResolver.cs" Link="Shared\AttachmentReferenceResolver.cs" />
+    <Compile Include="..\Malx_AI\OllamaStreamChunkConverter.cs" Link="Shared\OllamaStreamChunkConverter.cs" />
+    <Compile Include="..\Malx_AI\SkillCanvasDirective.cs" Link="Shared\SkillCanvasDirective.cs" />
+    <Compile Include="..\Malx_AI\ArtifactLibraries.cs" Link="Shared\ArtifactLibraries.cs" />
+    <Compile Include="..\Malx_AI\DictationText.cs" Link="Shared\DictationText.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseVoiceText.cs" Link="Shared\ComputerUse\ComputerUseVoiceText.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseTargetSelection.cs" Link="Shared\ComputerUse\ComputerUseTargetSelection.cs" />
+    <Compile Include="..\Malx_AI\SkillArtifactComposer.cs" Link="Shared\SkillArtifactComposer.cs" />
+    <Compile Include="..\Malx_AI\SmallModelCanvasPlanner.cs" Link="Shared\SmallModelCanvasPlanner.cs" />
+    <Compile Include="..\Malx_AI\LocalModelFitAdvisor.cs" Link="Shared\LocalModelFitAdvisor.cs" />
+    <Compile Include="..\Malx_AI\FeedbackReport.cs" Link="Shared\FeedbackReport.cs" />
+    <Compile Include="..\Malx_AI\DiagnosticsReport.cs" Link="Shared\DiagnosticsReport.cs" />
+    <Compile Include="..\Malx_AI\GenerationStats.cs" Link="Shared\GenerationStats.cs" />
+    <Compile Include="..\Malx_AI\LocalModelCapabilityProfile.cs" Link="Shared\LocalModelCapabilityProfile.cs" />
+    <Compile Include="..\Malx_AI\GgufMetadataReader.cs" Link="Shared\GgufMetadataReader.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentTool.cs" Link="Shared\Agent\AgentTool.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentPermissionPolicy.cs" Link="Shared\Agent\AgentPermissionPolicy.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentToolCallParser.cs" Link="Shared\Agent\AgentToolCallParser.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentPromptBuilder.cs" Link="Shared\Agent\AgentPromptBuilder.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentToolSchemas.cs" Link="Shared\Agent\AgentToolSchemas.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentToolExecutor.cs" Link="Shared\Agent\AgentToolExecutor.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentSession.cs" Link="Shared\Agent\AgentSession.cs" />
+    <Compile Include="..\Malx_AI\Agent\CloudAgentModel.cs" Link="Shared\Agent\CloudAgentModel.cs" />
+    <Compile Include="..\Malx_AI\Agent\PartialFileWrite.cs" Link="Shared\Agent\PartialFileWrite.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentModel.cs" Link="Shared\Agent\AgentModel.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentContextManager.cs" Link="Shared\Agent\AgentContextManager.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentFollowUp.cs" Link="Shared\Agent\AgentFollowUp.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentWorkVerifier.cs" Link="Shared\Agent\AgentWorkVerifier.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentQualityGates.cs" Link="Shared\Agent\AgentQualityGates.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentRunSupport.cs" Link="Shared\Agent\AgentRunSupport.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentBackgroundTaskManager.cs" Link="Shared\Agent\AgentBackgroundTaskManager.cs" />
+    <Compile Include="..\Malx_AI\Agent\BrowserControlService.cs" Link="Shared\Agent\BrowserControlService.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentPageCapture.cs" Link="Shared\Agent\AgentPageCapture.cs" />
+    <Compile Include="..\Malx_AI\Agent\HeadlessBrowserSession.cs" Link="Shared\Agent\HeadlessBrowserSession.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentNarration.cs" Link="Shared\Agent\AgentNarration.cs" />
+    <Compile Include="..\Malx_AI\CouncilUserUpdates.cs" Link="Shared\CouncilUserUpdates.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentEditMatcher.cs" Link="Shared\Agent\AgentEditMatcher.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentOutputClip.cs" Link="Shared\Agent\AgentOutputClip.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentSyntaxCheck.cs" Link="Shared\Agent\AgentSyntaxCheck.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentProjectInstructions.cs" Link="Shared\Agent\AgentProjectInstructions.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentPlan.cs" Link="Shared\Agent\AgentPlan.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentCompaction.cs" Link="Shared\Agent\AgentCompaction.cs" />
+    <Compile Include="..\Malx_AI\Agent\ProjectChecks.cs" Link="Shared\Agent\ProjectChecks.cs" />
+    <Compile Include="..\Malx_AI\Agent\RepoMap.cs" Link="Shared\Agent\RepoMap.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentMemory.cs" Link="Shared\Agent\AgentMemory.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentChurn.cs" Link="Shared\Agent\AgentChurn.cs" />
+    <Compile Include="..\Malx_AI\ModelSettingsRegistry.cs" Link="Shared\ModelSettingsRegistry.cs" />
+    <Compile Include="..\Malx_AI\ConversationEvidence.cs" Link="Shared\ConversationEvidence.cs" />
+    <Compile Include="..\Malx_AI\Agent\WorkplaceTaskTrackerFileService.cs" Link="Shared\Agent\WorkplaceTaskTrackerFileService.cs" />
+    <Compile Include="..\Malx_AI\Agent\CommandSafetyReviewer.cs" Link="Shared\Agent\CommandSafetyReviewer.cs" />
+    <Compile Include="..\Malx_AI\CanvasFileArtifact.cs" Link="Shared\CanvasFileArtifact.cs" />
+    <Compile Include="..\Malx_AI\CanvasFileRequest.cs" Link="Shared\CanvasFileRequest.cs" />
+    <Compile Include="..\Malx_AI\EffortPolicy.cs" Link="Shared\EffortPolicy.cs" />
+    <Compile Include="..\Malx_AI\NativeReasoning.cs" Link="Shared\NativeReasoning.cs" />
+    <Compile Include="..\Malx_AI\StreamActivity.cs" Link="Shared\StreamActivity.cs" />
+    <Compile Include="..\Malx_AI\ChatFollowRule.cs" Link="Shared\ChatFollowRule.cs" />
+    <Compile Include="..\Malx_AI\EffortQualityChecks.cs" Link="Shared\EffortQualityChecks.cs" />
+    <Compile Include="..\Malx_AI\ReplyContextAttachment.cs" Link="Shared\ReplyContextAttachment.cs" />
+    <Compile Include="..\Malx_AI\SidebarHistoryGroups.cs" Link="Shared\SidebarHistoryGroups.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceSessionTitleGenerator.cs" Link="Shared\WorkplaceSessionTitleGenerator.cs" />
+    <Compile Include="..\Malx_AI\UserProfileStatsService.cs" Link="Shared\UserProfileStatsService.cs" />
+    <Compile Include="..\Malx_AI\BackendLogService.cs" Link="Shared\BackendLogService.cs" />
+    <Compile Include="..\Malx_AI\FoundationSystemPrompt.cs" Link="Shared\FoundationSystemPrompt.cs" />
+    <Compile Include="..\Malx_AI\GenerationTelemetry.cs" Link="Shared\GenerationTelemetry.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterTokenUsageParser.cs" Link="Shared\OpenRouterTokenUsageParser.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterKeyUsage.cs" Link="Shared\OpenRouterKeyUsage.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceExecutionSummary.cs" Link="Shared\WorkplaceExecutionSummary.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceRunSteps.cs" Link="Shared\WorkplaceRunSteps.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceHistoryRestore.cs" Link="Shared\WorkplaceHistoryRestore.cs" />
+    <Compile Include="..\Malx_AI\AgentCardMarkup.cs" Link="Shared\AgentCardMarkup.cs" />
+    <Compile Include="..\Malx_AI\AgentActivityRows.cs" Link="Shared\AgentActivityRows.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterChatService.cs" Link="Shared\OpenRouterChatService.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterModelHealth.cs" Link="Shared\OpenRouterModelHealth.cs" />
+    <Compile Include="..\Malx_AI\CloudUpgradeSuggestionPolicy.cs" Link="Shared\CloudUpgradeSuggestionPolicy.cs" />
+    <Compile Include="..\Malx_AI\AgentCardLabels.cs" Link="Shared\AgentCardLabels.cs" />
+    <Compile Include="..\Malx_AI\KeyboardShortcutCatalog.cs" Link="Shared\KeyboardShortcutCatalog.cs" />
+    <Compile Include="..\Malx_AI\RunFailureAdvisor.cs" Link="Shared\RunFailureAdvisor.cs" />
+    <Compile Include="..\Malx_AI\AppFontPolicy.cs" Link="Shared\AppFontPolicy.cs" />
+    <Compile Include="..\Malx_AI\Controls\ThinkingTraceModel.cs" Link="Shared\Controls\ThinkingTraceModel.cs" />
+    <Compile Include="..\Malx_AI\ChatReplyText.cs" Link="Shared\ChatReplyText.cs" />
+    <Compile Include="..\Malx_AI\CloudChatPrompts.cs" Link="Shared\CloudChatPrompts.cs" />
+    <Compile Include="..\Malx_AI\AppThemePalettes.cs" Link="Shared\AppThemePalettes.cs" />
+    <Compile Include="..\Malx_AI\ChatMessage.cs" Link="Shared\ChatMessage.cs" />
+    <Compile Include="..\Malx_AI\JsonChatPersistence.cs" Link="Shared\JsonChatPersistence.cs" />
+    <Compile Include="..\Malx_AI\ChatWorkspaceStatePersistence.cs" Link="Shared\ChatWorkspaceStatePersistence.cs" />
+    <Compile Include="..\Malx_AI\AppDataPaths.cs" Link="Shared\AppDataPaths.cs" />
+    <Compile Include="..\Malx_AI\MessageHtmlRenderer.cs" Link="Shared\MessageHtmlRenderer.cs" />
+  </ItemGroup>
+</Project>

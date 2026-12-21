@@ -33,6 +33,8 @@ WGET
   ;;
 run)
   shift; mount -o loop "$IMG" "$MNT"; R="$MNT/root"
+  # The root must be a mount point, or the browser engine's own sandbox (bwrap) cannot start.
+  mount --bind "$R" "$R"
   mount -t proc proc "$R/proc"; mount --rbind /sys "$R/sys"; mount --rbind /dev "$R/dev"
   mkdir -p "$R/repo" "$R/dev/shm"; mount --bind "$REPO" "$R/repo"; cp /etc/resolv.conf "$R/etc/resolv.conf"
   # No DISPLAY and no WSLg socket: windows can only open on a virtual screen.
