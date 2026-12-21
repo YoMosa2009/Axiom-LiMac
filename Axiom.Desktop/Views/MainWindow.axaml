@@ -17,6 +17,7 @@
     <Style Selector="Button.tool"><Setter Property="Height" Value="30" /><Setter Property="FontWeight" Value="Medium" /></Style>
     <!-- One saved chat -->
     <Style Selector="Button.chat"><Setter Property="Margin" Value="0,1" /><Setter Property="Padding" Value="12,0,4,0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style>
+    <Style Selector="Button.found"><Setter Property="Height" Value="NaN" /><Setter Property="MinHeight" Value="56" /><Setter Property="Margin" Value="0,1" /><Setter Property="Padding" Value="12,8,10,8" /></Style>
     <Style Selector="Button.chat.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /><Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}" /></Style>
     <Style Selector="Button.more"><Setter Property="Width" Value="26" /><Setter Property="Height" Value="26" /><Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Opacity" Value="0" /></Style>
     <Style Selector="Button.chat:pointerover Button.more, Button.chat:focus Button.more, Button.more:focus"><Setter Property="Opacity" Value="1" /></Style>
@@ -69,10 +70,18 @@
       <DockPanel x:Name="ChatPage">
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="28,14,28,4" Spacing="10">
           <Button x:Name="ShowSidebarButton" Classes="tab" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
+          <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           <TextBlock x:Name="HeaderModel" Classes="muted" FontSize="12" VerticalAlignment="Center" />
         </StackPanel>
         <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="720" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
           <StackPanel>
+            <Border x:Name="Quote" IsVisible="False" Margin="10,10,10,0" Padding="10,6,6,6" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" AutomationProperties.Name="Attached context">
+              <DockPanel>
+                <Path Width="14" Height="12" Margin="0,0,8,0" Stretch="Uniform" Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.4" VerticalAlignment="Center" Data="M6,2 L2,6 L6,10 M2,6 L10,6 C13,6 14,8 14,11" />
+                <Button x:Name="RemoveQuoteButton" DockPanel.Dock="Right" Width="24" Height="22" Margin="6,0,0,0" Padding="0" FontSize="11" Content="✕" Theme="{StaticResource QuietButton}" ToolTip.Tip="Remove attached context" AutomationProperties.Name="Remove attached context" />
+                <TextBlock x:Name="QuoteText" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource DarkSecondaryBrush}" />
+              </DockPanel>
+            </Border>
             <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14" PlaceholderText="Ask anything" AutomationProperties.Name="Message" />
             <DockPanel Margin="8,2,8,8">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
@@ -94,6 +103,15 @@
               </StackPanel>
             </DockPanel>
           </StackPanel>
+        </Border>
+        <Border x:Name="BranchBar" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,6" Padding="8" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+          <DockPanel>
+            <TextBlock Text="Branch:" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center" />
+            <ComboBox x:Name="BranchBox" Margin="8,0,0,0" MinWidth="220" HorizontalAlignment="Stretch" FontSize="12" AutomationProperties.Name="Branch" />
+          </DockPanel>
+        </Border>
+        <Border x:Name="Status" DockPanel.Dock="Bottom" IsVisible="False" HorizontalAlignment="Center" Margin="32,0,32,8" Padding="14,7" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+          <TextBlock x:Name="StatusText" FontSize="12.5" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         </Border>
         <Border x:Name="Notice" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,8" Padding="14,9" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
           <SelectableTextBlock x:Name="NoticeText" FontSize="12.5" TextWrapping="Wrap" />

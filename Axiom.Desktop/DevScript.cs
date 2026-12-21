@@ -56,6 +56,25 @@ internal static class DevScript
                 window.FindControl<TextBox>("Input")!.Text = argument;
                 _ = window.SendAsync();
                 return "sent";
+            case "action": // name index: a button under a message, by its place in the chat
+                string[] action = argument.Split(' ');
+                _ = window.RunMessageActionAsync(action[0], window.Session.Chats.Current.Messages[int.Parse(action[1])]);
+                return $"{window.Session.Chats.Branches.Count} branches";
+            case "branch":
+                window.FindControl<ComboBox>("BranchBox")!.SelectedIndex = int.Parse(argument);
+                return string.Join(" | ", window.Session.Chats.Branches.Select(branch => branch.Name)) + " -> " + window.Session.Chats.Current.Messages.Count + " messages";
+            case "shortcut":
+                return window.RunShortcut(Enum.Parse<AppShortcutAction>(argument)).ToString();
+            case "search":
+                window.FindControl<TextBox>("SearchBox")!.Text = argument;
+                return argument;
+            case "found": // Opens the first message found for the text.
+                window.OpenFound((await window.Session.Chats.SearchAsync(argument, default)).First(result => result.MessageId != null));
+                return window.Session.Chats.Current.Name;
+            case "closewindows":
+                foreach (Avalonia.Controls.Window owned in window.OwnedWindows.ToList())
+                    owned.Close();
+                return "closed";
             case "stop":
                 window.StopReply();
                 return "stopped";

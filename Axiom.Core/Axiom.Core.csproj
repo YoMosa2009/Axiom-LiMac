@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Axiom.Desktop" />
+    <InternalsVisibleTo Include="Axiom" /> <!-- The assembly name of Axiom.Desktop -->
     <InternalsVisibleTo Include="Axiom.Core.Tests" />
   </ItemGroup>
 
@@ -169,6 +169,10 @@
     <Compile Include="..\Malx_AI\CloudUpgradeSuggestionPolicy.cs" Link="Shared\CloudUpgradeSuggestionPolicy.cs" />
     <Compile Include="..\Malx_AI\AgentCardLabels.cs" Link="Shared\AgentCardLabels.cs" />
     <Compile Include="..\Malx_AI\KeyboardShortcutCatalog.cs" Link="Shared\KeyboardShortcutCatalog.cs" />
+    <Compile Include="..\Malx_AI\ChatBranchStates.cs" Link="Shared\ChatBranchStates.cs" />
+    <Compile Include="..\Malx_AI\WorkspaceAccessService.cs" Link="Shared\WorkspaceAccessService.cs" />
+    <Compile Include="..\Malx_AI\AdvancedFeatureState.cs" Link="Shared\AdvancedFeatureState.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceSessionPersistence.cs" Link="Shared\WorkplaceSessionPersistence.cs" />
     <Compile Include="..\Malx_AI\RunFailureAdvisor.cs" Link="Shared\RunFailureAdvisor.cs" />
     <Compile Include="..\Malx_AI\AppFontPolicy.cs" Link="Shared\AppFontPolicy.cs" />
     <Compile Include="..\Malx_AI\Controls\ThinkingTraceModel.cs" Link="Shared\Controls\ThinkingTraceModel.cs" />

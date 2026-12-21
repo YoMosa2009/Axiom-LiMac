@@ -32,8 +32,6 @@ internal sealed class PromptWindow : Window
             Spacing = 18,
             Children = { body, new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, accept } } },
         };
-        if (body is TextBox box)
-            Opened += (_, _) => { box.Focus(); box.SelectAll(); };
     }
 
     private static ControlTheme Look(string key) => (ControlTheme)Application.Current!.FindResource(key)!;
@@ -41,9 +39,23 @@ internal sealed class PromptWindow : Window
     public static async Task<bool> ConfirmAsync(Window owner, string title, string question, string confirm) =>
         await new PromptWindow(title, new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap }, confirm, () => "yes").ShowDialog<string?>(owner) != null;
 
-    public static Task<string?> AskTextAsync(Window owner, string title, string value, string confirm)
+    /// <summary>Asks for one line, or for a longer text when there is a <paramref name="hint"/> to show above it.</summary>
+    public static Task<string?> AskTextAsync(Window owner, string title, string value, string confirm, string? hint = null)
     {
         var box = new TextBox { Text = value, Classes = { "field" } };
-        return new PromptWindow(title, box, confirm, () => string.IsNullOrWhiteSpace(box.Text) ? null : box.Text.Trim()).ShowDialog<string?>(owner);
+        Control body = box;
+        if (hint != null)
+        {
+            box.AcceptsReturn = true;
+            box.TextWrapping = TextWrapping.Wrap;
+            box.VerticalContentAlignment = VerticalAlignment.Top;
+            box.Height = 220;
+            body = new StackPanel { Spacing = 10, Children = { new TextBlock { Text = hint, FontSize = 12.5 }, box } };
+        }
+        var window = new PromptWindow(title, body, confirm, () => string.IsNullOrWhiteSpace(box.Text) ? null : box.Text.Trim());
+        if (hint != null)
+            window.Width = 580;
+        window.Opened += (_, _) => { box.Focus(); box.SelectAll(); };
+        return window.ShowDialog<string?>(owner);
     }
 }

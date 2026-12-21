@@ -1540,59 +1540,6 @@ namespace Malx_AI
             }
         }
 
-        private static ChatMessageState CreateChatMessageState(ChatMessage msg)
-        {
-            return new ChatMessageState
-            {
-                Id = msg.Id,
-                Role = msg.Role,
-                Content = msg.Content,
-                ThinkingContent = msg.ThinkingContent,
-                ThinkingHeaderText = msg.ThinkingHeaderText,
-                ModelLabel = msg.ModelLabel,
-                Timestamp = msg.Timestamp,
-                Importance = msg.Importance.ToString(),
-                IsCompactionProtected = msg.IsCompactionProtected,
-                IsCompactionMarker = msg.IsCompactionMarker,
-                CompactionSummaries = msg.CompactionSummaries,
-                CloudPromptTokens = msg.CloudPromptTokens,
-                CloudCompletionTokens = msg.CloudCompletionTokens,
-                CloudTotalTokens = msg.CloudTotalTokens,
-                CanvasReplyText = msg.CanvasReplyText,
-                AttachedImageSources = msg.AttachedImageSources?.ToList() ?? new List<string>()
-            };
-        }
-
-        private static ChatMessage CreateChatMessageFromState(ChatMessageState state)
-        {
-            return new ChatMessage(state.Role, state.Content)
-            {
-                Id = state.Id,
-                ThinkingContent = state.ThinkingContent,
-                ThinkingHeaderText = string.IsNullOrWhiteSpace(state.ThinkingHeaderText) ? "Thinking" : state.ThinkingHeaderText,
-                ModelLabel = state.ModelLabel,
-                Timestamp = state.Timestamp,
-                Importance = Enum.TryParse<MessageImportance>(state.Importance, out var importance) ? importance : MessageImportance.Low,
-                IsCompactionProtected = state.IsCompactionProtected,
-                CloudPromptTokens = state.CloudPromptTokens,
-                CloudCompletionTokens = state.CloudCompletionTokens,
-                CloudTotalTokens = state.CloudTotalTokens,
-                CanvasReplyText = state.CanvasReplyText,
-                AttachedImageSources = state.AttachedImageSources?.ToList() ?? new List<string>()
-            };
-        }
-
-        private string BuildBranchActionLabel(string prefix, string content)
-        {
-            string firstLine = (content ?? string.Empty)
-                .Replace("\r\n", "\n")
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Trim())
-                .FirstOrDefault(line => line.Length > 0) ?? "Branch";
-            string label = string.IsNullOrWhiteSpace(prefix) ? firstLine : $"{prefix}: {firstLine}";
-            return label.Length > 32 ? label[..32] + "..." : label;
-        }
-
         private async Task<ChatBranch?> ForkActiveConversationForResendAsync(int prefixMessageCount, int forkMessageIndex, string label)
         {
             if (_isProcessing)
@@ -1611,7 +1558,7 @@ namespace Malx_AI
                 Messages = _chatMessages
                     .Take(prefixMessageCount)
                     .Where(m => !IsNormalChatNotificationRole(m.Role))
-                    .Select(CreateChatMessageState)
+                    .Select(ChatBranchStates.FromMessage)
                     .ToList()
             };
 
@@ -1639,7 +1586,7 @@ namespace Malx_AI
                 if (IsNormalChatNotificationRole(m.Role))
                     continue;
 
-                _chatMessages.Add(CreateChatMessageFromState(m));
+                _chatMessages.Add(ChatBranchStates.ToMessage(m));
             }
 
             UpdateTokenUsageIndicator();
@@ -1667,7 +1614,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(userMessage))
                 return;
 
-            if (await ForkActiveConversationForResendAsync(userIndex, userIndex, BuildBranchActionLabel("Regenerate", userMessage)) == null)
+            if (await ForkActiveConversationForResendAsync(userIndex, userIndex, ChatBranchStates.ActionLabel("Regenerate", userMessage)) == null)
                 return;
 
             await SendUserMessageFromInputAsync(userMessage);
@@ -1686,7 +1633,7 @@ namespace Malx_AI
             if (string.IsNullOrWhiteSpace(edited))
                 return;
 
-            if (await ForkActiveConversationForResendAsync(userIndex, userIndex, BuildBranchActionLabel("Edit", edited)) == null)
+            if (await ForkActiveConversationForResendAsync(userIndex, userIndex, ChatBranchStates.ActionLabel("Edit", edited)) == null)
                 return;
 
             await SendUserMessageFromInputAsync(edited.Trim());
@@ -1720,7 +1667,7 @@ namespace Malx_AI
 
             string alternateModelId = ResolveOtherCloudModelId(msg.ModelLabel);
             string alternateLabel = _openRouterChatService.ResolveModelLabel(alternateModelId);
-            if (await ForkActiveConversationForResendAsync(userIndex, userIndex, BuildBranchActionLabel($"Retry {alternateLabel}", userMessage)) == null)
+            if (await ForkActiveConversationForResendAsync(userIndex, userIndex, ChatBranchStates.ActionLabel($"Retry {alternateLabel}", userMessage)) == null)
                 return;
 
             await SendUserMessageFromInputAsync(userMessage, alternateModelId);
@@ -1773,7 +1720,7 @@ namespace Malx_AI
             {
                 Name = string.IsNullOrWhiteSpace(label) ? $"Branch {_branches.Count}" : label,
                 ForkMessageIndex = idx,
-                Messages = _chatMessages.Take(idx + 1).Select(CreateChatMessageState).ToList()
+                Messages = _chatMessages.Take(idx + 1).Select(ChatBranchStates.FromMessage).ToList()
             };
             _branches.Add(branch);
             _activeBranchId = branch.Id;

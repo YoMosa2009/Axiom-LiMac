@@ -43,6 +43,12 @@ public sealed class TranscriptView : UserControl
     /// <summary>A link in a message was clicked.</summary>
     public event Action<string>? LinkClicked;
     public event Action<string>? CopyRequested;
+    /// <summary>Text from a message should go with the next one.</summary>
+    public event Action<string>? AttachRequested;
+    /// <summary>"edit", "regenerate", "pin" or "branch" was clicked under a message.</summary>
+    public event Action<string, ChatMessage>? ActionRequested;
+    /// <summary>One of the app's shortcuts was pressed while the page had the keyboard.</summary>
+    public event Action<string>? ShortcutPressed;
 
     /// <summary>True once the page has drawn the chat.</summary>
     public bool IsReady => _ready;
@@ -54,6 +60,40 @@ public sealed class TranscriptView : UserControl
         _chat = chat;
         chat.Messages.CollectionChanged += OnMessagesChanged;
         Reset();
+    }
+
+    /// <summary>Draws a message again after a change it does not announce itself.</summary>
+    public void Refresh(ChatMessage message) => Queue(message);
+
+    private ChatMessage? _reveal;
+
+    /// <summary>Scrolls to a message and outlines it, now or as soon as the page has drawn it.</summary>
+    public void Reveal(ChatMessage message)
+    {
+        _reveal = message;
+        RunReveal();
+    }
+
+    private void RunReveal()
+    {
+        if (!_ready || _reveal is not { } message || !_shown.Contains(message))
+            return;
+        _reveal = null;
+        _ = RunAsync(TranscriptPage.RevealScript(IdOf(message)));
+    }
+
+    /// <summary>The text the user selected in the page.</summary>
+    public async Task<string> GetSelectionAsync()
+    {
+        string? result = _ready ? await _web.InvokeScript(TranscriptPage.SelectionScript) : null;
+        try
+        {
+            return result is ['"', ..] ? JsonSerializer.Deserialize<string>(result) ?? string.Empty : result ?? string.Empty;
+        }
+        catch (JsonException)
+        {
+            return result!; // The engine returned the text itself.
+        }
     }
 
     internal Task<string?> RunScriptAsync(string script) => _web.InvokeScript(script);
@@ -76,8 +116,8 @@ public sealed class TranscriptView : UserControl
             return;
         try
         {
-            using JsonDocument message = JsonDocument.Parse(body);
-            JsonElement root = message.RootElement;
+            using JsonDocument document = JsonDocument.Parse(body);
+            JsonElement root = document.RootElement;
             switch (root.GetProperty("type").GetString())
             {
                 case "ready":
@@ -85,13 +125,26 @@ public sealed class TranscriptView : UserControl
                     _ready = true;
                     Reset();
                     break;
-                case "copy":
+                case "copyText":
                     CopyRequested?.Invoke(root.GetProperty("text").GetString() ?? string.Empty);
                     break;
-                case "copyMessage":
+                case "attachText":
+                    AttachRequested?.Invoke(root.GetProperty("text").GetString() ?? string.Empty);
+                    break;
+                case "shortcut":
+                    ShortcutPressed?.Invoke(root.GetProperty("key").GetString() ?? string.Empty);
+                    break;
+                case "copy" or "attach" or "edit" or "regenerate" or "pin" or "branch":
                     int id = root.GetProperty("id").GetInt32();
-                    if (_shown.FirstOrDefault(shown => IdOf(shown) == id) is { } copied)
-                        CopyRequested?.Invoke(copied.Content);
+                    if (_shown.FirstOrDefault(shown => IdOf(shown) == id) is not { } message)
+                        break;
+                    string action = root.GetProperty("type").GetString()!;
+                    if (action == "copy")
+                        CopyRequested?.Invoke(message.Content);
+                    else if (action == "attach")
+                        AttachRequested?.Invoke(message.Content);
+                    else
+                        ActionRequested?.Invoke(action, message);
                     break;
                 case "link":
                     LinkClicked?.Invoke(root.GetProperty("url").GetString() ?? string.Empty);
@@ -116,6 +169,7 @@ public sealed class TranscriptView : UserControl
         _changed.Clear();
         if (_ready)
             _ = RunAsync(TranscriptPage.ResetScript(_shown.Select(Describe)));
+        RunReveal();
     }
 
     private TranscriptPage.View Describe(ChatMessage message) => TranscriptPage.Describe(IdOf(message), message);

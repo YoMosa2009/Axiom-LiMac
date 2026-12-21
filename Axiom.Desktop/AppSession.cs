@@ -12,7 +12,7 @@ public sealed class AppSession
     {
         Platform = platform;
         Settings = settings;
-        Chats = new ChatLibrary(new JsonChatPersistence());
+        Chats = new ChatLibrary();
         Engine = new CloudChatEngine(Cloud);
         string saved = settings.Get(SettingsStore.SelectedModelSetting);
         if (Models.Any(model => model.Id == saved))

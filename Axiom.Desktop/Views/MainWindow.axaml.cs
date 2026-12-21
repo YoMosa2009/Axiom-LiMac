@@ -37,12 +37,15 @@ public sealed partial class MainWindow : Window
             TranscriptHost.Content = _transcript = new TranscriptView();
             _transcript.LinkClicked += url => session.Platform.Links.Open(url);
             _transcript.CopyRequested += text => _ = Clipboard?.SetTextAsync(text);
+            _transcript.AttachRequested += AttachQuote;
+            _transcript.ActionRequested += (action, message) => _ = RunMessageActionAsync(action, message);
+            _transcript.ShortcutPressed += key => RunShortcut(KeyboardShortcutCatalog.Resolve(key, ctrl: true, shift: false, alt: false));
         }
 
         Settings.Attach(session);
         Settings.Closed += () => ShowSettings(false);
         SettingsButton.Click += (_, _) => ShowSettings(true);
-        NewChatButton.Click += (_, _) => { ShowPage(ChatTab); session.Chats.StartNew(); Input.Focus(); };
+        NewChatButton.Click += (_, _) => NewChat();
         ChatTab.Click += (_, _) => ShowPage(ChatTab);
         WorkplaceTab.Click += (_, _) => ShowPage(WorkplaceTab);
         PersonaTab.Click += (_, _) => ShowPage(PersonaTab);
@@ -52,12 +55,15 @@ public sealed partial class MainWindow : Window
         EffortButton.Click += (_, _) => OpenEffortMenu();
         SendButton.Click += (_, _) => _ = SendAsync();
         StopButton.Click += (_, _) => _reply?.Cancel();
+        RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
+        BranchBox.SelectionChanged += (_, _) => OpenSelectedBranch();
         Input.TextChanged += (_, _) => UpdateComposer();
         // Tunnelling, so that Enter sends before the text box turns it into a new line.
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         SearchBox.TextChanged += (_, _) => _ = FillChatListAsync();
         ClearSearchButton.Click += (_, _) => SearchBox.Text = string.Empty;
-        KeyDown += OnWindowKeyDown;
+        // Tunnelling, so that the text boxes do not take the shortcuts first.
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
         session.Chats.Changed += OnChatsChanged;
         session.ModelChanged += UpdateComposer;
@@ -137,16 +143,52 @@ public sealed partial class MainWindow : Window
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         KeyModifiers command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (e.Key == Key.B && e.KeyModifiers == command)
-        {
-            ToggleSidebar();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Escape && Settings.IsVisible)
+        if (e.Key == Key.Escape && Settings.IsVisible)
         {
             ShowSettings(false);
             e.Handled = true;
         }
+        else if (e.Key == Key.L && e.KeyModifiers == (command | KeyModifiers.Shift))
+        {
+            _ = AttachSelectionAsync();
+            e.Handled = true;
+        }
+        else if (e.KeyModifiers == command)
+            e.Handled = RunShortcut(KeyboardShortcutCatalog.Resolve(e.Key.ToString(), ctrl: true, shift: false, alt: false));
+    }
+
+    /// <summary>Returns false when the shortcut does nothing on this page.</summary>
+    internal bool RunShortcut(AppShortcutAction action)
+    {
+        switch (action)
+        {
+            case AppShortcutAction.NewChat when ChatPage.IsVisible:
+                NewChat();
+                return true;
+            case AppShortcutAction.FocusSearch when Sidebar.IsVisible:
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                return true;
+            case AppShortcutAction.FocusComposer when ChatPage.IsVisible:
+                Input.Focus();
+                return true;
+            case AppShortcutAction.ToggleSidebar:
+                ToggleSidebar();
+                return true;
+            case AppShortcutAction.ShowShortcuts:
+                new ShortcutsWindow().Show(this);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void NewChat()
+    {
+        ShowPage(ChatTab);
+        SearchBox.Text = string.Empty;
+        _session.Chats.StartNew();
+        Input.Focus();
     }
 
     // ── Chats ──────────────────────────────────────────────────────────────
@@ -162,7 +204,13 @@ public sealed partial class MainWindow : Window
             _shownChat = chat;
             _transcript?.Show(chat);
             ShowNotice(null);
+            AttachQuote(null);
         }
+        bool named = chat.Name.Length > 0 && chat.Name != ChatLibrary.NewChatName;
+        HeaderTitle.Text = named ? chat.Name : ChatLibrary.NewChatName;
+        HeaderTitle.Classes.Set("muted", !named);
+        Title = named ? chat.Name + " - Axiom" : "Axiom";
+        FillBranches();
         Greeting.IsVisible = chat.Messages.Count == 0 && _transcript != null;
         // Hidden rather than covered: a native web view would be drawn over the greeting.
         if (_transcript != null)
@@ -176,28 +224,29 @@ public sealed partial class MainWindow : Window
         CancellationToken token = (_search = new CancellationTokenSource()).Token;
         string query = SearchBox.Text?.Trim() ?? string.Empty;
         ClearSearchButton.IsVisible = query.Length > 0;
-        IReadOnlyList<(string Group, ChatIndexEntry Entry)> chats = _session.Chats.List(DateTime.Now);
         if (query.Length > 0)
         {
             try
             {
-                await Task.Delay(150, token);
+                await Task.Delay(180, token);
                 List<ChatSearchResult> found = await _session.Chats.SearchAsync(query, token);
-                chats = found.Select(result => (string.Empty, chats.FirstOrDefault(chat => chat.Entry.Id == result.ChatId).Entry)).Where(chat => chat.Entry != null).ToList();
+                if (token.IsCancellationRequested)
+                    return;
+                ChatList.Children.Clear();
+                ChatList.Children.Add(GroupHeader(found.Count switch { 0 => "No matching chats.", 1 => "1 result", _ => $"{found.Count} results" }));
+                foreach (ChatSearchResult result in found)
+                    ChatList.Children.Add(SearchRow(result));
             }
             catch (OperationCanceledException)
             {
-                return;
+                // A newer search replaced this one.
             }
-            if (token.IsCancellationRequested)
-                return;
+            return;
         }
 
         ChatList.Children.Clear();
-        if (query.Length > 0)
-            ChatList.Children.Add(GroupHeader(chats.Count == 0 ? "No chats found" : chats.Count == 1 ? "1 chat found" : $"{chats.Count} chats found"));
         string group = string.Empty;
-        foreach ((string label, ChatIndexEntry entry) in chats)
+        foreach ((string label, ChatIndexEntry entry) in _session.Chats.List(DateTime.Now))
         {
             if (label != group)
                 ChatList.Children.Add(GroupHeader(group = label));
@@ -207,6 +256,36 @@ public sealed partial class MainWindow : Window
 
     private static TextBlock GroupHeader(string text) =>
         new() { Text = text, Classes = { "muted" }, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 12, 0, 4) };
+
+    private Button SearchRow(ChatSearchResult result)
+    {
+        var row = new Button
+        {
+            Classes = { "row", "found" },
+            Theme = Quiet,
+            Content = new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = result.ChatName, FontSize = 12, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = result.Snippet, Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis },
+                },
+            },
+        };
+        row.Click += (_, _) => OpenFound(result);
+        return row;
+    }
+
+    internal void OpenFound(ChatSearchResult result)
+    {
+        ShowPage(ChatTab);
+        SearchBox.Text = string.Empty;
+        if (result.ChatId != _session.Chats.Current.Id)
+            _session.Chats.Open(result.ChatId);
+        if (_session.Chats.Current.Messages.FirstOrDefault(message => message.Id == result.MessageId) is { } message)
+            _transcript?.Reveal(message);
+    }
 
     private Button ChatRow(ChatIndexEntry entry)
     {
@@ -222,14 +301,12 @@ public sealed partial class MainWindow : Window
         };
         row.Classes.Set("active", entry.Id == _session.Chats.Current.Id);
         row.Click += (_, _) => { ShowPage(ChatTab); if (entry.Id != _session.Chats.Current.Id) _session.Chats.Open(entry.Id); };
-        more.Click += (_, e) =>
-        {
-            e.Handled = true;
-            OpenMenu(more, PlacementMode.BottomEdgeAlignedLeft,
-                ("Rename", false, () => _ = RenameAsync(entry)),
-                (entry.IsPinned ? "Unpin" : "Pin", false, () => _session.Chats.SetPinned(entry.Id, !entry.IsPinned)),
-                ("Delete", false, () => _ = DeleteAsync(entry)));
-        };
+        void OpenRowMenu(Control target, PlacementMode placement) => OpenMenu(target, placement,
+            ("Rename", false, () => _ = RenameAsync(entry)),
+            (entry.IsPinned ? "Unpin" : "Pin", false, () => _session.Chats.SetPinned(entry.Id, !entry.IsPinned)),
+            ("Delete", false, () => _ = DeleteAsync(entry)));
+        more.Click += (_, e) => { e.Handled = true; OpenRowMenu(more, PlacementMode.BottomEdgeAlignedLeft); };
+        row.ContextRequested += (_, e) => { e.Handled = true; OpenRowMenu(row, PlacementMode.Pointer); };
         return row;
     }
 
@@ -245,6 +322,105 @@ public sealed partial class MainWindow : Window
     {
         if (await PromptWindow.ConfirmAsync(this, "Delete chat", $"Delete \"{entry.Name}\"? This cannot be undone.", "Delete"))
             _session.Chats.Delete(entry.Id);
+    }
+
+    // ── Message actions and branches ───────────────────────────────────────
+
+    internal async Task RunMessageActionAsync(string action, ChatMessage message)
+    {
+        if (action == "pin")
+        {
+            _session.Chats.PinMessage(message);
+            _transcript?.Refresh(message);
+            return;
+        }
+        if (_reply != null)
+        {
+            ShowStatus("Wait for the current response to finish first.");
+            return;
+        }
+        if (action == "branch")
+        {
+            if (_session.Chats.BranchFrom(message) is { } branch)
+                ShowStatus($"Created branch '{branch.Name}'.");
+            return;
+        }
+        // Checked first: a branch made for a message that cannot be sent would only hide the old reply.
+        if (!CheckCanSend())
+            return;
+        string? edited = null;
+        if (action == "edit")
+        {
+            edited = await PromptWindow.AskTextAsync(this, "Edit & Resend", message.Content, "Resend", "Edit the message, then resend it on a new branch.");
+            if (edited == null || _reply != null)
+                return;
+        }
+        if (_session.Chats.ForkBeforeQuestion(message, action == "edit" ? "Edit" : "Regenerate", edited) is { } question)
+            await SendTextAsync(question);
+        else
+            ShowStatus("No user message found to regenerate from.");
+    }
+
+    private bool _fillingBranches;
+
+    private void FillBranches()
+    {
+        IReadOnlyList<ChatBranch> branches = _session.Chats.Branches;
+        BranchBar.IsVisible = branches.Count > 1;
+        _fillingBranches = true;
+        BranchBox.ItemsSource = branches.ToList();
+        BranchBox.SelectedItem = branches.FirstOrDefault(branch => branch.Id == _session.Chats.ActiveBranchId);
+        _fillingBranches = false;
+    }
+
+    private void OpenSelectedBranch()
+    {
+        if (_fillingBranches || BranchBox.SelectedItem is not ChatBranch branch)
+            return;
+        if (_reply != null)
+        {
+            ShowStatus("Wait for the current response to finish first.");
+            FillBranches();
+            return;
+        }
+        ShowNotice(null);
+        _session.Chats.OpenBranch(branch.Id);
+    }
+
+    // ── A quote from a message, sent with the next one ─────────────────────
+
+    private string? _quote;
+
+    internal void AttachQuote(string? text)
+    {
+        _quote = ReplyContextAttachment.IsUsable(text) ? text!.Trim() : null;
+        Quote.IsVisible = _quote != null;
+        if (_quote == null)
+            return;
+        QuoteText.Text = ReplyContextAttachment.Preview(_quote);
+        ToolTip.SetTip(Quote, _quote.Length > 600 ? _quote[..600] + "…" : _quote);
+        Input.Focus();
+        Input.CaretIndex = Input.Text?.Length ?? 0;
+    }
+
+    private async Task AttachSelectionAsync()
+    {
+        if (_transcript != null && await _transcript.GetSelectionAsync() is { } selection && !string.IsNullOrWhiteSpace(selection))
+            AttachQuote(selection);
+    }
+
+    private CancellationTokenSource? _status;
+
+    /// <summary>A short message that goes away by itself.</summary>
+    internal async void ShowStatus(string text)
+    {
+        _status?.Cancel();
+        CancellationToken token = (_status = new CancellationTokenSource()).Token;
+        StatusText.Text = text;
+        Status.IsVisible = true;
+        await Task.Delay(3200, CancellationToken.None);
+        if (!token.IsCancellationRequested)
+            Status.IsVisible = false;
     }
 
     // ── Composer ───────────────────────────────────────────────────────────
@@ -298,16 +474,27 @@ public sealed partial class MainWindow : Window
     internal async Task SendAsync()
     {
         string text = Input.Text?.Trim() ?? string.Empty;
-        if (text.Length == 0 || _reply != null)
+        if (text.Length == 0 || _reply != null || !CheckCanSend())
             return;
-        if (!_session.Cloud.HasCredentialForModel(_session.Engine.ModelId))
-        {
-            ShowNotice("Add an OpenRouter key or your own server in Settings to start chatting.");
-            return;
-        }
-
-        ShowNotice(null);
         Input.Text = string.Empty;
+        if (_quote != null)
+        {
+            text = ReplyContextAttachment.Compose(_quote, text);
+            AttachQuote(null);
+        }
+        await SendTextAsync(text);
+    }
+
+    private bool CheckCanSend()
+    {
+        bool ready = _session.Cloud.HasCredentialForModel(_session.Engine.ModelId);
+        ShowNotice(ready ? null : "Add an OpenRouter key or your own server in Settings to start chatting.");
+        return ready;
+    }
+
+    private async Task SendTextAsync(string text)
+    {
+        ShowNotice(null);
         ChatSession chat = _session.Chats.Current;
         _session.Chats.AddUserMessage(text);
         var reply = _reply = new CancellationTokenSource();

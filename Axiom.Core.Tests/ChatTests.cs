@@ -48,7 +48,7 @@ public sealed class ChatTests
     public void ChatsAreNamedReusedAndReopened()
     {
         string folder = TestSetup.NewFolder();
-        var chats = new ChatLibrary(new JsonChatPersistence(folder));
+        var chats = new ChatLibrary(folder);
         chats.OpenLatest();
         ChatSession first = chats.Current;
         chats.StartNew();
@@ -62,7 +62,7 @@ public sealed class ChatTests
         chats.Rename(id, "Bread");
         chats.SetPinned(id, true);
 
-        var reopened = new ChatLibrary(new JsonChatPersistence(folder));
+        var reopened = new ChatLibrary(folder);
         Assert.True(reopened.Open(id));
         Assert.Equal("Bread", reopened.Current.Name);
         Assert.Equal("user", Assert.Single(reopened.Current.Messages).Role);
@@ -70,5 +70,76 @@ public sealed class ChatTests
 
         reopened.Delete(id);
         Assert.False(reopened.Open(id));
+    }
+
+    private static ChatLibrary NewConversation(string folder)
+    {
+        var chats = new ChatLibrary(folder);
+        chats.OpenLatest();
+        foreach (string turn in new[] { "one", "two" })
+        {
+            chats.AddUserMessage("Question " + turn);
+            chats.Current.Messages.Add(new ChatMessage("assistant", "Answer " + turn));
+            chats.Save(chats.Current);
+        }
+        return chats;
+    }
+
+    private static string Texts(ChatLibrary chats) => string.Join("|", chats.Current.Messages.Select(message => message.Content));
+
+    [Fact]
+    public void AskingAgainKeepsTheOldBranchAndSurvivesARestart()
+    {
+        string folder = TestSetup.NewFolder();
+        ChatLibrary chats = NewConversation(folder);
+        Assert.Empty(chats.Branches);
+
+        Assert.Equal("Question two", chats.ForkBeforeQuestion(chats.Current.Messages[3], "Regenerate"));
+        Assert.Equal("Question one|Answer one", Texts(chats));
+        Assert.Equal(["Main", "Regenerate: Question two"], chats.Branches.Select(branch => branch.Name));
+        chats.AddUserMessage("Question two");
+        chats.Current.Messages.Add(new ChatMessage("assistant", "Better answer"));
+        chats.Save(chats.Current);
+
+        // The chat was closed and opened between: the first branch must still be complete.
+        var reopened = new ChatLibrary(folder);
+        reopened.OpenLatest();
+        Assert.Equal("Question one|Answer one|Question two|Better answer", Texts(reopened));
+        reopened.OpenBranch(reopened.Branches[0].Id);
+        Assert.Equal("Question one|Answer one|Question two|Answer two", Texts(reopened));
+        reopened.OpenBranch(reopened.Branches[1].Id);
+        Assert.Equal("Question one|Answer one|Question two|Better answer", Texts(reopened));
+    }
+
+    [Fact]
+    public void EditingTheFirstMessageAndBranchingFromAReply()
+    {
+        ChatLibrary chats = NewConversation(TestSetup.NewFolder());
+        ChatMessage reply = chats.Current.Messages[1];
+        chats.PinMessage(reply);
+        Assert.Equal("Question two", chats.BranchFrom(reply)!.Name);
+        Assert.Equal("Question one|Answer one", Texts(chats));
+        Assert.True(chats.Current.Messages[1].IsPinned);
+
+        Assert.Equal("Edited", chats.ForkBeforeQuestion(chats.Current.Messages[0], "Edit", " Edited "));
+        Assert.Empty(chats.Current.Messages);
+        Assert.Null(chats.ForkBeforeQuestion(reply, "Regenerate")); // No longer in the open branch.
+        Assert.Equal(3, chats.Branches.Count);
+    }
+
+    [Fact]
+    public void BranchesStayWithTheirChat()
+    {
+        string folder = TestSetup.NewFolder();
+        ChatLibrary chats = NewConversation(folder);
+        int first = chats.Current.Id;
+        chats.BranchFrom(chats.Current.Messages[1]);
+        chats.StartNew();
+        Assert.Empty(chats.Branches);
+        chats.Open(first);
+        Assert.Equal(2, chats.Branches.Count);
+
+        chats.Delete(first);
+        Assert.Empty(Directory.GetFiles(folder, "branches_*"));
     }
 }
