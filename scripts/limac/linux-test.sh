@@ -1,7 +1,7 @@
 #!/bin/sh
 # One part of the Linux desktop test, as root inside a throwaway container (.github/workflows/linux-test.yml). It installs
 # packages and makes a user, so never run it on a computer you keep.
-#   linux-test.sh tests|gnome|kde|x11 OUTDIR
+#   linux-test.sh tests|gnome|kde|x11|attack OUTDIR
 # The repo holds .out/ (packages made with --dev-script) and .cache/tests-linux (the published tests).
 # Every check writes its own line to OUTDIR/report.txt and nothing stops the rest.
 PART=$1 OUT=$2
@@ -35,7 +35,7 @@ fedora)
     gnome) LIST="$LIST gnome-shell mutter python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet xdg-desktop-portal-kde kscreen" ;;
     tests) LIST="$LIST nodejs nodejs-npm perl make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
-    x11) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
+    x11 | attack) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
   esac
   # shellcheck disable=SC2086
   dnf_get $LIST ;;
@@ -52,7 +52,7 @@ fedora)
     kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen libkscreen-bin" ;;
     tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
       [ "$ID" = debian ] && LIST="$LIST chromium" ;; # Ubuntu's is only a pointer to a snap.
-    x11) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
+    x11 | attack) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
   esac
   # shellcheck disable=SC2086
   apt_get $LIST ;;
@@ -74,6 +74,17 @@ dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork || echo "INFO
 [ "$PART" = gnome ] && { python3 -m dbusmock --system --template logind > "$OUT/logind.txt" 2>&1 & sleep 2; }
 chmod -R a+rwX "$OUT"; [ -d "$REPO/.cache/tests-linux" ] && chmod -R a+rwX "$REPO/.cache/tests-linux"
 
+if [ "$PART" = attack ]; then # The Canvas against a page that tries everything to reach the network.
+  THEIRS="$(getent passwd tester | cut -d: -f6)"; A="$THEIRS/attack"; mkdir -p "$A"; tar xzf "$REPO"/.out/Axiom-v1.18.0.1-linux-x64.tar.gz -C $A; chown -R tester $A
+  runuser -u tester -- env HOME="$THEIRS" USER=tester LANG=C.UTF-8 UI_TEST_SECONDS=80 sh "$REPO/scripts/limac/canvas-attack/run.sh" $A/Axiom $A/out > "$OUT/attack.txt" 2>&1
+  grep '^==' "$OUT/attack.txt" | while read -r _ ENGINE MODE REST; do
+    case "$MODE $REST" in
+      "full: 0 arrivals"*"ran to the end") V=PASS ;; full:*) V=FAIL ;; *) V=INFO ;;
+    esac
+    echo "$V canvas/$ENGINE-${MODE%:}: $REST" >> "$OUT/report.txt"
+  done
+  chmod -R a+rX "$OUT"; cat "$OUT/report.txt"; exit 0
+fi
 runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \
   DEADLINE=$((START + 1140)) sh "$REPO/scripts/limac/linux-session.sh" "$PART" "$OUT"
 echo "session script ended with $?"

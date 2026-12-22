@@ -109,6 +109,29 @@ public sealed class AgentBrowserTests
     }
 
     [Fact]
+    public async Task ARequestRightAfterARefusedOneGetsItsPage()
+    {
+        NeedsPosix();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        File.WriteAllText(Path.Combine(_folder, "index.html"), "inside");
+        using var server = new ConfinedPageServer(AgentScope.Folder(_folder));
+        using var web = new HttpClient();
+        string address = server.Address(new Uri(Path.Combine(_folder, "index.html")));
+        int wrong = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            using HttpResponseMessage icon = await web.GetAsync(new Uri(new Uri(address), "/favicon.ico"), token);
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, icon.StatusCode);
+            string page;
+            try { page = await web.GetStringAsync(address, token); }
+            catch (HttpRequestException ex) { page = ex.Message; }
+            if (page != "inside")
+                wrong++;
+        }
+        Assert.Equal(0, wrong);
+    }
+
+    [Fact]
     public async Task AFilePageOutsideTheProjectOrBehindALinkIsRefused()
     {
         NeedsPosix();
