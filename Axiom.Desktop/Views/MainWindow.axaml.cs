@@ -92,6 +92,7 @@ public sealed partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
         SetUpCanvas();
+        SetUpVoice();
         SetUpCapabilities();
         SetUpMentions();
         session.Chats.Changed += OnChatsChanged;
@@ -860,6 +861,7 @@ public sealed partial class MainWindow : Window
 
     internal async Task SendAsync()
     {
+        await StopVoiceAsync();
         string text = Input.Text?.Trim() ?? string.Empty;
         if ((text.Length == 0 && !_session.Chats.HasPendingFiles) || _reply != null || !CheckCanSend())
             return;

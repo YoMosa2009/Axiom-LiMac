@@ -16,6 +16,9 @@ notices of the parts inside Skia, HarfBuzz and SQLite are in the `licenses` fold
 | SQLite | none, public domain; build by SourceGear, LLC | see `licenses` |
 | LLamaSharp | 2026 SciSharp STACK (Rinne, Martin Evans, jlsantiago and contributors) | MIT |
 | llama.cpp, ggml | 2023 The llama.cpp Authors | MIT |
+| Whisper.net | 2024 sandrohanea | MIT |
+| whisper.cpp | The ggml authors | MIT |
+| Whisper speech models (base, small) | OpenAI | MIT |
 | CommunityToolkit.HighPerformance | .NET Foundation and Contributors | MIT |
 | Microsoft.Extensions.AI and .Logging, Microsoft.Bcl.AsyncInterfaces, System.Numerics.Tensors | Microsoft Corporation | MIT |
 | HtmlAgilityPack | ZZZ Projects Inc. | MIT |

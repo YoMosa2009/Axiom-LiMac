@@ -76,6 +76,10 @@ internal static class DevScript
                 return "saving";
             case "haskey":
                 return await UntilAsync(() => window.Session.ServerKey.Length > 0, 10);
+            case "mic": // Switches voice typing on or off, as the button does.
+                var mic = window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("MicButton")!;
+                mic.IsChecked = mic.IsChecked != true;
+                return $"on={mic.IsChecked}";
             case "send":
                 window.FindControl<TextBox>("Input")!.Text = argument;
                 _ = window.SendAsync();

@@ -12,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <ProjectReference Include="..\Axiom.Core\Axiom.Core.csproj" />
   </ItemGroup>
   <!-- Native llama.cpp for local models: CPU everywhere (Metal is inside the macOS arm64 build), Vulkan on Linux x64.
