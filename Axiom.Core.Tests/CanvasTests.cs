@@ -17,6 +17,52 @@ public sealed class CanvasTests
         public void SetStatus(string text) => Status = text;
     }
 
+    [Fact]
+    public void AProjectPageBringsItsOwnFilesAndNothingFromElsewhere()
+    {
+        string root = Directory.CreateTempSubdirectory("axiom-page-").FullName;
+        try
+        {
+            string page = Directory.CreateDirectory(Path.Combine(root, "page")).FullName;
+            foreach (string folder in new[] { "js", "css", "img", ".git" })
+                Directory.CreateDirectory(Path.Combine(page, folder));
+            void Put(string name, string text) => File.WriteAllText(Path.Combine(page, name), text);
+            Put("js/app.js", "var s = '</script>'; load('img/t.png');");
+            Put("js/main.mjs", "import * as THREE from 'three'; import { b } from './b.mjs'; export const a = 1;");
+            Put("js/b.mjs", "import { a } from './main.mjs'; export const b = 'IN-B';");
+            Put("css/look.css", "body { background: url(../img/t.png) } @import 'more.css';");
+            Put("css/more.css", "p { color: red }");
+            Put("img/t.png", "PNG");
+            Put(".git/config.txt", "HIDDEN");
+            File.WriteAllText(Path.Combine(root, "outside.txt"), "OUTSIDE");
+            const string html = """
+                <!DOCTYPE html><html><head><link rel="stylesheet" href="css/look.css?v=1"></head><body>
+                <a href="img/t.png">link</a><img alt="x > y" src=img/t.png><!-- <img src="img/t.png"> -->
+                <script src="js/app.js" defer></script><script type="module" src="./js/main.mjs"></script>
+                <script>fetch('../outside.txt'); fetch('.git/config.txt'); fetch("/etc/hostname.txt");</script></body></html>
+                """;
+
+            string result = CanvasProjectFiles.Inline(html, page);
+
+            static string Data(string text) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text));
+            Assert.Contains("<img alt=\"x > y\" src=\"data:image/png;base64," + Data("PNG"), result);
+            Assert.Contains("<a href=\"img/t.png\">", result);
+            Assert.Contains("<!-- <img src=\"img/t.png\"> -->", result);
+            Assert.Contains("defer src=\"data:text/javascript", result);
+            Assert.Contains("\"img/t.png\":\"data:image/png", result); // for the script that loads it
+            Assert.Contains("\"axiom-file/js/b.mjs\":\"data:text/javascript", result);
+            Assert.Contains("import \"three\";", result); // so that the library step sees it
+            Assert.DoesNotContain(Data("OUTSIDE"), result);
+            Assert.DoesNotContain(Data("HIDDEN"), result);
+            string css = System.Text.RegularExpressions.Regex.Match(result, "data:text/css;charset=utf-8;base64,([A-Za-z0-9+/=]+)").Groups[1].Value;
+            Assert.Contains("url(\"data:image/png", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(css)));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string Page(string script) =>
         "```html\n<!DOCTYPE html>\n<html><head><title>Test</title></head><body><h1>Test</h1><p>Some words on the page.</p><script>" + script + "</script></body></html>\n```";
 

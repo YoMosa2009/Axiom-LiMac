@@ -200,6 +200,7 @@ internal sealed partial class AgentWorkspace
         _superseded.Clear();
         _journals.Clear();
         _touchedFiles.Clear();
+        _openedFiles.Clear();
         _trackerPath = string.Empty;
         SystemLog.Clear();
         UnreadLogEntries = 0;

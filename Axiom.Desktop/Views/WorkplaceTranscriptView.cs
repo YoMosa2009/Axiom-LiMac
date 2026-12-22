@@ -10,6 +10,8 @@ internal sealed class WorkplaceTranscriptView : TranscriptView<WorkplaceChatMess
 {
     public event Action<WorkplaceChatMessage>? UndoRequested;
     public event Action<WorkplaceChatMessage>? ReviewRequested;
+    /// <summary>One file in the list of changes was clicked.</summary>
+    public event Action<WorkplaceFileChange>? FileRequested;
     public event Action<WorkplaceChatMessage, RewindScope>? RewindRequested;
     /// <summary>A screenshot was clicked: its file or data: address.</summary>
     public event Action<string>? PictureRequested;
@@ -30,6 +32,9 @@ internal sealed class WorkplaceTranscriptView : TranscriptView<WorkplaceChatMess
                 break;
             case "review" when message.HasFileChanges:
                 ReviewRequested?.Invoke(message);
+                break;
+            case "file" when message.FileChanges.ElementAtOrDefault(request.GetProperty("index").GetInt32()) is { } change:
+                FileRequested?.Invoke(change);
                 break;
             case "rewind" when message.CanRewind && Enum.TryParse(request.GetProperty("scope").GetString(), out RewindScope scope):
                 RewindRequested?.Invoke(message, scope);

@@ -374,6 +374,16 @@ internal static class DevScript
                 side.Toggle(Enum.Parse<WorkplacePanelTab>(rest));
                 await Task.Delay(800);
                 return side.IsVisible ? string.Join(" | ", side.GetVisualDescendants().OfType<TextBlock>().Select(line => line.Text)) : "closed";
+            case "canvas": // open FILE | run | toggle | state
+                if (rest.StartsWith("open ", StringComparison.Ordinal))
+                    await page.OpenInCanvasAsync(rest[5..]);
+                else if (rest == "run")
+                    page.RunCanvasFile();
+                else if (rest == "toggle")
+                    await page.ToggleCanvasAsync();
+                await Task.Delay(3500);
+                ProjectCanvasPanel shown = page.WorkplaceCanvas;
+                return $"open:{shown.IsOpen} {shown.Artifact.DisplayTitle} {shown.Artifact.Kind} files:[{shown.FilesLine}] last:{agent.Cards.LastOrDefault()?.Content}";
             case "compact":
                 await agent.CompactNowAsync();
                 return string.Join(" | ", agent.SystemLog.Select(entry => entry.Role + ": " + entry.Content));

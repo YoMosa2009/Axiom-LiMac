@@ -183,8 +183,8 @@ public static class TranscriptPage
             top.append(make('b', '', changes.title), make('span', changes.added.startsWith('+') ? 'added' : 'muted', changes.added), make('span', 'removed', changes.removed), make('span', 'space'));
             if (changes.canUndo) { const undo = make('button', '', 'Undo ↶'); undo.title = 'Undo these changes'; undo.onclick = () => post({ type: 'undo', id }); top.append(undo); }
             const review = make('button', '', 'View changes'); review.onclick = () => post({ type: 'review', id }); top.append(review); box.append(top);
-            const rows = changes.files.map(file => {
-              const line = make('div', 'file'), name = make('span', 'name', file.path); name.title = file.kind + ' · ' + file.path;
+            const rows = changes.files.map((file, index) => {
+              const line = make('div', 'file'), name = make('button', 'name', file.path); name.onclick = () => post({ type: 'file', id, index }); name.title = file.kind + ' · ' + file.path;
               line.append(name); if (file.added) line.append(make('span', 'added', file.added), make('span', 'removed', file.removed)); else line.append(make('span', 'muted', file.description));
               box.append(line); return line;
             });

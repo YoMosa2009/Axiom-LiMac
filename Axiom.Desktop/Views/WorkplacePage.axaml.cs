@@ -50,7 +50,13 @@ public sealed partial class WorkplacePage : UserControl
         else
         {
             TranscriptHost.Content = _transcript = new WorkplaceTranscriptView();
-            _transcript.LinkClicked += url => session.Platform.Links.Open(url);
+            _transcript.LinkClicked += url =>
+            {
+                // A link to a file opens in the canvas and never by its own program: the agent wrote both.
+                if (!session.Platform.Links.Open(url) && (!Uri.TryCreate(url, UriKind.Absolute, out Uri? address) || address.IsFile))
+                    _ = OpenInCanvasAsync(Uri.UnescapeDataString(url));
+            };
+            _transcript.FileRequested += change => _ = OpenChangeAsync(change);
             _transcript.CopyRequested += text => _ = TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(text);
             _transcript.ShortcutPressed += key => ShortcutPressed?.Invoke(key);
             _transcript.UndoRequested += message => _ = _workspace.UndoAsync(message);
@@ -77,8 +83,8 @@ public sealed partial class WorkplacePage : UserControl
         Input.TextChanged += (_, _) => UpdateComposer();
         Side.Attach(_workspace, this, () => Input.Text ?? string.Empty);
         Side.TabChanged += ShowPanelButtons;
-        // Its folder, not the file: opening something the agent wrote could run it.
-        Side.FileRequested += file => session.Platform.Links.OpenFolder(Path.GetDirectoryName(file)!);
+        Side.FileRequested += file => _ = OpenInCanvasAsync(file);
+        SetUpCanvas();
         DiffButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Diff);
         ContextButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
         ContextText.PointerReleased += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
@@ -110,7 +116,11 @@ public sealed partial class WorkplacePage : UserControl
     internal void ShowSidebarToggle(bool visible) => ShowSidebarButton.IsVisible = visible;
     internal void FocusInput() => Input.Focus();
     /// <summary>On Linux the web view can be a native window that would cover the settings.</summary>
-    internal void SetCovered(bool covered) => TranscriptHost.IsVisible = !covered;
+    internal void SetCovered(bool covered)
+    {
+        TranscriptHost.IsVisible = !covered;
+        Canvas.SetCovered(covered);
+    }
 
     // ── What the page shows ────────────────────────────────────────────────
 
@@ -119,6 +129,7 @@ public sealed partial class WorkplacePage : UserControl
         if (_shownSession != _workspace.Sessions.Current.Id)
         {
             _shownSession = _workspace.Sessions.Current.Id;
+            CloseCanvasFile();
             _transcript?.Show(_workspace.Cards);
         }
         HeaderTitle.Text = _workspace.Title;
@@ -467,9 +478,11 @@ public sealed partial class WorkplacePage : UserControl
 
     private void Review(WorkplaceChatMessage message) => OpenReview(message);
 
-    internal DiffReviewWindow OpenReview(WorkplaceChatMessage message)
+    internal DiffReviewWindow OpenReview(WorkplaceChatMessage message) => OpenReview(message.FileChanges);
+
+    private DiffReviewWindow OpenReview(IReadOnlyList<WorkplaceFileChange> changes)
     {
-        var window = new DiffReviewWindow(message.FileChanges, comments => _ = SendReviewAsync(comments));
+        var window = new DiffReviewWindow(changes, comments => _ = SendReviewAsync(comments));
         window.Show(Owner);
         return window;
     }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Axiom.Core.Chat;
 using Axiom.Core.Local;
 using Axiom.Core.Workplace;
 using Malx_AI;
@@ -351,6 +352,48 @@ public sealed class WorkplaceTests
         Assert.True(workplace.ContextUsage("").IsMeasured);
         workplace.UseModel(WorkplaceBackend.Local);
         Assert.False(workplace.ContextUsage("").IsMeasured);
+    }
+
+    [Fact]
+    public async Task TheCanvasListsFindsAndShowsTheFilesOfASession()
+    {
+        using var server = new FakeChatServer(Write("site/index.html", "<!DOCTYPE html><html><body><img src='a.png'></body></html>"), Write("notes.md", "# Notes"), new Reply(["Done."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        Directory.CreateDirectory(Path.Combine(_folder, "site"));
+        File.WriteAllBytes(Path.Combine(_folder, "site", "a.png"), [1, 2, 3]);
+        await workplace.SendAsync("Make a page");
+        File.WriteAllText(Path.Combine(_folder, "other.py"), "print(1)");
+
+        IReadOnlyList<WorkplaceCanvasFile> files = await workplace.CanvasFilesAsync();
+        Assert.Equal(["site/index.html  ·  HTML", "notes.md  ·  Markdown"], files.Select(file => file.Label));
+        Assert.Equal(files[0], await workplace.FindCanvasFileAsync("index.html"));
+        Assert.Null(await workplace.FindCanvasFileAsync("missing.txt"));
+        Assert.Equal("other.py", (await workplace.FindCanvasFileAsync("other.py"))!.Name);
+        Assert.Equal(3, (await workplace.CanvasFilesAsync()).Count);
+
+        ArtifactRenderInfo page = AgentWorkspace.ReadCanvasFile(files[0]).Artifact!;
+        Assert.Equal((ArtifactKind.Html, true), (page.Kind, page.RenderSource.Contains("data:image/png;base64,AQID")));
+        Assert.Contains("src='a.png'", page.RawSource);
+        // Deleted since: what the run wrote. A picture or a file that never was: why it cannot be shown.
+        File.Delete(files[1].Path);
+        Assert.Equal("# Notes", AgentWorkspace.ReadCanvasFile(files[1]).Artifact!.RawSource);
+        Assert.Contains("cannot be previewed", AgentWorkspace.ReadCanvasFile(new WorkplaceCanvasFile("a.png", Path.Combine(_folder, "site", "a.png"), null)).Problem);
+
+        workplace.StartNew();
+        Assert.Empty(await workplace.CanvasFilesAsync());
+    }
+
+    [Fact]
+    public async Task RunInTheCanvasPutsTheOutputIntoTheConversation()
+    {
+        using var server = new FakeChatServer();
+        AgentWorkspace workplace = WorkplaceFor(server);
+        await workplace.RunCanvasCodeAsync("a.py", "print('```' + str(6 * 7))");
+        string content = workplace.Cards.Last(card => card.Role == "sandbox").Content;
+        Assert.True(content.Contains("```42\n````") || content.Contains(PythonInterpreter.MissingMessage), content);
+        workplace.ReportCanvasPage("index.html", "{\"errors\":[\"ReferenceError: x\"],\"overflow\":0,\"text\":30,\"media\":0}");
+        Assert.Contains("ReferenceError: x", workplace.Cards[^1].Content);
+        Assert.False(AgentWorkspace.CanRun("a.sh"));
     }
 
     [Fact]

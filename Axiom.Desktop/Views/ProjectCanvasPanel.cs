@@ -35,9 +35,13 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
     private readonly Button _sourceButton = new() { Content = "Source", FontSize = 10, Height = 28, MinWidth = 58, Padding = new Thickness(10, 0), Margin = new Thickness(0, 0, 4, 0) };
     private readonly Button _expandButton = new() { Width = 30, Height = 30, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 0) };
     private readonly Avalonia.Controls.Shapes.Path _expandIcon = new() { Width = 13, Height = 13, Stretch = Stretch.Uniform, StrokeThickness = 1.8, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round };
+    private readonly Button _runButton = new() { Content = "Run", FontSize = 10, Height = 28, MinWidth = 46, Padding = new Thickness(10, 0), Margin = new Thickness(0, 0, 4, 0), IsVisible = false };
+    private readonly Button _diffButton = new() { Content = "Diff", FontSize = 10, Height = 28, MinWidth = 46, Padding = new Thickness(10, 0), Margin = new Thickness(0, 0, 4, 0), IsVisible = false };
+    private readonly ComboBox _files = new() { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 8, 6, 0), IsVisible = false };
+    private bool _filling;
     private readonly MenuItem _copy = new() { Header = "Copy source", IsEnabled = false };
     private readonly MenuItem _save = new() { Header = "Save...", IsEnabled = false };
-    private readonly Grid _header = new() { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto") };
+    private readonly Grid _header = new() { ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto,Auto") };
     private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
     private readonly Transitions _sliding = [new DoubleTransition { Property = WidthProperty, Duration = TimeSpan.FromMilliseconds(240), Easing = new CubicEaseOut() }];
 
@@ -56,7 +60,7 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
         SetStatus(IdleStatus);
 
         var close = new Button { Width = 30, Height = 30, Padding = new Thickness(0), FontSize = 18, Content = "›" };
-        foreach (Button button in new[] { _sourceButton, _expandButton, close })
+        foreach (Button button in new[] { _sourceButton, _runButton, _diffButton, _expandButton, close })
             button.Theme = Look("QuietButton");
         ToolTip.SetTip(_sourceButton, "Show the source; click again for the preview. Right-click the header to copy or save.");
         ToolTip.SetTip(close, "Hide Project Canvas");
@@ -65,9 +69,22 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
         Bind(_expandIcon, Avalonia.Controls.Shapes.Shape.StrokeProperty, "DarkSecondaryBrush");
         _expandButton.Content = _expandIcon;
         ShowExpandState();
-        _actions.Children.AddRange([_sourceButton, _expandButton, close]);
+        _actions.Children.AddRange([_sourceButton, _runButton, _diffButton, _expandButton, close]);
         _header.Children.AddRange([new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, _status } }, _actions]);
         Grid.SetColumn(_actions, 1);
+        _header.Children.Add(_files);
+        Grid.SetRow(_files, 2);
+        Grid.SetColumnSpan(_files, 2);
+        Label(_files, "Canvas file");
+        ToolTip.SetTip(_runButton, "Run this code");
+        ToolTip.SetTip(_diffButton, "Show what changed in this file");
+        _runButton.Click += (_, _) => RunRequested?.Invoke();
+        _diffButton.Click += (_, _) => DiffRequested?.Invoke();
+        _files.SelectionChanged += (_, _) =>
+        {
+            if (!_filling && _files.SelectedIndex >= 0)
+                FileChosen?.Invoke(_files.SelectedIndex);
+        };
         _header.SizeChanged += (_, _) => StackHeader();
 
         var headerArea = new Border { Padding = new Thickness(12, 10, 6, 8), Child = _header, Background = Brushes.Transparent, ContextMenu = new ContextMenu { Items = { _copy, _save } } };
@@ -111,6 +128,24 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
     public event Action<bool>? OpenChanged;
     /// <summary>The page has run: the artifact and what it reported.</summary>
     public event Action<ArtifactRenderInfo, string>? Probed;
+
+    /// <summary>The Workplace's extras: another file was picked, run the code, show the change.</summary>
+    public event Action<int>? FileChosen;
+    public event Action? RunRequested, DiffRequested;
+    internal string FilesLine => string.Join(", ", _files.Items);
+
+    /// <summary>The files to pick from, and what can be done with the chosen one.</summary>
+    public void SetFiles(IReadOnlyList<string> names, int chosen, bool canRun, bool hasChange)
+    {
+        _filling = true;
+        _files.ItemsSource = names;
+        _files.SelectedIndex = chosen;
+        _filling = false;
+        _files.IsVisible = names.Count > 0;
+        _runButton.IsVisible = canRun;
+        _diffButton.IsVisible = hasChange;
+        StackHeader();
+    }
 
     public ArtifactRenderInfo Artifact { get; private set; } = ArtifactRenderInfo.None(string.Empty);
     public bool IsOpen { get; private set; }
@@ -156,6 +191,9 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
         SetOpen(true);
     }
 
+    /// <summary>What the empty panel says; the Workplace is told what to do in other words.</summary>
+    public void SetEmptyText(string title, string hint) => (((TextBlock)_empty.Children[1]).Text, ((TextBlock)_empty.Children[2]).Text) = (title, hint);
+
     public void SetStatus(string text)
     {
         _status.Text = text;
@@ -191,6 +229,7 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
         SetStatus(IdleStatus);
         _sourceButton.IsEnabled = _copy.IsEnabled = _save.IsEnabled = false;
         _view.Clear();
+        SetFiles([], -1, false, false);
         IsOpen = false;
         SetWidth(0, slide: false);
         IsVisible = false;
@@ -227,6 +266,15 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
         _view.IsVisible = has && _previewMode && !_covered;
         _source.IsVisible = has && !_previewMode;
         _sourceButton.Opacity = _previewMode ? 0.62 : 1;
+    }
+
+    /// <summary>Loads the page anew in the preview.</summary>
+    public void RunAgain()
+    {
+        _previewMode = true;
+        _rendered = string.Empty;
+        RefreshMode();
+        _ = RenderAsync();
     }
 
     private void ToggleSource()
@@ -320,13 +368,14 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
             ArtifactKind.Html => [Type("HTML files", "*.html"), pdf, all],
             ArtifactKind.Svg => [Type("SVG files", "*.svg"), pdf, all],
             ArtifactKind.Chart => [Type("PNG files", "*.png"), all],
+            ArtifactKind.Document when artifact.SuggestedFileExtension is not (".md" or "") => [Type(CanvasFileArtifact.GetFileTypeBadge(artifact.SuggestedFileExtension) + " files", "*" + artifact.SuggestedFileExtension), pdf, all],
             ArtifactKind.Document => [Type("Markdown files", "*.md"), pdf, all],
             ArtifactKind.InteractiveJavaScript => [Type("JavaScript files", "*.js"), all],
             _ => [all],
         };
         IStorageFile? file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            SuggestedFileName = "axiom-project-canvas" + artifact.SuggestedFileExtension,
+            SuggestedFileName = Path.HasExtension(artifact.DisplayTitle) ? artifact.DisplayTitle : "axiom-project-canvas" + artifact.SuggestedFileExtension,
             DefaultExtension = artifact.SuggestedFileExtension.TrimStart('.'),
             FileTypeChoices = types,
         });

@@ -11,6 +11,7 @@
   </UserControl.Styles>
   <DockPanel>
     <v:WorkplacePanel x:Name="Side" DockPanel.Dock="Right" />
+    <v:ProjectCanvasPanel x:Name="Canvas" DockPanel.Dock="Right" />
     <DockPanel DockPanel.Dock="Top" Margin="28,14,20,4">
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5">
       <Button x:Name="LogButton" Height="26" Padding="8,0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Toggle system activity log" AutomationProperties.Name="System Log">
@@ -21,6 +22,7 @@
       </Button>
       <Button x:Name="DiffButton" Width="26" Height="26" Padding="0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Show changed files &amp; code diffs" AutomationProperties.Name="Show diffs"><Path Classes="icon" Width="12" Height="12" StrokeThickness="1.2" Data="M1,1 H12 V12 H1 Z M4.2,4.5 H8.8 M6.5,2.4 V6.6 M4.2,9.2 H8.8" /></Button>
       <Button x:Name="ContextButton" Width="26" Height="26" Padding="0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Context, environment, outputs and background tasks" AutomationProperties.Name="Show context"><Path Classes="icon" Width="12" Height="10" StrokeThickness="1.4" Data="M1,1 H1.2 M4,1 H12 M1,5 H1.2 M4,5 H12 M1,9 H1.2 M4,9 H12" /></Button>
+      <Button x:Name="CanvasButton" Width="26" Height="26" Padding="0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Project Canvas: preview the files" AutomationProperties.Name="Show Project Canvas"><Path Classes="icon" Width="13" Height="11" StrokeThickness="1.2" Data="M1,1 H13 V11 H1 Z M8.5,1 V11" /></Button>
     </StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="10">
       <Button x:Name="ShowSidebarButton" Width="28" Height="24" Padding="0" CornerRadius="6" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
