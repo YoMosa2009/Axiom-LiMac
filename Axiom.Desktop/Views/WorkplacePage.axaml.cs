@@ -66,7 +66,7 @@ public sealed partial class WorkplacePage : UserControl
             _transcript.UndoRequested += message => _ = _workspace.UndoAsync(message);
             _transcript.RewindRequested += (message, scope) => _ = RewindAsync(message, scope);
             _transcript.ReviewRequested += Review;
-            _transcript.PictureRequested += source => PictureWindow.Open(Owner, source);
+            _transcript.PictureRequested += OpenPicture;
         }
 
         ShowSidebarButton.Click += (_, _) => SidebarRequested?.Invoke();
