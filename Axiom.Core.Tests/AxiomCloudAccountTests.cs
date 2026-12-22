@@ -317,17 +317,12 @@ public sealed class AxiomCloudAccountTests : IDisposable
     {
         public const string Code = "123456";
         public static readonly string Token = new('a', 64), RecoveryKey = "axr_" + new string('b', 64);
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
 
         public FakeGateway()
         {
-            using var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Url = $"http://127.0.0.1:{port}/v1";
-            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            _listener.Start();
+            (_listener, string address) = FakeChatServer.Listen();
+            Url = address + "v1";
             _ = Task.Run(async () =>
             {
                 while (_listener.IsListening)

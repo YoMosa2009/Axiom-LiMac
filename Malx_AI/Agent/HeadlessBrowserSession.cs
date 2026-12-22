@@ -582,7 +582,8 @@ namespace Malx_AI.Agent
             {
                 string folder = _profileDirectory;
                 _profileDirectory = null;
-                for (int attempt = 0; attempt < 5; attempt++)
+                // The browser's other processes end a moment after the first one and hold their files until then.
+                for (int attempt = 0; attempt < 40; attempt++)
                 {
                     try { Directory.Delete(folder, recursive: true); break; }
                     catch { await Task.Delay(200).ConfigureAwait(false); }

@@ -188,17 +188,12 @@ public sealed class ConnectorTests : IDisposable
 
     private sealed class FakeServices : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
 
         public FakeServices()
         {
-            using var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Url = new Uri($"http://127.0.0.1:{port}/");
-            _listener.Prefixes.Add(Url.ToString());
-            _listener.Start();
+            (_listener, string address) = FakeChatServer.Listen();
+            Url = new Uri(address);
             _ = Task.Run(ServeAsync);
         }
 

@@ -8,7 +8,7 @@ namespace Axiom.Core.Tests;
 /// <summary>An OpenAI-compatible server on this computer. Replies to each streamed request with the next script entry.</summary>
 internal sealed class FakeChatServer : IDisposable
 {
-    private readonly HttpListener _listener = new();
+    private readonly HttpListener _listener;
     private readonly Queue<Reply> _replies;
 
     public sealed record Reply(string[] Chunks, string Finish = "stop", int Status = 200, bool HangAfterChunks = false,
@@ -19,14 +19,32 @@ internal sealed class FakeChatServer : IDisposable
     public FakeChatServer(params Reply[] replies)
     {
         _replies = new(replies);
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        Url = $"http://127.0.0.1:{port}/v1";
-        _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        _listener.Start();
+        (_listener, string address) = Listen();
+        Url = address + "v1";
         _ = Task.Run(ServeAsync);
+    }
+
+    /// <summary>A started listener and its address. A free port can be taken before it is used, so it tries a few.</summary>
+    public static (HttpListener Listener, string Address) Listen()
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            string address = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}/";
+            probe.Stop();
+            var listener = new HttpListener();
+            listener.Prefixes.Add(address);
+            try
+            {
+                listener.Start();
+                return (listener, address);
+            }
+            catch (HttpListenerException) when (attempt < 5)
+            {
+                listener.Close();
+            }
+        }
     }
 
     public string Url { get; }
