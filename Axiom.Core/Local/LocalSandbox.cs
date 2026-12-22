@@ -186,7 +186,7 @@ internal static class LocalSandbox
         {
             Match match = matches[i];
             string code = match.Groups["code"].Value.Trim();
-            if (string.IsNullOrWhiteSpace(code))
+            if (string.IsNullOrWhiteSpace(code) || IsOtherLanguage(match.Value))
                 continue;
 
             PythonCodeExecutionOutcome outcome = await execute(code);
@@ -207,6 +207,16 @@ internal static class LocalSandbox
                 updated = updated.Insert(match.Index + codeBlock.Length, "\n" + insertion.TrimStart('\n'));
         }
         return updated;
+    }
+
+    /// <summary>
+    /// True for a block fenced as something else than Python. The Windows app runs those too: they fail, and the model's
+    /// "repair" can then take the place of a page or a config file.
+    /// </summary>
+    private static bool IsOtherLanguage(string block)
+    {
+        string language = block[3..].Split('\n', 2)[0].Trim();
+        return language.Length > 0 && !Regex.IsMatch(language, @"^(python[0-9.]*|py)\b", RegexOptions.IgnoreCase) && Regex.IsMatch(language, @"^[\w+#.-]+$");
     }
 
     private static string RenderResult(string block)

@@ -255,4 +255,20 @@ public sealed class LocalChatTests
         Assert.Contains(PythonInterpreter.MissingMessage, warnings);
         await engine.UnloadAsync();
     }
+
+    [Fact]
+    public async Task OnlyPythonBlocksOfAReplyAreRun()
+    {
+        var ran = new List<string>();
+        string answer = "```python\nprint(1)\n```\n```html\n<p>3 km</p>\n```\n```\nprint(2)\n```\n```json\n{}\n```\n```py\nprint(3)\n```";
+        string shown = await LocalSandbox.AppendResultsAsync(answer, code =>
+        {
+            ran.Add(code);
+            return Task.FromResult(new PythonCodeExecutionOutcome { Code = "print(9)", WasCorrected = true, ExecutionResult = "[[PYTHON RESULT]]\n9\n[[END PYTHON RESULT]]" });
+        });
+        Assert.Equal(3, ran.Count);
+        Assert.Contains("print(2)", ran);
+        Assert.Contains("```html\n<p>3 km</p>\n```", shown);
+        Assert.Contains("```json\n{}\n```", shown);
+    }
 }

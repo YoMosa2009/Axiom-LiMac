@@ -460,9 +460,10 @@ public sealed partial class LocalChatEngine
         await GenerateRawAsync(request, response, reply, keep: true, request.HasWebContext ? request.Params.MaxTokens : 2048, token);
         EnsureGenerated(response);
         var (parsed, answer) = Separate(request, response.ToString());
-        bool runPython = request.Sandbox.IsEligible
+        // A small model's outline for the Canvas is no script.
+        bool runPython = request.CanvasPlan == null && (request.Sandbox.IsEligible
             || IsPythonCodingRequest(request.UserText)
-            || response.ToString().Contains("```python", StringComparison.OrdinalIgnoreCase);
+            || response.ToString().Contains("```python", StringComparison.OrdinalIgnoreCase));
         if (runPython && !string.IsNullOrWhiteSpace(answer))
             answer = StripThinkBlocksAndLeadingBlankLines(await LocalSandbox.AppendResultsAsync(answer, code => RunPythonAsync(code, request, python, token)));
         return (parsed, answer);
