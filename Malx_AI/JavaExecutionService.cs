@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -52,11 +54,10 @@ namespace Malx_AI
                 classMatch = AnyClassRegex.Match(source);
             string className = classMatch.Success ? classMatch.Groups["name"].Value : "Main";
 
-            string workingDirectory = Path.Combine(
-                Path.GetTempPath(),
-                "Axiom",
-                "JavaSandbox",
-                Guid.NewGuid().ToString("N"));
+            // On Linux and macOS the temporary folder can be shared by every user, so the folder is private and new.
+            string workingDirectory = OperatingSystem.IsWindows()
+                ? Path.Combine(Path.GetTempPath(), "Axiom", "JavaSandbox", Guid.NewGuid().ToString("N"))
+                : Directory.CreateTempSubdirectory("axiom-java-").FullName;
             Directory.CreateDirectory(workingDirectory);
             string sourcePath = Path.Combine(workingDirectory, className + ".java");
 
@@ -116,6 +117,10 @@ namespace Malx_AI
 
         private static string? FindExecutable(string name)
         {
+            // /usr/bin/java and javac on a Mac are stand-ins that only ask for a JDK to be installed.
+            if (OperatingSystem.IsMacOS())
+                return FindOnMac(name);
+
             string extension = OperatingSystem.IsWindows() ? ".exe" : string.Empty;
             foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
                          .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
@@ -132,6 +137,36 @@ namespace Malx_AI
             }
 
             return null;
+        }
+
+        private static string? FindOnMac(string name)
+        {
+            var folders = new List<string>();
+            try
+            {
+                using Process? javaHome = Process.Start(new ProcessStartInfo("/usr/libexec/java_home")
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                if (javaHome != null)
+                {
+                    javaHome.BeginErrorReadLine();
+                    string home = javaHome.StandardOutput.ReadToEnd().Trim();
+                    if (javaHome.WaitForExit(5000) && javaHome.ExitCode == 0 && home.Length > 0)
+                        folders.Add(home + "/bin");
+                }
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+            }
+            folders.Add("/opt/homebrew/opt/openjdk/bin");
+            folders.Add("/usr/local/opt/openjdk/bin");
+            folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+                .Split(':', StringSplitOptions.RemoveEmptyEntries)
+                .Where(folder => folder.StartsWith('/') && folder.TrimEnd('/') != "/usr/bin"));
+            return folders.Select(folder => folder.TrimEnd('/') + "/" + name).FirstOrDefault(File.Exists);
         }
 
         private static async Task<ProcessResult> RunProcessAsync(
@@ -152,6 +187,16 @@ namespace Malx_AI
             };
             foreach (string argument in arguments)
                 startInfo.ArgumentList.Add(argument);
+            // Code from a model does not get the app's environment, which can hold keys.
+            if (!OperatingSystem.IsWindows())
+            {
+                startInfo.Environment.Clear();
+                foreach (string name in new[] { "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "JAVA_HOME" })
+                {
+                    if (Environment.GetEnvironmentVariable(name) is { } value)
+                        startInfo.Environment[name] = value;
+                }
+            }
 
             using var process = new Process { StartInfo = startInfo };
             process.Start();

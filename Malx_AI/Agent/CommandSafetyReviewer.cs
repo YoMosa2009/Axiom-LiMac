@@ -252,7 +252,7 @@ namespace Malx_AI.Agent
                 if (!scope.EntireComputer && !string.IsNullOrWhiteSpace(scope.RootPath))
                 {
                     // Files the user attached or named may be read by a command, never changed by one.
-                    if (ReferencesPathOutsideScope(command, scope.RootPath, out string? offendingPath, scope.AllowsRead))
+                    if (ReferencesPathOutsideScope(command, scope.RootPath, out string? offendingPath, scope.AllowsRead, call.Arg("cwd")))
                     {
                         return new AgentPermissionDecision(
                             AgentPermission.Deny,
@@ -280,7 +280,7 @@ namespace Malx_AI.Agent
                     return new AgentPermissionDecision(
                         AgentPermission.Deny,
                         $"Auto-Review declined this command because it {denyReason}."
-                        + (denyReason.Contains("processes", StringComparison.Ordinal) ? StopOwnProcessAdvice : string.Empty));
+                        + (OperatingSystem.IsWindows() && denyReason.Contains("processes", StringComparison.Ordinal) ? StopOwnProcessAdvice : string.Empty));
                 }
 
                 return new AgentPermissionDecision(AgentPermission.Allow, "Auto-Review: approved safe project command.");
@@ -325,6 +325,12 @@ namespace Malx_AI.Agent
 
         private static string? EvaluateAutoReviewDangerReason(string command, AgentScope scope)
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                bool unscoped = scope.EntireComputer || string.IsNullOrWhiteSpace(scope.RootPath);
+                return PosixCommandScope.RiskReason(command, unscoped, scope.RootPath);
+            }
+
             RiskRule? alwaysDanger = AutoDenyCommandRules.FirstOrDefault(r => r.Pattern.IsMatch(command));
             if (alwaysDanger != null)
                 return alwaysDanger.Reason;
@@ -375,11 +381,21 @@ namespace Malx_AI.Agent
         /// Read-only invocation of standard system/Program Files binaries is allowed unless paired with write/delete commands.
         /// </summary>
         /// <param name="readableOutside">Paths outside the scope the command may still read (files the user attached).</param>
-        public static bool ReferencesPathOutsideScope(string command, string scopeRoot, out string? offendingPath, Func<string, bool>? readableOutside = null)
+        /// <param name="workingDirectory">Where the command starts, when not the scope root. Only the POSIX check uses it.</param>
+        public static bool ReferencesPathOutsideScope(string command, string scopeRoot, out string? offendingPath, Func<string, bool>? readableOutside = null, string? workingDirectory = null)
         {
             offendingPath = null;
             if (string.IsNullOrWhiteSpace(command) || string.IsNullOrWhiteSpace(scopeRoot))
                 return false;
+
+            if (!OperatingSystem.IsWindows())
+            {
+                // The Mac's usual file system ignores case; Linux does not.
+                return PosixCommandScope.ReferencesPathOutsideScope(
+                    command, scopeRoot, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), out offendingPath,
+                    PosixCommandScope.DefaultResolveLink, readableOutside, Environment.GetEnvironmentVariable, OperatingSystem.IsMacOS(),
+                    workingDirectory: workingDirectory);
+            }
 
             string normalizedRoot;
             try

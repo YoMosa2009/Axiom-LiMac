@@ -1,0 +1,171 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:Axiom.Desktop.Views"
+        x:Class="Axiom.Desktop.Views.MainWindow" Title="Axiom" Icon="avares://Axiom/Assets/AxiomLogo.png"
+        Width="1600" Height="900" MinWidth="1040" MinHeight="640" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource NotebookBackgroundBrush}" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="{DynamicResource AppUiFont}">
+  <Window.Styles>
+    <Style Selector="Button.row">
+      <Setter Property="Height" Value="36" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.tab"><Setter Property="Width" Value="28" /><Setter Property="Height" Value="24" /><Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="6" /></Style>
+    <Style Selector="Button.tab.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /><Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" /></Style>
+    <Style Selector="Button.square"><Setter Property="Width" Value="30" /><Setter Property="Height" Value="30" /><Setter Property="Padding" Value="0" /></Style>
+    <Style Selector="Button.tool"><Setter Property="Height" Value="30" /><Setter Property="FontWeight" Value="Medium" /></Style>
+    <!-- One saved chat -->
+    <Style Selector="Button.chat"><Setter Property="Margin" Value="0,1" /><Setter Property="Padding" Value="12,0,4,0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style>
+    <Style Selector="Button.found"><Setter Property="Height" Value="NaN" /><Setter Property="MinHeight" Value="56" /><Setter Property="Margin" Value="0,1" /><Setter Property="Padding" Value="12,8,10,8" /></Style>
+    <Style Selector="Button.chat.active"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /><Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}" /></Style>
+    <Style Selector="Button.more"><Setter Property="Width" Value="26" /><Setter Property="Height" Value="26" /><Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="6" /><Setter Property="Opacity" Value="0" /></Style>
+    <Style Selector="Button.chat:pointerover Button.more, Button.chat:focus Button.more, Button.more:focus"><Setter Property="Opacity" Value="1" /></Style>
+  </Window.Styles>
+
+  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*">
+    <Border x:Name="Sidebar" Grid.RowSpan="2" Width="268" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="12,6,12,14">
+          <Rectangle Height="1" Fill="{DynamicResource NotebookBorderBrush}" Margin="4,0,4,8" />
+          <Button Classes="row" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Local models are not in this build yet">
+            <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Data="{StaticResource DownloadIcon}" /><TextBlock Text="Download a model" /></StackPanel>
+          </Button>
+          <Button Classes="row" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Local models are not in this build yet">
+            <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Data="{StaticResource ImportIcon}" /><TextBlock Text="Import a model file" /></StackPanel>
+          </Button>
+          <Button x:Name="SettingsButton" Classes="row" Theme="{StaticResource QuietButton}">
+            <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Data="{StaticResource SettingsIcon}" /><TextBlock Text="Settings" /></StackPanel>
+          </Button>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="8,12,8,0">
+          <DockPanel Margin="2,0,0,10">
+            <Button x:Name="HideSidebarButton" DockPanel.Dock="Right" Classes="tab" Theme="{StaticResource QuietButton}" ToolTip.Tip="Hide sidebar" AutomationProperties.Name="Hide sidebar">
+              <Path Classes="icon" Width="6" Height="10" Data="{StaticResource CollapseIcon}" />
+            </Button>
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="ChatTab" Classes="tab active" Theme="{StaticResource QuietButton}" ToolTip.Tip="Chat" AutomationProperties.Name="Chat"><Path Classes="icon" Width="15" Height="15" Data="{StaticResource ChatIcon}" /></Button>
+              <Button x:Name="WorkplaceTab" Classes="tab" Theme="{StaticResource QuietButton}" ToolTip.Tip="Workplace" AutomationProperties.Name="Workplace"><Path Classes="icon" Width="15" Height="15" Data="{StaticResource WorkplaceIcon}" /></Button>
+              <Button x:Name="PersonaTab" Classes="tab" Theme="{StaticResource QuietButton}" ToolTip.Tip="Persona Memory" AutomationProperties.Name="Persona Memory"><Path Classes="icon" Width="15" Height="15" Data="{StaticResource PersonaIcon}" /></Button>
+            </StackPanel>
+          </DockPanel>
+          <Button x:Name="NewChatButton" Classes="row" Theme="{StaticResource QuietButton}" Height="40" BorderThickness="1" BorderBrush="{DynamicResource NotebookBorderBrush}" ToolTip.Tip="Start a new chat">
+            <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Stroke="{DynamicResource PrimaryAccentBrush}" Data="{StaticResource PlusIcon}" /><TextBlock Text="New chat" /></StackPanel>
+          </Button>
+          <Border Height="34" Margin="0,8,0,0" CornerRadius="8" Background="{DynamicResource SurfaceSunkenBrush}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Path Classes="icon" Width="12" Height="12" Margin="11,0,6,0" Stroke="{DynamicResource MutedTextBrush}" Data="{StaticResource SearchIcon}" />
+              <TextBox x:Name="SearchBox" Grid.Column="1" Theme="{StaticResource PlainTextBox}" Padding="2,0" FontSize="12" VerticalContentAlignment="Center" PlaceholderText="Search chats" AutomationProperties.Name="Search chats" />
+              <Button x:Name="ClearSearchButton" Grid.Column="2" Width="24" Height="24" Margin="0,0,5,0" Padding="0" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Clear search" AutomationProperties.Name="Clear search">
+                <Path Classes="icon" Width="8" Height="8" Data="{StaticResource CloseIcon}" />
+              </Button>
+            </Grid>
+          </Border>
+        </StackPanel>
+        <ScrollViewer Margin="0,6,0,0"><StackPanel x:Name="ChatList" Margin="12,0,12,8" /></ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- A row of its own rather than floating: the web view can be a native window that covers the app's controls. -->
+    <Border x:Name="UpdateBanner" Grid.Column="1" IsVisible="False" HorizontalAlignment="Center" Margin="24,12,24,0" Padding="16,10" CornerRadius="12" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+        <Path Width="12" Height="14" Margin="0,0,12,0" Stretch="Uniform" Stroke="{DynamicResource PrimaryAccentBrush}" StrokeThickness="1.6" VerticalAlignment="Center" Data="M6,14 L6,1 M1,6 L6,1 L11,6" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock x:Name="UpdateTitle" FontSize="12" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="UpdateDetail" Classes="muted" FontSize="11" Margin="0,2,0,0" MaxWidth="560" TextWrapping="Wrap" />
+        </StackPanel>
+        <Button x:Name="UpdateAction" Grid.Column="2" Height="30" MinWidth="92" Margin="14,0,0,0" Theme="{StaticResource QuietButton}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" FontSize="12" />
+        <Button x:Name="UpdateClose" Grid.Column="3" Width="22" Height="22" Margin="14,0,0,0" Padding="0" FontSize="10" Content="✕" Theme="{StaticResource QuietButton}" ToolTip.Tip="Dismiss" AutomationProperties.Name="Dismiss" />
+      </Grid>
+    </Border>
+    <Panel Grid.Column="1" Grid.Row="1">
+      <DockPanel x:Name="ChatPage">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="28,14,28,4" Spacing="10">
+          <Button x:Name="ShowSidebarButton" Classes="tab" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
+          <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          <TextBlock x:Name="HeaderModel" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+          <StackPanel x:Name="ContextMeter" Margin="4,0,0,0" Spacing="4" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal">
+              <ProgressBar x:Name="ContextBar" Width="44" Height="4" MinWidth="44" MinHeight="4" CornerRadius="2" Maximum="100" VerticalAlignment="Center" Background="{DynamicResource NotebookBorderBrush}" />
+              <TextBlock x:Name="ContextLabel" Margin="7,0,0,0" FontSize="11" VerticalAlignment="Center" />
+            </StackPanel>
+            <DockPanel x:Name="SpeedRow" IsVisible="False" Background="Transparent">
+              <TextBlock x:Name="SpeedTitle" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource DarkSecondaryBrush}" />
+              <TextBlock x:Name="SpeedValue" Margin="8,0,0,0" FontSize="10" HorizontalAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" />
+            </DockPanel>
+            <TextBlock x:Name="CompactionStatus" IsVisible="False" Text="Optimizing context..." FontSize="9" Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+        </StackPanel>
+        <Border x:Name="ContextNotice" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left" Margin="28,4,28,4" Padding="10,6" CornerRadius="8" Background="{DynamicResource NotebookSurfaceBrush}" BorderThickness="1">
+          <TextBlock x:Name="ContextNoticeText" FontSize="10" TextWrapping="Wrap" />
+        </Border>
+        <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="720" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+          <StackPanel>
+            <Border x:Name="Quote" IsVisible="False" Margin="10,10,10,0" Padding="10,6,6,6" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" AutomationProperties.Name="Attached context">
+              <DockPanel>
+                <Path Width="14" Height="12" Margin="0,0,8,0" Stretch="Uniform" Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.4" VerticalAlignment="Center" Data="M6,2 L2,6 L6,10 M2,6 L10,6 C13,6 14,8 14,11" />
+                <Button x:Name="RemoveQuoteButton" DockPanel.Dock="Right" Width="24" Height="22" Margin="6,0,0,0" Padding="0" FontSize="11" Content="✕" Theme="{StaticResource QuietButton}" ToolTip.Tip="Remove attached context" AutomationProperties.Name="Remove attached context" />
+                <TextBlock x:Name="QuoteText" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource DarkSecondaryBrush}" />
+              </DockPanel>
+            </Border>
+            <WrapPanel x:Name="Tray" IsVisible="False" Margin="14,12,14,-4" />
+            <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14" PlaceholderText="Ask anything" AutomationProperties.Name="Message" />
+            <DockPanel Margin="8,2,8,8">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                <Button x:Name="ModelButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Choose model" AutomationProperties.Name="Choose model">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="ModelLabel" MaxWidth="180" TextTrimming="CharacterEllipsis" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
+                </Button>
+                <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Effort" AutomationProperties.Name="Effort">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
+                </Button>
+                <ToggleButton x:Name="WebButton" Height="30" FontWeight="Medium" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Normal chat web search disabled" AutomationProperties.Name="Web search">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Path Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.3" Stroke="{Binding $parent[ToggleButton].Foreground}" Data="M6.5,0.4 A6.1,6.1 0 1 0 6.5,12.6 A6.1,6.1 0 1 0 6.5,0.4 M0.6,6.5 H12.4 M6.5,0.4 C3.7,2.8 3.7,10.2 6.5,12.6 C9.3,10.2 9.3,2.8 6.5,0.4" />
+                    <TextBlock Text="Web" VerticalAlignment="Center" />
+                  </StackPanel>
+                </ToggleButton>
+                <Button x:Name="StopButton" Classes="square" Theme="{StaticResource QuietButton}" CornerRadius="15" Margin="6,0,0,0" IsVisible="False" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Stop" AutomationProperties.Name="Stop">
+                  <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="{Binding $parent[Button].Foreground}" />
+                </Button>
+                <Button x:Name="SendButton" Classes="square" Theme="{StaticResource AccentButton}" CornerRadius="15" Margin="6,0,0,0" ToolTip.Tip="Send" AutomationProperties.Name="Send"><Path Classes="icon" StrokeThickness="1.8" Data="{StaticResource SendIcon}" /></Button>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button x:Name="AttachButton" Classes="square" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files"><Path Classes="icon" Data="{StaticResource PlusIcon}" /></Button>
+                <Button Classes="tool" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Skills are not in this build yet"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource SkillsIcon}" /><TextBlock Text="Skills" /></StackPanel></Button>
+                <Button Classes="tool" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Plugins are not in this build yet"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource PluginsIcon}" /><TextBlock Text="Plugins" /></StackPanel></Button>
+              </StackPanel>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock x:Name="ActivityLine" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="36,0,36,4" Padding="4,2" FontSize="11.5" Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+        <Border x:Name="BranchBar" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,6" Padding="8" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+          <DockPanel>
+            <TextBlock Text="Branch:" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center" />
+            <ComboBox x:Name="BranchBox" Margin="8,0,0,0" MinWidth="220" HorizontalAlignment="Stretch" FontSize="12" AutomationProperties.Name="Branch" />
+          </DockPanel>
+        </Border>
+        <Border x:Name="Status" DockPanel.Dock="Bottom" IsVisible="False" HorizontalAlignment="Center" Margin="32,0,32,8" Padding="14,7" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+          <TextBlock x:Name="StatusText" FontSize="12.5" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </Border>
+        <Border x:Name="Notice" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,8" Padding="14,9" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
+          <SelectableTextBlock x:Name="NoticeText" FontSize="12.5" TextWrapping="Wrap" />
+        </Border>
+        <Panel>
+          <ContentControl x:Name="TranscriptHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+          <StackPanel x:Name="Greeting" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" IsVisible="False">
+            <Rectangle Width="58" Height="58" Fill="{DynamicResource NotebookTextBrush}">
+              <Rectangle.OpacityMask><ImageBrush Source="avares://Axiom/Assets/AxiomLogo.png" Stretch="Uniform" /></Rectangle.OpacityMask>
+            </Rectangle>
+            <TextBlock Text="Ready when you are" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock x:Name="GreetingHint" Classes="muted" FontSize="12.5" HorizontalAlignment="Center" />
+          </StackPanel>
+        </Panel>
+      </DockPanel>
+      <StackPanel x:Name="NotPortedPage" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+        <TextBlock x:Name="NotPortedTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+        <TextBlock Classes="muted" FontSize="12.5" HorizontalAlignment="Center" Text="Not in this Linux and macOS build yet. It works in Axiom for Windows." />
+      </StackPanel>
+      <v:SettingsPanel x:Name="Settings" IsVisible="False" />
+    </Panel>
+  </Grid>
+</Window>

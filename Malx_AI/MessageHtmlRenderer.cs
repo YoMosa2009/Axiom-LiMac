@@ -72,12 +72,26 @@ namespace Malx_AI
             return html;
         }
 
-        public static string BuildHtml(string markdown)
+        /// <summary>One message as sanitized HTML, without the page around it.</summary>
+        internal static string BuildBody(string markdown)
         {
             var (sanitizedMarkdown, latexBlocks) = ExtractLatexBlocks(markdown ?? string.Empty);
             string parsedHtml = Markdown.ToHtml(sanitizedMarkdown, Pipeline);
             string restoredHtml = RestoreLatexBlocks(parsedHtml, latexBlocks);
-            string body = SanitizeBodyHtml(restoredHtml);
+            return SanitizeBodyHtml(restoredHtml);
+        }
+
+        /// <summary>The message stylesheet in the active theme, for a page that shows many messages.</summary>
+        internal static string BuildStyles()
+        {
+            string page = BuildHtml(string.Empty);
+            int start = page.IndexOf("<style>", StringComparison.Ordinal) + "<style>".Length;
+            return page[start..page.IndexOf("</style>", start, StringComparison.Ordinal)];
+        }
+
+        public static string BuildHtml(string markdown)
+        {
+            string body = BuildBody(markdown);
 
             const string template = @"<!DOCTYPE html>
 <html>

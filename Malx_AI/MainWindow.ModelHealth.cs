@@ -42,8 +42,8 @@ namespace Malx_AI
                 return;
             }
 
-            control.Content = $"{original.Content} · {(health.IsDown ? "down" : "unstable")}";
-            control.ToolTip = $"{original.ToolTip}\n{(health.IsDown ? "Not answering right now" : "Failing often right now")}: {health.Describe()}.";
+            control.Content = health.Mark($"{original.Content}");
+            control.ToolTip = health.MarkTooltip($"{original.ToolTip}");
         }
 
         private static readonly System.Windows.DependencyProperty OriginalProperty =

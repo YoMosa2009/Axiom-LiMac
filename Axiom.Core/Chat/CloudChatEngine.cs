@@ -1,0 +1,280 @@
+using System.Diagnostics;
+using System.Text;
+using Axiom.Core.Platform;
+using Malx_AI;
+using static Malx_AI.ChatToolSet;
+
+namespace Axiom.Core.Chat;
+
+/// <summary>
+/// One cloud chat turn: builds the request, streams the reply into a <see cref="ChatMessage"/> and settles it.
+/// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app; the tool loop is in the other half of this class.
+/// Not here yet: connectors, Canvas, and choosing older turns by topic (PORTING.md 2.x).
+/// </summary>
+public sealed partial class CloudChatEngine(OpenRouterChatService service)
+{
+    private const int UiUpdateIntervalMs = 80;
+    private const int MinimumHistoryTokens = 6000;
+
+    public string ModelId { get; set; } = OpenRouterChatService.DefaultModelId;
+    public bool ThinkingEnabled { get; set; }
+    public bool WebSearchEnabled { get; set; }
+    public AxiomCapabilityRegistry? Skills { get; set; }
+
+    /// <summary>The speed of the reply in progress, or of the last one.</summary>
+    internal GenerationMonitor Speed { get; } = new();
+
+    /// <summary>What a tool is doing right now, or null when it has finished. Not raised on the UI thread.</summary>
+    public event Action<string?>? Activity;
+
+    /// <summary>Something the user has to know that is not part of the reply. Not raised on the UI thread.</summary>
+    public event Action<string>? Notice;
+
+    private readonly WebSearchService _webSearch = new();
+    private Func<string, CancellationToken, Task<string>>? _searchWeb;
+    internal Func<string, CancellationToken, Task<string>> SearchWeb
+    {
+        get => _searchWeb ?? _webSearch.SearchTopSnippetsForNormalChatAsync;
+        set => _searchWeb = value;
+    }
+    internal Func<string?> FindPython { get; set; } = PythonInterpreter.Find;
+    internal int PythonTimeoutMs { get; set; } = PythonSession.DefaultTimeoutMs;
+    // Canvas is not ported (PORTING.md 3), so no message asks for a Canvas artifact yet.
+    internal Func<string, bool> IsCanvasRequest { get; set; } = _ => false;
+
+    /// <summary>
+    /// Sends the last user message in <paramref name="messages"/> and adds the reply to the same list.
+    /// Every file in <paramref name="files"/> stays part of the conversation, also after the turn it came with.
+    /// Throws <see cref="InvalidOperationException"/> with a message for the user when the request fails.
+    /// </summary>
+    public async Task SendAsync(IList<ChatMessage> messages, IReadOnlyList<ChatDocumentAttachment> files, CancellationToken token, string chatId = "current")
+    {
+        if (!service.HasCredentialForModel(ModelId))
+            throw new InvalidOperationException("Add an OpenRouter key or your own server in Settings to start chatting.");
+
+        ChatMessage[] history = messages.ToArray();
+        ChatMessage question = history.Last(message => message.Role == "user");
+        string userText = question.Content;
+        files = files.ToArray();
+        // Recorded before anything is summarised away, so recall_context can still find it.
+        using var evidence = new ConversationEvidence(AppDataPaths.Root, "chat-" + chatId,
+            string.Join("\n\n", history.Select(message => message.Role + ":\n" + message.Content)));
+        try
+        {
+            await CompactIfNeededAsync(messages, files.Count > 0, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        // Compaction can add notes after the question; they belong to the earlier turns, so the question goes last.
+        history = messages.Where(message => message.Role != "system" && message != question).Append(question).ToArray();
+        using IDisposable speed = GenerationTelemetry.Use(Speed);
+        List<OpenRouterMessage> request = BuildHistory(history[..^1]);
+        List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
+        string systemPrompt = await Task.Run(() => AddFiles(BuildSystemPrompt(), userText, history, files, pictures), token);
+
+        var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = service.ResolveModelLabel(ModelId), IsThinkingInProgress = true, IsStreaming = true };
+        UiThread.Invoke(() => messages.Add(reply));
+        await using Turn turn = PrepareTools(userText, reply);
+
+        var received = new StringBuilder();
+        var clock = Stopwatch.StartNew();
+        long lastUpdate = 0;
+        bool first = true;
+        try
+        {
+            void OnToken(string chunk)
+            {
+                if (string.IsNullOrEmpty(chunk))
+                    return;
+                string? snapshot = null;
+                lock (received)
+                {
+                    received.Append(chunk);
+                    // The first piece always shows at once, because it ends the "Thinking" state.
+                    if (first || clock.ElapsedMilliseconds - lastUpdate >= UiUpdateIntervalMs)
+                    {
+                        snapshot = received.ToString();
+                        lastUpdate = clock.ElapsedMilliseconds;
+                        first = false;
+                    }
+                }
+                if (snapshot != null)
+                    UiThread.Invoke(() =>
+                    {
+                        reply.IsThinkingInProgress = false;
+                        reply.PreferPlainTextRendering = true;
+                        reply.SetStreamingContent(ChatReplyText.StripThinkArtifactsForStreaming(snapshot));
+                    });
+            }
+
+            string webContext = await BuildWebContextAsync(userText, history, token).ConfigureAwait(false);
+            bool thinking = EffortPolicy.RequestsReasoning(ThinkingEnabled) && !turn.CanvasRequested;
+            request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1], webContext, thinking), PreserveFullText: true,
+                ImageDataUrls: ChatDocumentContext.BuildImageDataUrls(pictures)));
+            LoopResult result = await RunToolLoopAsync(turn, request, systemPrompt, thinking, OnToken, token).ConfigureAwait(false);
+            Settle(reply, result.Text, result.Reasoning, stopped: false, result.Usage);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            string partial;
+            lock (received)
+                partial = received.ToString();
+            if (string.IsNullOrWhiteSpace(partial))
+                Remove(messages, reply);
+            else
+                Settle(reply, partial, string.Empty, stopped: true, usage: null);
+        }
+        catch (OperationCanceledException)
+        {
+            Remove(messages, reply);
+            throw new InvalidOperationException($"{service.ResolveModelLabel(ModelId)} timed out waiting for a response. The model may be overloaded — wait a moment and try again.");
+        }
+        catch
+        {
+            Remove(messages, reply);
+            throw;
+        }
+    }
+
+    public int ContextWindowTokens => Math.Max(512, service.GetApproximateContextWindowTokens(ModelId));
+
+    /// <summary>
+    /// How much of the model's context the chat takes: the provider's last exact count plus an estimate of what came
+    /// after it, or an estimate of everything before there is one. As in the Windows app.
+    /// </summary>
+    public (int Tokens, bool HasProviderBaseline) CountContextTokens(IEnumerable<ChatMessage> messages)
+    {
+        List<ChatMessage> conversation = messages.Where(message => message.Role is "user" or "assistant").ToList();
+        int lastExact = conversation.FindLastIndex(message => message.CloudTotalTokens > 0);
+        int estimate = service.EstimateConversationTokensForBudget(conversation.Skip(lastExact + 1)
+            .Select(message => new OpenRouterMessage(message.Role, ChatReplyText.CleanAssistantContentForOpenRouterHistory(message.Content))));
+        return lastExact < 0 ? (estimate, false) : (Math.Max(0, conversation[lastExact].CloudTotalTokens + estimate), true);
+    }
+
+    /// <summary>True when the chosen model can look at pictures.</summary>
+    public bool SupportsImages => service.SupportsImageInput(ModelId);
+
+    /// <summary>Tells the model which files are attached, which picture is which, and what the documents say.</summary>
+    private string AddFiles(string prompt, string userText, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatDocumentAttachment> files, IReadOnlyList<ChatDocumentAttachment> pictures)
+    {
+        if (files.Count == 0)
+            return prompt;
+        prompt += "\n\n" + ChatDocumentContext.BuildAttachedDocumentMemoryBlock(files, userText, imagesAreVisible: pictures.Count > 0);
+        prompt = CloudChatPrompts.AppendSystemInstruction(prompt, AttachmentReferenceResolver.BuildVisionOrderNote(pictures.Select(picture => picture.Name)));
+        return ChatDocumentContext.AppendAttachedDocumentContextToSystemPrompt(prompt, ChatDocumentContext.BuildPersistentDocumentContextBlock(
+            userText, isCloudMode: true, files, messages, service.GetApproximateContextWindowTokens(ModelId)));
+    }
+
+    internal string BuildSystemPrompt()
+    {
+        string label = service.ResolveModelLabel(ModelId);
+        string prompt = CloudChatPrompts.BuildDefaultAssistantSystemPrompt();
+        foreach (string block in new[]
+        {
+            EffortPolicy.BuildSystemInstruction(),
+            CloudChatPrompts.BuildCloudModelSystemInstruction(ModelId, label, string.Empty),
+            CloudChatPrompts.BuildCloudWebSearchSystemInstruction(webSearchAvailable: WebSearchEnabled, proactiveWebContextAttached: false),
+            CloudChatPrompts.BuildCloudIdentitySystemInstruction(label),
+            CloudChatPrompts.LocalMathLatexInstruction,
+        })
+            prompt = CloudChatPrompts.AppendSystemInstruction(prompt, block);
+        return service.BuildSystemPromptForModel(ModelId, prompt);
+    }
+
+    /// <summary>Earlier turns, newest kept first until the model's history budget is used, in their original order.</summary>
+    internal List<OpenRouterMessage> BuildHistory(IReadOnlyList<ChatMessage> earlier)
+    {
+        int budget = Math.Max(MinimumHistoryTokens, NormalChatToolHarness.ComputeHistoryTokenBudget(service.GetApproximateContextWindowTokens(ModelId)));
+        var kept = new List<OpenRouterMessage>();
+        for (int index = earlier.Count - 1; index >= 0; index--)
+        {
+            ChatMessage message = earlier[index];
+            if (message.Role == ContextSummaryRole)
+            {
+                // A summary travels as its own exchange, so that it fits between any two turns.
+                var note = new OpenRouterMessage("user", $"(System note) Retain this summary of earlier discussion for context:\n{message.Content}");
+                var acknowledgement = new OpenRouterMessage("assistant", "Understood — I'll keep that context in mind.");
+                int cost = service.EstimateTokenCountForBudget(note.Text) + service.EstimateTokenCountForBudget(acknowledgement.Text);
+                if (kept.Count > 0 && cost > budget)
+                    break;
+                kept.Add(acknowledgement);
+                kept.Add(note);
+                budget -= cost;
+                continue;
+            }
+            string text = message.Role switch
+            {
+                "user" => message.Content,
+                "assistant" => ChatReplyText.CleanAssistantContentForOpenRouterHistory(message.Content),
+                _ => string.Empty,
+            };
+            if (string.IsNullOrWhiteSpace(text))
+                continue;
+            int tokens = service.EstimateTokenCountForBudget(text);
+            if (kept.Count > 0 && tokens > budget)
+                break;
+            kept.Add(new OpenRouterMessage(message.Role, text));
+            budget -= tokens;
+        }
+        kept.Reverse();
+        return kept;
+    }
+
+    /// <summary>What travels in front of the user's words, so that the system prompt stays the same from turn to turn.</summary>
+    private string AddTurnContext(string userText, IEnumerable<ChatMessage> earlier, string webContext, bool thinking)
+    {
+        var blocks = new List<string?>
+        {
+            Skills?.BuildSystemInstruction(userText, "Normal Chat / Cloud or Hybrid Local", capableModel: true, skillToolAvailable: true),
+            BuildCloudCodingSystemInstruction(userText),
+            string.IsNullOrWhiteSpace(webContext) ? null
+                : "[CLOUD WEB EVIDENCE FOR THIS TURN]\nA proactive web evidence block is attached below. Use it as authoritative for current/source-backed claims.",
+            AppendSingleTurnSystemTail(string.Empty, webContext, thinking),
+            // The user's standing rules from every earlier turn, including turns the budget left out.
+            ConstraintLedger.BuildBlock(earlier.Where(message => message.Role == "user").Select(message => message.Content)),
+        };
+        string context = string.Join(Environment.NewLine + Environment.NewLine,
+            blocks.Where(block => !string.IsNullOrWhiteSpace(block)).Select(block => block!.Trim()));
+        return context.Length == 0 ? userText : context + "\n\n" + userText;
+    }
+
+    private void Settle(ChatMessage reply, string text, string reasoning, bool stopped, OpenRouterTokenUsage? usage) => UiThread.Invoke(() =>
+    {
+        string cleaned = string.IsNullOrWhiteSpace(text)
+            ? string.Empty
+            : ChatReplyText.StripThinkBlocksAndLeadingBlankLines(ChatReplyText.CleanOutputTokens(text));
+        if (stopped)
+            cleaned = ChatReplyText.AppendGenerationStoppedLabel(cleaned);
+        reply.FinalizeStreamingContent(!string.IsNullOrWhiteSpace(cleaned)
+            ? cleaned
+            : string.IsNullOrWhiteSpace(reasoning) ? ChatReplyText.EmptyStrippedResponseNotice : ChatReplyText.ReasoningOnlyResponseNotice);
+        reply.ThinkingContent = ChatReplyText.CleanCloudReasoningForDisplay(reasoning);
+        reply.ThinkingHeaderText = string.IsNullOrWhiteSpace(reasoning) ? "Thinking" : "View reasoning";
+        reply.IsThinkingInProgress = false;
+        reply.IsThinkingExpanded = false;
+        reply.IsStreaming = false;
+        reply.PreferPlainTextRendering = false;
+        reply.ModelLabel = AnsweringModelLabel();
+        reply.CloudPromptTokens = usage?.PromptTokens ?? 0;
+        reply.CloudCompletionTokens = usage?.CompletionTokens ?? 0;
+        reply.CloudTotalTokens = usage?.TotalTokens ?? 0;
+    });
+
+    /// <summary>Names the stand-in when the chosen free model was busy and another one answered.</summary>
+    private string AnsweringModelLabel()
+    {
+        string chosen = service.ResolveModelLabel(ModelId), served = service.DetectedModelLabel;
+        return service.IsCustomEndpointModel(ModelId) || string.IsNullOrWhiteSpace(served) || string.Equals(served, chosen, StringComparison.OrdinalIgnoreCase)
+            ? chosen
+            : $"{served} · {chosen} was busy";
+    }
+
+    private static void Remove(IList<ChatMessage> messages, ChatMessage reply) => UiThread.Invoke(() =>
+    {
+        reply.IsThinkingInProgress = false;
+        reply.IsStreaming = false;
+        messages.Remove(reply);
+    });
+}

@@ -1,3 +1,4 @@
+using static Malx_AI.ChatDocumentContext;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -27,6 +28,10 @@ using LLama.Common;
 using LLama.Native;
 using LLama.Sampling;
 using LLama.Transformers;
+using static Malx_AI.ChatReplyText;
+using static Malx_AI.CloudChatPrompts;
+using static Malx_AI.ChatToolSet;
+using static Malx_AI.PythonSandboxCode;
 
 namespace Malx_AI
 {
@@ -159,67 +164,6 @@ namespace Malx_AI
                 : prompt + "\n" + controlToken;
         }
 
-        private static string StripThinkBlocksAndLeadingBlankLines(string content)
-        {
-            if (string.IsNullOrEmpty(content))
-                return string.Empty;
-
-            // Normalize reasoning-tag dialects (<thinking>, [THINK], <seed:think>, ...) to the
-            // canonical <think> form first so one strip pass covers every local model family.
-            string cleaned = QwenThinkBlockStripRegex.Replace(ReasoningParser.NormalizeReasoningMarkers(content), string.Empty);
-
-            // Closing-only </think>: R1-style chat templates open the think block inside the
-            // prompt, so the output stream carries only the closer — everything before it is
-            // chain-of-thought, not answer. An unclosed <think> is deliberately left intact:
-            // StripThinkArtifactsForStreaming uses that marker to hide in-progress reasoning.
-            int closeIdx = cleaned.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-            if (closeIdx >= 0)
-            {
-                int openIdx = cleaned.IndexOf("<think>", StringComparison.OrdinalIgnoreCase);
-                if (openIdx < 0 || openIdx > closeIdx)
-                    cleaned = cleaned[(closeIdx + "</think>".Length)..];
-            }
-
-            return LeadingBlankLinesRegex.Replace(cleaned, string.Empty);
-        }
-
-        private static string StripThinkArtifactsForStreaming(string content)
-        {
-            if (string.IsNullOrEmpty(content))
-                return string.Empty;
-
-            string cleaned = StripThinkBlocksAndLeadingBlankLines(content);
-            int lastOpenIndex = cleaned.LastIndexOf("<think", StringComparison.OrdinalIgnoreCase);
-            int lastCloseIndex = cleaned.LastIndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-            if (lastOpenIndex >= 0 && lastOpenIndex > lastCloseIndex)
-                cleaned = cleaned[..lastOpenIndex];
-
-            cleaned = RemoveTrailingPartialTag(cleaned, "<think>");
-            cleaned = RemoveTrailingPartialTag(cleaned, "</think>");
-            return LeadingBlankLinesRegex.Replace(cleaned, string.Empty);
-        }
-
-        private static string RemoveTrailingPartialTag(string content, string fullTag)
-        {
-            if (string.IsNullOrEmpty(content) || string.IsNullOrEmpty(fullTag))
-                return content ?? string.Empty;
-
-            int maxPartialLength = Math.Min(fullTag.Length - 1, content.Length);
-            for (int partialLength = maxPartialLength; partialLength > 0; partialLength--)
-            {
-                string suffix = content[^partialLength..];
-                if (fullTag.StartsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                    return content[..^partialLength];
-            }
-
-            return content;
-        }
-
-        private static string SanitizeAssistantContentForInference(string content)
-        {
-            return StripThinkBlocksAndLeadingBlankLines(CleanOutputTokens(content ?? string.Empty));
-        }
-
         private static ChatMessage CloneMessageForInferenceContext(ChatMessage message)
         {
             string content = string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase)
@@ -242,27 +186,6 @@ namespace Malx_AI
                 CloudCompletionTokens = message.CloudCompletionTokens,
                 CloudTotalTokens = message.CloudTotalTokens
             };
-        }
-
-        /// <summary>
-        /// How many tokens to reserve for the model's reply on the LOCAL path. On a small
-        /// context window (common when a big model is squeezed onto limited VRAM) a fixed
-        /// 2,048-token reserve leaves almost nothing for an attached document — the document
-        /// budget then collapses to its floor and the model sees only a sliver of the file.
-        /// When a document is attached we deliberately trade some reply headroom for document
-        /// room: a "summarize this file" answer is short, but it must actually see the file.
-        /// This is the single source of truth shared by the document budget, the inference
-        /// MaxTokens, and the prompt fit-guards so all three agree.
-        /// </summary>
-        private static int ComputeLocalMaxGenerationTokens(int contextSize, bool documentAttached)
-        {
-            if (contextSize >= 8192)
-                return 2048;
-            if (contextSize >= 6144)
-                return documentAttached ? 1536 : 2048;
-            if (contextSize >= 4096)
-                return documentAttached ? 1024 : 1536;
-            return documentAttached ? 768 : 1024;
         }
 
         private static InferenceParams CreateGenericInferenceParams(int maxTokens, IEnumerable<string> antiPrompts, float temperature, float minP)
@@ -469,33 +392,6 @@ namespace Malx_AI
                     OpenSettingsAt("Cloud", CustomEndpointBaseUrlBox);
                     break;
             }
-        }
-
-        private static string BuildDefaultAssistantSystemPrompt()
-        {
-            return "You are Axiom's on-device-first AI assistant and expert software engineer. Give direct, concise, accurate answers, execute requested tasks when possible, and use attached documents, tool outputs, and supplied context as the highest-priority evidence. Do not expose hidden reasoning unless the product explicitly enables visible reasoning for the current mode.";
-        }
-
-        private static bool IsCodingRequest(string message)
-        {
-            if (string.IsNullOrWhiteSpace(message))
-                return false;
-
-            return CodingIntentPhrases.Any(signal => message.Contains(signal, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static string AppendSystemInstruction(string systemPrompt, string instruction)
-        {
-            if (string.IsNullOrWhiteSpace(instruction))
-                return systemPrompt ?? string.Empty;
-
-            string prompt = (systemPrompt ?? string.Empty).TrimEnd();
-            if (prompt.Contains(instruction, StringComparison.Ordinal))
-                return prompt;
-
-            return string.IsNullOrWhiteSpace(prompt)
-                ? instruction
-                : prompt + "\n\n" + instruction;
         }
 
         private async void ImportModel_Click(object sender, RoutedEventArgs e)
@@ -1222,33 +1118,6 @@ namespace Malx_AI
             {
                 NativeDecodeForensics.EndDecode();
             }
-        }
-
-        private static string AppendSingleTurnSystemTail(string systemPrompt, string webSourcesBlock, bool thinkingModeEnabled)
-        {
-            var tail = new StringBuilder((systemPrompt ?? string.Empty).TrimEnd());
-
-            if (!string.IsNullOrWhiteSpace(webSourcesBlock))
-            {
-                if (tail.Length > 0)
-                    tail.Append("\n\n");
-
-                tail.Append(webSourcesBlock.Trim());
-                tail.Append("\n");
-                tail.Append(BuildSingleTurnWebSearchInstruction());
-            }
-
-            if (thinkingModeEnabled)
-            {
-                if (tail.Length > 0)
-                    tail.Append("\n\n");
-
-                tail.Append("Before answering, reason through this step by step. Work through your logic, consider the evidence from any sources provided, and verify your conclusions before writing your final answer.");
-                tail.Append("\n");
-                tail.Append(ReasoningParser.FinalAnswerDelimiter);
-            }
-
-            return tail.ToString();
         }
 
         private static HashSet<string> ExtractSignificantWords(string text)
@@ -1989,7 +1858,7 @@ namespace Malx_AI
             {
                 if (!IsLikelyConversationFollowUp(currentUserMessage)
                     && !IsCanvasFollowUpTurn(currentUserMessage)
-                    && !ShouldInjectPersistentDocumentContext(currentUserMessage, chatDocuments, sourceMessages)
+                    && !ChatDocumentContext.ShouldInjectPersistentDocumentContext(currentUserMessage, chatDocuments, sourceMessages)
                     && !ContainsExplicitWebSearchRequest(currentUserMessage))
                 {
                     HashSet<string> currentWords = ExtractSignificantWords(currentUserMessage);
@@ -2815,21 +2684,6 @@ namespace Malx_AI
             return CleanOutputTokens(builder.ToString()).Trim();
         }
 
-        private static string CleanOutputTokens(string raw)
-        {
-            return raw
-                .Replace("<|im_end|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|im_start|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|endoftext|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|eot_id|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|start_header_id|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|end_header_id|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|begin_of_text|>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<|turn>", "", StringComparison.OrdinalIgnoreCase)
-                .Replace("<turn|>", "", StringComparison.OrdinalIgnoreCase)
-                .Trim();
-        }
-
         private void UpdateNormalChatPrefixCacheAfterSuccessfulTurn(
             NormalChatRequestContext requestContext,
             string userMsg,
@@ -3497,7 +3351,7 @@ namespace Malx_AI
                     AttachedDocumentMemory = BuildAttachedDocumentMemoryBlock(userMsg),
                     AttachmentReferenceNote = AttachmentReferenceResolver.BuildResolutionBlock(
                         userMsg,
-                        BuildChatAttachmentIndex(_chatDocuments)),
+                        ChatDocumentContext.BuildChatAttachmentIndex(_chatDocuments)),
                     DocumentContext = BuildPersistentDocumentContextBlock(userMsg, isCloudMode),
                     HasVisionAttachmentForCloudTurn = HasVisionAttachmentForCloudTurn(),
                     // Local and cloud draw from different models' context windows -- using the

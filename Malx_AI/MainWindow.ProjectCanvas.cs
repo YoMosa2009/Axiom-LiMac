@@ -10,6 +10,8 @@ using System.Windows.Media.Animation;
 using Malx_AI.Mcp;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
+using static Malx_AI.ChatToolSet;
+using static Malx_AI.PythonSandboxCode;
 
 namespace Malx_AI
 {

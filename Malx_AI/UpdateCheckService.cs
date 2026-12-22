@@ -8,6 +8,9 @@ using System.Threading.Tasks;
 
 namespace Malx_AI
 {
+    /// <summary>Where new versions are looked up, how the answer is read, and the version that is installed.</summary>
+    internal sealed record UpdateSource(string Url, Func<string, Version, UpdateCheckResult?> Parse, Version Installed);
+
     /// <summary>
     /// Checks Axiom's latest stable GitHub release and downloads its published Windows package.
     /// User data remains under AppDataPaths.Root and is never part of the install-folder swap.
@@ -17,6 +20,10 @@ namespace Malx_AI
         private const string LatestReleaseApiUrl = "https://api.github.com/repos/YoMosa2009/Axiom/releases/latest";
         private const long MaximumPackageBytes = 4L * 1024 * 1024 * 1024;
         private static readonly HttpClient Http = CreateClient();
+
+        /// <summary>The Linux and macOS edition replaces this with its own packages; Windows never does.</summary>
+        internal static UpdateSource Source { get; set; } = new(
+            LatestReleaseApiUrl, UpdateReleaseParser.Parse, Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0, 0));
 
         public static bool CanApplyUpdates
         {
@@ -40,8 +47,7 @@ namespace Malx_AI
         }
 
         public static Version GetCurrentVersion()
-            => UpdateReleaseParser.NormalizeVersion(
-                Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0, 0));
+            => UpdateReleaseParser.NormalizeVersion(Source.Installed);
 
         public static string GetCurrentVersionText()
             => UpdateReleaseParser.FormatVersion(GetCurrentVersion());
@@ -52,7 +58,7 @@ namespace Malx_AI
             {
                 using var checkCts = CancellationTokenSource.CreateLinkedTokenSource(token);
                 checkCts.CancelAfter(TimeSpan.FromSeconds(15));
-                using HttpResponseMessage response = await Http.GetAsync(LatestReleaseApiUrl, checkCts.Token).ConfigureAwait(false);
+                using HttpResponseMessage response = await Http.GetAsync(Source.Url, checkCts.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     await BackendLogService.LogEventAsync(
@@ -62,7 +68,7 @@ namespace Malx_AI
                 }
 
                 string json = await response.Content.ReadAsStringAsync(checkCts.Token).ConfigureAwait(false);
-                return UpdateReleaseParser.Parse(json, GetCurrentVersion());
+                return Source.Parse(json, GetCurrentVersion());
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {

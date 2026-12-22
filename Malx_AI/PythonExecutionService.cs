@@ -13,54 +13,12 @@ namespace Malx_AI
     {
         private const int DefaultTimeoutMs = 10000;
         private static readonly TimeSpan SessionGilTimeout = TimeSpan.FromSeconds(10);
-        private const string SandboxPrelude = """
-import math
-import json
-import re
-import statistics
-import decimal
-import fractions
-import datetime
-import itertools
-import collections
-import pathlib
-import csv
-import random
-
-def axiom_print_json(value):
-    print(json.dumps(value, indent=2, ensure_ascii=False, default=str))
-
-def axiom_preview_csv(path, limit=5):
-    rows = []
-    with open(path, newline='', encoding='utf-8') as f:
-        reader = csv.reader(f)
-        for idx, row in enumerate(reader):
-            rows.append(row)
-            if idx + 1 >= limit:
-                break
-    return rows
-
-def axiom_read_text(path):
-    return pathlib.Path(path).read_text(encoding='utf-8')
-
-def axiom_write_text(path, content):
-    pathlib.Path(path).write_text(str(content), encoding='utf-8')
-    return path
-
-def axiom_now_iso():
-    return datetime.datetime.utcnow().isoformat() + 'Z'
-""";
         private static readonly SemaphoreSlim PythonInitGate = new(1, 1);
         private static readonly SemaphoreSlim PythonExecGate = new(1, 1);
-        private static readonly Regex PreambleAssignmentRegex = new(@"^(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=", RegexOptions.Compiled);
-        private static readonly Regex InputAssignmentLineRegex = new("(?m)^(?<indent>\\s*)(?:(?<var>[A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*)?(?<expr>(?:(?<cast>int|float|str)\\s*\\(\\s*)?input\\s*\\([^\\r\\n]*?\\)\\s*\\)?)(?<comment>\\s*#.*)?(?<newline>\\r?\\n|$)", RegexOptions.Compiled);
-        private static readonly Regex InputExpressionRegex = new("(?<expr>(?:(?<cast>int|float|str)\\s*\\(\\s*)?input\\s*\\([^\\r\\n]*?\\)\\s*\\)?)", RegexOptions.Compiled);
         private static bool _pythonReady;
         private static bool _pythonEngineInitialized;
         private static PythonSessionState? _persistentSession;
         private readonly List<string> _persistentStdoutHistory = new();
-        private int _lastSandboxInputSubstitutionCount;
-        private List<string> _lastSandboxInputSubstitutionDetails = new();
 
         private sealed class PythonSessionState : IDisposable
         {
@@ -169,7 +127,7 @@ def axiom_now_iso():
                     globals.SetItem("__builtins__", builtins);
                     using var mainName = new PyString("__main__");
                     globals.SetItem("__name__", mainName);
-                    PythonEngine.Exec(SandboxPrelude, globals, globals);
+                    PythonEngine.Exec(PythonSandboxCode.Prelude, globals, globals);
                     return new PythonSessionState
                     {
                         Globals = globals,
@@ -253,11 +211,10 @@ def axiom_now_iso():
             string fullCode = string.IsNullOrWhiteSpace(preamble)
                 ? instrumentedCode
                 : preamble.TrimEnd() + "\n\n" + instrumentedCode;
-            _lastSandboxInputSubstitutionCount = 0;
-            _lastSandboxInputSubstitutionDetails = new List<string>();
-            string sanitizedCode = sanitizeInput ? SanitizeSandboxCode(fullCode) : fullCode;
-            int substitutionCount = _lastSandboxInputSubstitutionCount;
-            List<string> substitutionDetails = _lastSandboxInputSubstitutionDetails;
+            var sanitizer = new PythonInputSanitizer();
+            string sanitizedCode = sanitizeInput ? sanitizer.Sanitize(fullCode) : fullCode;
+            int substitutionCount = sanitizer.Count;
+            List<string> substitutionDetails = sanitizer.Details;
 
             if (substitutionCount > 0)
             {
@@ -325,130 +282,6 @@ def axiom_now_iso():
             return "Prior computation results\n" + string.Join("\n\n", _persistentStdoutHistory);
         }
 
-        private string SanitizeSandboxCode(string rawPythonCode)
-        {
-            _lastSandboxInputSubstitutionCount = 0;
-            _lastSandboxInputSubstitutionDetails = new List<string>();
-
-            if (string.IsNullOrWhiteSpace(rawPythonCode))
-                return rawPythonCode;
-
-            var declaredVariables = ExtractDeclaredVariablesFromPreamble(rawPythonCode);
-            string sanitized = InputAssignmentLineRegex.Replace(rawPythonCode, match => ReplaceWholeInputLine(match, declaredVariables));
-            sanitized = InputExpressionRegex.Replace(sanitized, match => ReplaceResidualInputExpression(match, sanitized, declaredVariables));
-
-            if (_lastSandboxInputSubstitutionCount > 0)
-            {
-                sanitized = sanitized.TrimStart();
-                sanitized = "# Values below were substituted automatically for sandbox execution.\n" + sanitized;
-            }
-
-            return sanitized;
-        }
-
-        private HashSet<string> ExtractDeclaredVariablesFromPreamble(string rawPythonCode)
-        {
-            var declared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string line in rawPythonCode.Replace("\r\n", "\n").Split('\n'))
-            {
-                if (string.IsNullOrWhiteSpace(line))
-                    break;
-
-                Match match = PreambleAssignmentRegex.Match(line.Trim());
-                if (match.Success)
-                    declared.Add(match.Groups["name"].Value);
-            }
-
-            return declared;
-        }
-
-        private string ReplaceWholeInputLine(Match match, HashSet<string> declaredVariables)
-        {
-            string variableName = match.Groups["var"].Value;
-            string cast = match.Groups["cast"].Value;
-            string newline = match.Groups["newline"].Value;
-            string comment = match.Groups["comment"].Value;
-
-            if (!string.IsNullOrWhiteSpace(variableName) && declaredVariables.Contains(variableName))
-            {
-                RecordSandboxInputSubstitution(variableName, "removed line because seeded variable already exists");
-                return newline;
-            }
-
-            string defaultLiteral = GetInputDefaultLiteral(variableName);
-            string replacement = ApplyPythonCast(defaultLiteral, cast);
-            string detailVariable = string.IsNullOrWhiteSpace(variableName) ? "(unassigned)" : variableName;
-            RecordSandboxInputSubstitution(detailVariable, $"replaced input() with {replacement}");
-
-            string indent = match.Groups["indent"].Value;
-            string assignmentPrefix = string.IsNullOrWhiteSpace(variableName) ? string.Empty : $"{variableName} = ";
-            string commentSuffix = string.IsNullOrWhiteSpace(comment) ? string.Empty : comment.TrimEnd();
-            return $"{indent}{assignmentPrefix}{replacement}{commentSuffix}{newline}";
-        }
-
-        private string ReplaceResidualInputExpression(Match match, string sanitizedCode, HashSet<string> declaredVariables)
-        {
-            string cast = match.Groups["cast"].Value;
-            string variableName = TryExtractAssignedVariableName(sanitizedCode, match.Index);
-
-            if (!string.IsNullOrWhiteSpace(variableName) && declaredVariables.Contains(variableName))
-            {
-                RecordSandboxInputSubstitution(variableName, "replaced residual input() with seeded variable reference");
-                return variableName;
-            }
-
-            string defaultLiteral = GetInputDefaultLiteral(variableName);
-            string replacement = ApplyPythonCast(defaultLiteral, cast);
-            string detailVariable = string.IsNullOrWhiteSpace(variableName) ? "(unassigned)" : variableName;
-            RecordSandboxInputSubstitution(detailVariable, $"replaced residual input() with {replacement}");
-            return replacement;
-        }
-
-        private string TryExtractAssignedVariableName(string code, int matchIndex)
-        {
-            int lineStart = code.LastIndexOf('\n', Math.Max(0, matchIndex - 1));
-            lineStart = lineStart < 0 ? 0 : lineStart + 1;
-            int prefixLength = Math.Max(0, matchIndex - lineStart);
-            string prefix = code.Substring(lineStart, prefixLength);
-            Match assignmentMatch = Regex.Match(prefix, @"(?<var>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:(?:int|float|str)\s*\(\s*)?$", RegexOptions.RightToLeft);
-            return assignmentMatch.Success ? assignmentMatch.Groups["var"].Value : string.Empty;
-        }
-
-        private string GetInputDefaultLiteral(string variableName)
-        {
-            string lower = variableName?.ToLowerInvariant() ?? string.Empty;
-            if (lower.Contains("name") || lower.Contains("user"))
-                return "\"test_user\"";
-            if (lower.Contains("email"))
-                return "\"user@example.com\"";
-            if (lower.Contains("path") || lower.Contains("file"))
-                return "\"sample.txt\"";
-            if (lower.Contains("hours") || lower.Contains("time") || lower.Contains("duration"))
-                return "\"1\"";
-            if (lower.Contains("amount") || lower.Contains("quantity") || lower.Contains("count") || lower.Contains("sold"))
-                return "\"10\"";
-            if (lower.Contains("cost") || lower.Contains("price") || lower.Contains("rate"))
-                return "\"1.0\"";
-            return "\"0\"";
-        }
-
-        private string ApplyPythonCast(string defaultLiteral, string cast)
-        {
-            return cast switch
-            {
-                "int" => $"int({defaultLiteral})",
-                "float" => $"float({defaultLiteral})",
-                "str" => $"str({defaultLiteral})",
-                _ => defaultLiteral
-            };
-        }
-
-        private void RecordSandboxInputSubstitution(string variableName, string action)
-        {
-            _lastSandboxInputSubstitutionCount++;
-            _lastSandboxInputSubstitutionDetails.Add($"{variableName}: {action}");
-        }
-
         private static string ExecuteInternal(string code, CancellationToken token, Action<ulong>? onThreadId, PyDict? globals)
         {
             token.ThrowIfCancellationRequested();
@@ -467,9 +300,9 @@ def axiom_now_iso():
             try
             {
                 if (globals != null)
-                    PythonEngine.Exec(SandboxPrelude, globals, globals);
+                    PythonEngine.Exec(PythonSandboxCode.Prelude, globals, globals);
                 else
-                    PythonEngine.Exec(SandboxPrelude);
+                    PythonEngine.Exec(PythonSandboxCode.Prelude);
 
                 if (globals != null)
                     PythonEngine.Exec(code, globals, globals);
@@ -494,38 +327,5 @@ def axiom_now_iso():
                 sysModule.SetAttr("stderr", oldStderr);
             }
         }
-    }
-
-    public sealed class PythonExecutionResult
-    {
-        public bool Success { get; private set; }
-        public string Output { get; private set; } = string.Empty;
-        public TimeSpan Duration { get; private set; }
-        public string SanitizedCode { get; private set; } = string.Empty;
-        public string ErrorType { get; private set; } = string.Empty;
-        public int InputSubstitutionCount { get; private set; }
-        public bool TimedOut { get; private set; }
-
-        public static PythonExecutionResult Ok(string output, TimeSpan duration, string sanitizedCode, int inputSubstitutionCount) =>
-            new PythonExecutionResult
-            {
-                Success = true,
-                Output = output ?? string.Empty,
-                Duration = duration,
-                SanitizedCode = sanitizedCode ?? string.Empty,
-                InputSubstitutionCount = inputSubstitutionCount
-            };
-
-        public static PythonExecutionResult Fail(string error, TimeSpan duration, string sanitizedCode = "", int inputSubstitutionCount = 0, bool timedOut = false, string errorType = "") =>
-            new PythonExecutionResult
-            {
-                Success = false,
-                Output = error ?? "Python execution failed.",
-                Duration = duration,
-                SanitizedCode = sanitizedCode ?? string.Empty,
-                ErrorType = errorType ?? string.Empty,
-                InputSubstitutionCount = inputSubstitutionCount,
-                TimedOut = timedOut
-            };
     }
 }

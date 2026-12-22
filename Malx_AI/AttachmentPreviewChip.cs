@@ -10,23 +10,6 @@ using System.Windows.Media.Imaging;
 
 namespace Malx_AI
 {
-    /// <summary>One staged attachment as the preview tray needs to draw it.</summary>
-    public sealed class AttachmentPreviewItem
-    {
-        /// <summary>1-based position among every file attached to the chat — the number the
-        /// model counts with, so the badge and "the 2nd attached file" always agree.</summary>
-        public int Number { get; init; }
-        public string Name { get; init; } = string.Empty;
-        public string KindLabel { get; init; } = string.Empty;
-        public string SizeLabel { get; init; } = string.Empty;
-        public bool IsImage { get; init; }
-        public string? Base64Data { get; init; }
-        public string? FilePath { get; init; }
-        /// <summary>"image 2 of 3" / "file 1 of 2" — how the user can refer to this one.</summary>
-        public string PositionLabel { get; init; } = string.Empty;
-        public int TotalCount { get; init; }
-    }
-
     /// <summary>
     /// Builds the preview chips shown above the prompt box in both Normal Chat and Workplace:
     /// a real thumbnail for images, a typed tile for everything else. The chip itself stays clean;
@@ -57,7 +40,7 @@ namespace Malx_AI
                 Padding = new Thickness(4),
                 Margin = new Thickness(0, 0, 8, 0),
                 RenderTransform = new TranslateTransform(),
-                ToolTip = BuildTooltip(item)
+                ToolTip = item.BuildTooltip()
             };
 
             var layout = new StackPanel { Orientation = Orientation.Horizontal };
@@ -115,13 +98,13 @@ namespace Malx_AI
             };
             stack.Children.Add(new TextBlock
             {
-                Text = GetGlyph(item),
+                Text = item.GetGlyph(),
                 FontSize = 17,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Foreground = PrimaryText
             });
 
-            string extension = GetExtensionLabel(item.Name);
+            string extension = item.GetExtensionLabel();
             if (!string.IsNullOrEmpty(extension))
             {
                 stack.Children.Add(new TextBlock
@@ -231,53 +214,6 @@ namespace Malx_AI
             return template;
         }
 
-        private static string BuildTooltip(AttachmentPreviewItem item)
-        {
-            string size = string.IsNullOrWhiteSpace(item.SizeLabel) ? string.Empty : $", {item.SizeLabel}";
-            string phrase = item.IsImage ? "attached image" : "attached file";
-            string ordinal = OrdinalPhrase(GetKindPosition(item.PositionLabel));
-            string hint = string.IsNullOrEmpty(ordinal)
-                ? string.Empty
-                : $"\nRefer to it as \"the {ordinal} {phrase}\".";
-
-            return $"{item.Name} — {item.KindLabel}{size}"
-                + $"\nAttachment {item.Number} of {Math.Max(item.Number, item.TotalCount)}"
-                + (string.IsNullOrWhiteSpace(item.PositionLabel) ? string.Empty : $" · {item.PositionLabel}")
-                + hint;
-        }
-
-        // "image 2 of 3" -> 2
-        private static int GetKindPosition(string positionLabel)
-        {
-            if (string.IsNullOrWhiteSpace(positionLabel))
-                return 0;
-
-            string[] parts = positionLabel.Split(' ');
-            return parts.Length >= 2 && int.TryParse(parts[1], out int position) ? position : 0;
-        }
-
-        private static string OrdinalPhrase(int position) => position switch
-        {
-            1 => "first",
-            2 => "second",
-            3 => "third",
-            4 => "fourth",
-            5 => "fifth",
-            6 => "sixth",
-            7 => "seventh",
-            8 => "eighth",
-            9 => "ninth",
-            10 => "tenth",
-            > 10 => position + Suffix(position),
-            _ => string.Empty
-        };
-
-        private static string Suffix(int value) => (value % 100) switch
-        {
-            11 or 12 or 13 => "th",
-            _ => (value % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" }
-        };
-
         private static ImageSource? TryLoadThumbnail(AttachmentPreviewItem item)
         {
             try
@@ -312,30 +248,6 @@ namespace Malx_AI
                 bitmap.Freeze();
                 return bitmap;
             }
-        }
-
-        private static string GetGlyph(AttachmentPreviewItem item)
-        {
-            if (item.IsImage)
-                return "\U0001F5BC";
-
-            return GetExtensionLabel(item.Name) switch
-            {
-                "PDF" => "\U0001F4D5",
-                "DOCX" or "DOC" or "ODT" or "RTF" => "\U0001F4C4",
-                "XLSX" or "XLS" or "ODS" or "CSV" or "TSV" => "\U0001F4CA",
-                "PPTX" or "PPT" or "ODP" => "\U0001F4FD",
-                "EPUB" => "\U0001F4DA",
-                "IPYNB" => "\U0001F4D3",
-                "MD" or "TXT" => "\U0001F4DD",
-                _ => "\U0001F4CE"
-            };
-        }
-
-        private static string GetExtensionLabel(string name)
-        {
-            string extension = Path.GetExtension(name ?? string.Empty).TrimStart('.');
-            return extension.Length is > 0 and <= 5 ? extension.ToUpperInvariant() : string.Empty;
         }
 
         private static void AnimateEntrance(Border chip)

@@ -283,7 +283,7 @@ namespace Malx_AI
             DeleteChildDirectories(UpdateStoragePaths.Downloads);
         }
 
-        private static void ExtractArchiveSafely(string zipPath, string extractRoot, CancellationToken token)
+        internal static void ExtractArchiveSafely(string zipPath, string extractRoot, CancellationToken token)
         {
             using ZipArchive archive = ZipFile.OpenRead(zipPath);
             if (archive.Entries.Count == 0 || archive.Entries.Count > MaximumArchiveEntries)
