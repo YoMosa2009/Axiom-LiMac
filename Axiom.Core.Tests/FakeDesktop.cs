@@ -25,7 +25,9 @@ internal sealed class FakeDesktop : IDesktop
     public bool IsMac { get; init; }
     public string? Prepare() => Missing;
     public IReadOnlyList<DesktopWindow> Windows() => Open.ToList();
-    public DesktopWindow? FrontWindow() => Open.FirstOrDefault(w => !w.Minimized);
+    public DesktopWindow? FrontWindow() => Front != null ? Front() : Open.FirstOrDefault(w => !w.Minimized);
+    /// <summary>What is in front, where a test says so.</summary>
+    public Func<DesktopWindow?>? Front { get; set; }
     public DesktopWindow? WindowAt(int x, int y) => Hit != null ? Hit(x, y) : Open.FirstOrDefault(w => !w.Minimized && w.Bounds.Contains(x, y));
     public Area MonitorOf(DesktopWindow? window) => new(0, 0, 800, 600);
     public Picture? Grab(Area area) => new(area.Width, area.Height, new byte[area.Width * area.Height * 4]);

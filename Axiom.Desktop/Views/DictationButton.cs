@@ -20,10 +20,11 @@ internal static class DictationButton
     public static DictationSession Attach(ToggleButton button, TextBox box, Action<string> showProblem) =>
         Attach(button, () => box.Text, text => { box.Text = text; box.CaretIndex = text.Length; }, showProblem);
 
-    public static DictationSession Attach(ToggleButton button, Func<string?> getText, Action<string> setText, Action<string> showProblem)
+    public static DictationSession Attach(ToggleButton button, Func<string?> getText, Action<string> setText, Action<string> showProblem, int endSilenceMs = 750,
+        (string Name, string Tip)? named = null)
     {
         var session = new DictationSession(WhisperSpeech.Shared, Audio.Microphone, getText, setText, showProblem,
-            action => Dispatcher.UIThread.Post(action), Audio.Play);
+            action => Dispatcher.UIThread.Post(action), Audio.Play, endSilenceMs);
 
         var status = new TextBlock { FontSize = 11, Margin = new Thickness(1, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(1, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
@@ -39,7 +40,7 @@ internal static class DictationButton
         button.MinWidth = 30;
         button.Padding = new Thickness(7, 0);
         button.Focusable = false;
-        Name(button, false);
+        Name(button, false, named);
 
         CancellationTokenSource? pulse = null;
         bool syncing = false;
@@ -48,7 +49,7 @@ internal static class DictationButton
             syncing = true;
             button.IsChecked = on;
             syncing = false;
-            Name(button, on);
+            Name(button, on, named);
             status.Text = text;
             status.IsVisible = text != null;
             dots.IsVisible = on && text == null;
@@ -69,10 +70,10 @@ internal static class DictationButton
         return session;
     }
 
-    private static void Name(ToggleButton button, bool on)
+    private static void Name(ToggleButton button, bool on, (string Name, string Tip)? named)
     {
-        ToolTip.SetTip(button, on ? "Stop voice typing" : "Voice typing");
-        Avalonia.Automation.AutomationProperties.SetName(button, "Voice typing");
+        ToolTip.SetTip(button, named?.Tip ?? (on ? "Stop voice typing" : "Voice typing"));
+        Avalonia.Automation.AutomationProperties.SetName(button, named?.Name ?? "Voice typing");
     }
 
     private static T Tinted<T>(T shape, AvaloniaProperty<IBrush?> property, ToggleButton button) where T : Shape

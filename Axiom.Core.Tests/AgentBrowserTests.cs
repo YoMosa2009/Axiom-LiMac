@@ -287,7 +287,7 @@ public sealed class AgentBrowserTests
         desktop.Open.Add(FakeDesktop.Window(1, "firefox", "Shop - Mozilla Firefox", 100));
         desktop.ControlsNow.AddRange(
         [
-            new ScreenControl("Document", "Shop", new Area(0, 0, 800, 600)) { Id = "doc", Showing = true },
+            new ScreenControl("Document", "Shop", new Area(0, 0, 800, 600)) { Id = "doc", Showing = true, Address = "https://example.com/" },
             new ScreenControl("Button", "Next page", new Area(10, 10, 100, 20)) { Id = "next", InDocument = true, Enabled = true, Showing = true },
         ]);
         using var server = new FakeChatServer(

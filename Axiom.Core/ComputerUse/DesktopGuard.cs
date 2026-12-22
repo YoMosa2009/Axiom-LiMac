@@ -76,6 +76,29 @@ public static class DesktopGuard
 
     private static bool IsSecret(string name) => Secrets.Contains(name) || SecretParts.Any(part => name.Contains(part, StringComparison.Ordinal));
 
+    /// <summary>
+    /// Why no other window may be read or used while this one is in front: nothing tells what is there, or it is a
+    /// password prompt, a permission dialog, the lock screen or the desktop's own. Axiom's own window is fine.
+    /// </summary>
+    public static string? InFront(DesktopWindow? front)
+    {
+        if (front == null)
+            return "What is in front could not be told, so the browser was left alone.";
+        if (front.ProcessId == Environment.ProcessId)
+            return null;
+        List<string> names = Names(front).ToList();
+        if (names.Count == 0)
+            return "The program in front could not be identified, so the browser was left alone.";
+        return names.Any(IsSecret) || names.Any(Shells.Contains) || PromptTitle.IsMatch(front.Title)
+            ? "A system window, password prompt or the desktop's own menu is in front. The user must deal with it first."
+            : null;
+    }
+
+    private static readonly Regex SignInTitle = new(@"^\s*(sign[\s-]?in|log[\s-]?in)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>A browser window whose page calls itself a sign-in page. A page with a password field is one too.</summary>
+    public static bool IsSignInTitle(string title) => SignInTitle.IsMatch(title);
+
     /// <summary>Why this window gets no input, or null.</summary>
     public static string? Window(DesktopWindow? window)
     {
