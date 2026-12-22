@@ -99,6 +99,20 @@ public sealed class LocalModelTests : IDisposable
     }
 
     [Fact]
+    public async Task AQuestionThatWasStoppedDoesNotBlockTheNextOne()
+    {
+        var engine = new LocalChatEngine();
+        await engine.LoadAsync(Model());
+        var chat = new List<ChatMessage> { new("user", "Say hello"), new("assistant", "Hello."), new("user", "A question that was stopped") };
+
+        await SendAsync(engine, chat, "Say hello again");
+
+        Assert.Equal("assistant", chat[^1].Role);
+        Assert.NotEmpty(chat[^1].Content);
+        await engine.UnloadAsync();
+    }
+
+    [Fact]
     public async Task AFileThatIsNoModelIsRefusedWithAMessage()
     {
         Directory.CreateDirectory(_folder);

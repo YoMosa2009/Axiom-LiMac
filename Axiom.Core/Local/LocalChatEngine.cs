@@ -425,6 +425,9 @@ public sealed class LocalChatEngine
                 session.WithHistoryTransform(new PromptTemplateTransformer(model, withAssistant: true));
                 session.AddSystemMessage(FoundationSystemPrompt.Apply(plan.SystemPrompt));
                 (stage, promptTokens) = ("NormalChat.SessionTurn", plan.EstimatedPromptTokens);
+                // A question whose reply was stopped has no answer, and the session refuses two user messages in a row.
+                if (plan.HistoryMessages is [.., { Role: "user" }])
+                    plan.HistoryMessages.RemoveAt(plan.HistoryMessages.Count - 1);
                 prime = () => ReplayAsync(session, plan.HistoryMessages, token);
                 stream = () => session.ChatAsync(new ChatHistory.Message(AuthorRole.User, plan.UserMessage), plan.InferenceParams, token);
             }
