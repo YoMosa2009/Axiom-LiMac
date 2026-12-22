@@ -72,6 +72,8 @@ internal static partial class CanvasGuard
         Connect(view, "permission-request", (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, int>)&Deny, F("webkit_permission_request_deny"));
         Connect(view, "context-menu", (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, IntPtr, int>)&Handled4, IntPtr.Zero);
         Connect(view, "script-dialog", (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, int>)&Handled3, IntPtr.Zero);
+        if (!wpe) // window.print() would open GTK's print dialog.
+            Connect(view, "print", (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, int>)&Handled3, IntPtr.Zero);
 
         // The app's message channel: Avalonia adds it to every web view, and a script in any frame can reach it.
         var content = ((delegate* unmanaged<IntPtr, IntPtr>)F("webkit_web_view_get_user_content_manager"))(view);

@@ -8,7 +8,10 @@ mkdir -p "$OUT"
 for ENGINE in $ENGINES; do
   for MODE in none page guard full; do
     RUN="$OUT/$ENGINE-$MODE"; mkdir -p "$RUN"
-    printf 'ready\ncanvasraw %s %s\n' "$MODE" "$(realpath "$HERE/attack.html")" > "$RUN/attack.txt"
+    PAGE="$RUN/attack.html"; cp "$HERE/attack.html" "$PAGE"
+    # A bare page would sit in window.print() and never report; in the app the sandbox ignores that call.
+    case $MODE in none|guard) sed -i "/attempt('print'/d" "$PAGE" ;; esac
+    printf 'canvasraw %s %s\n' "$MODE" "$(realpath "$PAGE")" > "$RUN/attack.txt"
     python3 "$HERE/listener.py" 18099 > "$RUN/listener.log" 2>&1 & LISTENER=$!
     AXIOM_DEV_ENGINE=$ENGINE UI_TEST_SECONDS=${UI_TEST_SECONDS:-150} sh "$HERE/../ui-test.sh" "$APP" "$RUN" "$RUN/attack.txt" > "$RUN/runner.log" 2>&1
     kill $LISTENER

@@ -82,7 +82,7 @@
     <Panel Grid.Column="1" Grid.Row="1">
       <DockPanel x:Name="ChatPage">
         <v:ProjectCanvasPanel x:Name="Canvas" DockPanel.Dock="Right" />
-        <DockPanel DockPanel.Dock="Top" Margin="28,14,12,4">
+        <DockPanel DockPanel.Dock="Top" Margin="28,14,12,4" ClipToBounds="True">
           <ToggleButton x:Name="CanvasToggle" DockPanel.Dock="Right" Width="32" Height="32" Padding="0" VerticalAlignment="Center" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Show Project Canvas" AutomationProperties.Name="Toggle Project Canvas">
             <!-- Panel-right glyph: window outline with the canvas column on its right edge. -->
             <Grid Width="16" Height="14">

@@ -249,12 +249,21 @@ internal static class DevScript
             string engine = view.Web.TryGetPlatformHandle()?.GetType().Name ?? "?";
             // The page reports when it has run through; a slow start only makes that later.
             string report = string.Empty;
-            for (int i = 0; i < 45 && report.Length == 0; i++)
+            for (int i = 0; i < 90 && report.Length == 0; i++)
             {
                 await Task.Delay(1000);
                 report = CanvasView.Unquote(await view.Web.InvokeScript(Axiom.Core.Chat.CanvasPage.ReadProbeScript));
             }
             await Task.Delay(2000); // What the last moves may still send.
+            if (report.Length == 0)
+                foreach (string probe in new[] { "String(1+1)", "document.readyState+' '+location.href+' html='+document.documentElement.outerHTML.length+' probe='+typeof window.axiomProbe", "(document.getElementById('out')||{}).textContent||''" })
+                {
+                    string? answer = await view.Web.InvokeScript(probe);
+                    Say($"diag {probe} => {(answer == null ? "null" : answer.Length > 600 ? answer[..600] : answer)}");
+                }
+            string picture = file + ".png";
+            await File.WriteAllTextAsync(picture + ".want", string.Empty); // The test runner takes the picture.
+            await UntilAsync(() => !File.Exists(picture + ".want"), 15);
             string address = CanvasView.Unquote(await view.Web.InvokeScript("location.href"));
             return $"engine={engine} address={address} windows={window.OwnedWindows.Count} messages={messages} report={report}";
         }

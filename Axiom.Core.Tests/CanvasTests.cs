@@ -126,6 +126,20 @@ public sealed class CanvasTests
     }
 
     [Fact]
+    public void ClassicScriptsGoByDataAddressSoThatTheirErrorsHaveAMessage()
+    {
+        string page = CanvasPage.Build("<html><head></head><body><!-- <script>kept()</script> --><svg><script>inSvg()</script></svg>"
+            + "<script type=\"x-shader/x-fragment\">void main(){}</script><script type=\"module\">asModule()</script>"
+            + "<script defer type=\"text/javascript\">mine()</script></body></html>", AppContext.BaseDirectory, probe: false, "#000000");
+
+        Assert.DoesNotContain("mine()", page);
+        Assert.DoesNotContain("defer", page);
+        Assert.Contains("base64," + Convert.ToBase64String("mine()"u8), page);
+        foreach (string kept in new[] { "kept()", "inSvg()", "void main(){}", "asModule()" })
+            Assert.Contains(kept, page);
+    }
+
+    [Fact]
     public void LibraryAddressesAreAnsweredFromTheBundledFiles()
     {
         string folder = TestSetup.NewFolder();

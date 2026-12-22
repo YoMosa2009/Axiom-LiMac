@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.RegularExpressions;
 using Malx_AI;
 
 namespace Axiom.Core.Chat;
@@ -60,6 +62,7 @@ public static class CanvasPage
     {
         // three.js pages get an import map when they need one; the files come from Axiom's bundled copy.
         string artifact = CanvasLibraries.Inline(ArtifactLibraries.PrepareHtml(source), assetFolder);
+        artifact = NameScripts(artifact);
         if (probe)
             artifact = ArtifactPreflight.InjectProbe(artifact);
         artifact = CanvasLibraries.InsertFirst(artifact, Head + FrameHelper + (probe ? ProbeReporter : string.Empty));
@@ -69,6 +72,31 @@ public static class CanvasPage
             + artifact.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal)
             + "\"></iframe>" + HostScript + "</body></html>";
     }
+
+    // Comments and SVG are matched only to be stepped over: an SVG script takes no "src".
+    private static readonly Regex Scripts = new(
+        @"<!--[\s\S]*?-->|<svg\b[\s\S]*?</svg\s*>|<script\b(?<attributes>(?:[^>""']|""[^""]*""|'[^']*')*)>(?<code>[\s\S]*?)</script\s*>",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex OtherKind = new(
+        @"\ssrc\s*=|\stype\s*=\s*(?![""']?(?:(?:text|application)/(?:java|ecma)script)?[""']?(?:\s|$))",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex Deferral = new(@"\s(?:defer|async)(?:\s*=\s*(?:""[^""]*""|'[^']*'|[^\s""'>]+))?(?=\s|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// The page's own classic scripts as data: addresses. In a frame with an opaque origin WebKit reports an error in
+    /// an inline script only as "Script error.", which tells neither the page check nor the repair anything; from a
+    /// data: address it gives the real message. They still run in the same order and share the same globals.
+    /// </summary>
+    private static string NameScripts(string html) => Scripts.Replace(html, match =>
+    {
+        string attributes = match.Groups["attributes"].Value;
+        string code = match.Groups["code"].Value;
+        if (!match.Groups["code"].Success || code.Trim().Length == 0 || OtherKind.IsMatch(attributes))
+            return match.Value;
+        return $"<script{Deferral.Replace(attributes, string.Empty)} src=\"data:text/javascript;charset=utf-8;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(code))}\"></script>";
+    });
 
     /// <summary>A finished page frozen for printing: what it drew, with nothing left that runs.</summary>
     public static string BuildPrintPage(string snapshot)
