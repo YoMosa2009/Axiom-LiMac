@@ -34,7 +34,7 @@ fedora)
   case $PART in
     gnome) LIST="$LIST gnome-shell mutter gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet xdg-desktop-portal-kde kscreen" ;;
-    tests) LIST="$LIST nodejs nodejs-npm make gcc dotnet-sdk-10.0" ;; # What the agent's commands run.
+    tests) LIST="$LIST nodejs nodejs-npm make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
     x11) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
   esac
   # shellcheck disable=SC2086
@@ -50,7 +50,8 @@ fedora)
     gnome) LIST="$LIST gnome-shell mutter-common gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
       [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
     kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen" ;;
-    tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0" ;;
+    tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
+      [ "$ID" = debian ] && LIST="$LIST chromium" ;; # Ubuntu's is only a pointer to a snap.
     x11) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
   esac
   # shellcheck disable=SC2086

@@ -29,6 +29,7 @@ jobs:
     timeout-minutes: 25
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      parts: ${{ steps.matrix.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,8 +47,9 @@ jobs:
           words = os.environ["ONLY"].split()
           include = [{"name": f"{part}-{system}", "part": part, "image": systems[system]} for part, system in parts]
           include = [entry for entry in include if not words or any(word in entry["name"] for word in words)]
-          assert include, "no part has one of these words in its name"
+          assert include or "host" in words, "no part has one of these words in its name"
           print("matrix=" + json.dumps({"include": include}))
+          print(f"parts={len(include)}")
           PY
       - uses: actions/setup-dotnet@v4
         with:
@@ -82,6 +84,7 @@ jobs:
           retention-days: 3
   desktop:
     needs: build
+    if: needs.build.outputs.parts != '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     name: ${{ matrix.name }}
@@ -127,5 +130,26 @@ jobs:
         if: always()
         with:
           name: linux-${{ matrix.name }}
+          path: ${{ runner.temp }}/results
+          retention-days: 3
+  host: # Not in a container: Ubuntu's own limit on sandboxes only shows on a real system.
+    needs: build
+    if: inputs.only == '' || contains(inputs.only, 'host')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-app
+          path: .
+      - run: tar xzf tests.tar.gz && sh scripts/limac/ubuntu-host-test.sh "$RUNNER_TEMP/results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-host
           path: ${{ runner.temp }}/results
           retention-days: 3
