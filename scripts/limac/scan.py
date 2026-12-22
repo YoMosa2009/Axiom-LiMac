@@ -29,7 +29,7 @@ KINDS = {
     "password in an address": r"\b(?:https?|ftp|ssh|git|smtps?|imaps?|postgres(?:ql)?|mysql|mongodb|redis)://[^\s/:@\"'{}$<]{2,64}:[^\s/@\"'{}$<]{4,128}@",
     "SSH public key": r"\bssh-(?:ed25519|rsa) AAAA[0-9A-Za-z+/]{40,}",
     "email address": r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@(?!example\.|users\.noreply\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|io|work|edu|dev|me|co|us|uk|ca|de)\b",
-    "folder of a person": r"(?i)\b[a-z]:[\\/]+users[\\/]+(?!public\b|default\b|you\b|name\b|username\b|\W)[\w.-]+|/(?:home|Users)/(?!runner\b|you\b|user\b|me\b|name\b|username\b|Shared\b)[a-z][\w.-]+",
+    "folder of a person": r"(?i)\b[a-z]:[\\/]+users[\\/]+(?!public\b|default\b|you\b|name\b|username\b|\W)[\w.-]+|/(?:home|Users)/(?!runner\b|you\b|user\b|me\b|name\b|username\b|someone\b|Shared\b)[a-z][\w.-]+",
     "file that must stay on this PC": r"\x00\x00stays here",
     "private network address": r"\b(?:192\.168|10\.\d{1,3})\.\d{1,3}\.\d{1,3}\b",
 }
