@@ -52,6 +52,9 @@ public abstract class TranscriptView<TMessage> : UserControl where TMessage : cl
         {
             if (_usesGtk |= e is GtkWebViewEnvironmentRequestedEventArgs)
                 GtkBackground.Apply();
+#if DEV_SCRIPT
+            DevScript.ChooseEngine(e); // Two engines in one process do not work.
+#endif
         };
         _web.WebMessageReceived += (_, e) => OnPageMessage(e.Body);
         // The page itself is the only document this view ever shows.

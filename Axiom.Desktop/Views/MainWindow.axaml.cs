@@ -91,6 +91,9 @@ public sealed partial class MainWindow : Window
         // Tunnelling, so that the text boxes do not take the shortcuts first.
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
+        SetUpCanvas();
+        SetUpCapabilities();
+        SetUpMentions();
         session.Chats.Changed += OnChatsChanged;
         session.ModelChanged += UpdateComposer;
         session.ModelChanged += UpdateContextMeter;
@@ -230,6 +233,7 @@ public sealed partial class MainWindow : Window
         // On Linux the web view can be a native window that would cover the settings.
         TranscriptHost.IsVisible = !show;
         _workplace?.SetCovered(show);
+        Canvas.SetCovered(show);
         if (show)
             Settings.Load();
     }
@@ -319,6 +323,7 @@ public sealed partial class MainWindow : Window
             _transcript?.Show(chat);
             ShowNotice(null);
             AttachQuote(null);
+            Canvas.Reset();
         }
         bool named = chat.Name.Length > 0 && chat.Name != ChatLibrary.NewChatName;
         HeaderTitle.Text = named ? chat.Name : ChatLibrary.NewChatName;
@@ -766,6 +771,8 @@ public sealed partial class MainWindow : Window
 
     private void OnInputKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_mentions.HandleKey(e))
+            return;
         if (e.Key is not (Key.Enter or Key.Return) || e.KeyModifiers != KeyModifiers.None)
             return;
         e.Handled = true;

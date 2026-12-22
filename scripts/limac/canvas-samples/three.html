@@ -1,0 +1,17 @@
+```html
+<!DOCTYPE html>
+<html><head><title>three.js r160 modules</title>
+<style>html,body{margin:0;height:100%;background:#111}canvas{display:block}#t{position:fixed;left:8px;top:8px;color:#fff;font:14px sans-serif}</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+</head><body><div id="t">loading</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 100); camera.position.z = 3;
+scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial())); new OrbitControls(camera, renderer.domElement);
+scene.children[0].rotation.set(.6, .7, 0); renderer.render(scene, camera);
+document.getElementById('t').textContent = 'three r' + THREE.REVISION + ' rendered';
+</script></body></html>
+```

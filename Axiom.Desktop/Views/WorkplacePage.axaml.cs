@@ -30,6 +30,7 @@ public sealed partial class WorkplacePage : UserControl
     public event Action<string>? StatusShown;
     public event Action? SettingsRequested;
     public event Action? SidebarRequested;
+    public event Action? CreateSkillRequested;
     /// <summary>The run needs the user; shown as a notification while the window is not in front.</summary>
     public event Action<string>? AttentionNeeded;
     /// <summary>One of the app's shortcuts was pressed while the page had the keyboard.</summary>
@@ -442,9 +443,15 @@ public sealed partial class WorkplacePage : UserControl
         menu.Items.Add(Item("Set a goal…", () => { }, "Goals are not in this build yet", enabled: false));
         menu.Items.Add(new Separator());
         menu.Items.Add(review);
+        AxiomCapabilityRegistry registry = AxiomCapabilityRegistry.Shared;
+        menu.Items.Add(Item($"Skills · {registry.Skills.Count(skill => skill.IsAttached)}", () => OpenCapabilities(plugins: false)));
+        menu.Items.Add(Item($"Plugins · {registry.Plugins.Count(plugin => plugin.IsAttached)}", () => OpenCapabilities(plugins: true)));
         menu.Items.Add(Item(_workspace.WebSearchEnabled ? "Web search · On" : "Web search · Off", () => _workspace.WebSearchEnabled = !_workspace.WebSearchEnabled));
         menu.ShowAt(PlusButton);
     }
+
+    private void OpenCapabilities(bool plugins) => new CapabilityFlyout(PlusButton, plugins, AxiomCapabilityRegistry.Shared, text => StatusShown?.Invoke(text),
+        plugins ? null : () => CreateSkillRequested?.Invoke(), ownButton: false).Open();
 
     private static readonly (CommandReviewMode Mode, string Name, string About)[] ReviewModes =
     [

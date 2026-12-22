@@ -7,13 +7,6 @@ using System.Windows.Media;
 
 namespace Malx_AI
 {
-    internal sealed record CustomSkillDraft(
-        string Name,
-        string Description,
-        string Instructions,
-        string ActivationTerms,
-        string DeliverableFormat);
-
     /// <summary>
     /// Builds the Skills and Plugins flyout contents. Shared so Normal Chat and the Workplace
     /// show the same cards for the same globally attached capabilities rather than drifting
@@ -30,10 +23,7 @@ namespace Malx_AI
         {
             registry.EnsureLoaded();
             target.Children.Clear();
-            foreach (AxiomSkillDefinition skill in registry.Skills
-                .OrderByDescending(item => item.IsAttached)
-                .ThenByDescending(item => item.IsBuiltIn)
-                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (AxiomSkillDefinition skill in CapabilityPanelText.Order(registry.Skills))
             {
                 target.Children.Add(BuildSkillCard(skill, registry, onStatus, onChanged));
             }
@@ -47,9 +37,7 @@ namespace Malx_AI
         {
             registry.EnsureLoaded();
             target.Children.Clear();
-            foreach (AxiomPluginDefinition plugin in registry.Plugins
-                .OrderByDescending(item => item.IsAttached)
-                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (AxiomPluginDefinition plugin in CapabilityPanelText.Order(registry.Plugins))
             {
                 target.Children.Add(BuildPluginCard(plugin, registry, onStatus, onChanged));
             }
@@ -108,26 +96,11 @@ namespace Malx_AI
             return BuildCapabilityCard(
                 skill.Name,
                 skill.Description,
-                skill.IsBuiltIn ? "Built in · activates when relevant" : "Custom · instruction-based",
-                DescribeDelivery(skill),
+                CapabilityPanelText.SkillKind(skill),
+                CapabilityPanelText.DescribeDelivery(skill),
                 skill.IsAttached,
                 actionButton,
                 removeButton);
-        }
-
-        /// <summary>The one line that tells the user where a Skill's output actually lands.</summary>
-        private static string DescribeDelivery(AxiomSkillDefinition skill)
-        {
-            if (!skill.RendersToCanvas)
-                return "Answers in chat";
-
-            string shape = skill.SmallModelFormat switch
-            {
-                SkillSmallModelFormats.Outline => "slide deck",
-                SkillSmallModelFormats.Chart => "charted report",
-                _ => "document"
-            };
-            return $"Renders a {shape} in Project Canvas";
         }
 
         private static Border BuildPluginCard(
@@ -151,13 +124,10 @@ namespace Malx_AI
                 }
             };
 
-            string availability = string.Equals(plugin.Id, AxiomCapabilityRegistry.ConnectedAppsPluginId, StringComparison.OrdinalIgnoreCase)
-                ? "Cloud/Hybrid · configured connectors only"
-                : "Axiom native · no separate install";
             return BuildCapabilityCard(
                 plugin.Name,
                 plugin.Description,
-                plugin.CapabilityLabel + " · " + availability,
+                CapabilityPanelText.PluginMetadata(plugin),
                 string.Empty,
                 plugin.IsAttached,
                 actionButton,
@@ -209,8 +179,7 @@ namespace Malx_AI
                 Padding = new Thickness(7, 5, 5, 5),
                 Background = attached ? AppTheme.Brush(p => p.SurfaceRaised) : Brushes.Transparent,
                 CornerRadius = new CornerRadius(6),
-                ToolTip = string.Join("\n", new[] { title, description, metadata, deliveryTag }
-                    .Where(line => !string.IsNullOrWhiteSpace(line))),
+                ToolTip = CapabilityPanelText.Tooltip(title, description, metadata, deliveryTag),
                 Child = grid
             };
         }
@@ -296,7 +265,7 @@ namespace Malx_AI
             heading.Children.Add(new TextBlock { Text = "Create custom Skill", FontSize = 22, FontWeight = FontWeights.SemiBold });
             heading.Children.Add(new TextBlock
             {
-                Text = "Instruction-based Skills are stored locally and become available to every model and mode. Custom executable scripts are intentionally not accepted here.",
+                Text = CapabilityPanelText.CustomSkillIntro,
                 Margin = new Thickness(0, 7, 0, 0),
                 Foreground = AppTheme.Brush(p => p.TextSecondary),
                 FontSize = 11,
@@ -351,7 +320,7 @@ namespace Malx_AI
             {
                 if (string.IsNullOrWhiteSpace(nameBox.Text) || string.IsNullOrWhiteSpace(instructionsBox.Text))
                 {
-                    AxiomDialog.Show(dialog, "Enter a name and instructions for the Skill.", "Create Skill", MessageBoxButton.OK, MessageBoxImage.Information);
+                    AxiomDialog.Show(dialog, CapabilityPanelText.CustomSkillIncomplete, "Create Skill", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
 
@@ -395,10 +364,8 @@ namespace Malx_AI
                 FontSize = 12,
                 ToolTip = "Chat answers stay in the transcript. Canvas Skills return a rendered artifact instead."
             };
-            combo.Items.Add(new ComboBoxItem { Content = "A written answer in chat", Tag = SkillDeliverableFormats.None });
-            combo.Items.Add(new ComboBoxItem { Content = "A rendered page in Project Canvas (HTML)", Tag = SkillDeliverableFormats.Html });
-            combo.Items.Add(new ComboBoxItem { Content = "A vector graphic in Project Canvas (SVG)", Tag = SkillDeliverableFormats.Svg });
-            combo.Items.Add(new ComboBoxItem { Content = "A formatted document in Project Canvas (Markdown)", Tag = SkillDeliverableFormats.Markdown });
+            foreach ((string label, string format) in CapabilityPanelText.Deliveries)
+                combo.Items.Add(new ComboBoxItem { Content = label, Tag = format });
             combo.SelectedIndex = 0;
 
             panel.Children.Add(combo);

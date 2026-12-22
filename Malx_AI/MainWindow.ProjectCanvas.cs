@@ -17,8 +17,7 @@ namespace Malx_AI
 {
     public partial class MainWindow
     {
-        internal const string ProjectCanvasMentionHandle = "ProjectCanvas";
-        private const string ProjectCanvasMentionId = "axiom-project-canvas";
+        internal const string ProjectCanvasMentionHandle = ProjectCanvasRules.MentionHandle;
         private const string NormalProjectCanvasVirtualHostName = "normal-canvas.local";
         private static readonly string NormalProjectCanvasVirtualRoot =
             Path.Combine(Path.GetTempPath(), "Axiom", "NormalProjectCanvas");
@@ -31,40 +30,11 @@ namespace Malx_AI
         private bool _normalProjectCanvasPaneAnimating;
         private string _normalProjectCanvasNavigationSource = string.Empty;
 
-        private static McpConnectorInfo CreateProjectCanvasMentionOption() => new()
-        {
-            Id = ProjectCanvasMentionId,
-            Handle = ProjectCanvasMentionHandle,
-            DisplayName = "Project Canvas",
-            Description = "Render the completed response as an artifact in Normal Chat.",
-            Kind = McpConnectorKind.GitHub,
-            LogoGlyph = "\u25C7",
-            IsConnected = true,
-            AccountLabel = "Artifact rendering \u00B7 all models"
-        };
+        private static McpConnectorInfo CreateProjectCanvasMentionOption() => ProjectCanvasRules.MentionOption();
 
-        private static bool ProjectCanvasMentionMatches(string? query)
-        {
-            string normalized = (query ?? string.Empty).Trim();
-            return normalized.Length == 0
-                || ProjectCanvasMentionHandle.Contains(normalized, StringComparison.OrdinalIgnoreCase)
-                || "Project Canvas".Contains(normalized, StringComparison.OrdinalIgnoreCase)
-                || "artifact".Contains(normalized, StringComparison.OrdinalIgnoreCase);
-        }
+        private static bool ProjectCanvasMentionMatches(string? query) => ProjectCanvasRules.MentionMatches(query);
 
-        private static bool IsProjectCanvasRequested(string? userMessage)
-        {
-            if (string.IsNullOrWhiteSpace(userMessage))
-                return false;
-
-            return McpMentionHelper.GetCompleteMentionHandles(
-                    userMessage,
-                    new[] { ProjectCanvasMentionHandle })
-                .Count > 0
-                // "create a SVG bar graph", "make a PDF report": the user should not have to know
-                // the @ProjectCanvas handle (owner logs, 2026-12-08: two such turns never rendered).
-                || NormalChatToolHarness.LooksLikeCanvasRequest(userMessage);
-        }
+        private static bool IsProjectCanvasRequested(string? userMessage) => ProjectCanvasRules.IsRequested(userMessage);
 
         /// <summary>A follow-up that edits the artifact already open in the canvas ("fix the Next button").</summary>
         private bool IsCanvasFollowUpTurn(string? userMessage)
@@ -74,8 +44,6 @@ namespace Malx_AI
 
         private bool IsGenericCanvasTurn(string? userMessage)
             => IsProjectCanvasRequested(userMessage) || IsCanvasFollowUpTurn(userMessage);
-
-        private const int CanvasFollowUpSourceCharacterLimit = 80_000;
 
         /// <summary>
         /// The canvas size and, on a follow-up, the current artifact source, so the model edits
@@ -95,18 +63,8 @@ namespace Malx_AI
             if (sizeHint.Length > 0)
                 block.AppendLine(sizeHint);
 
-            if (IsCanvasFollowUpTurn(userMessage))
-            {
-                string source = _normalProjectCanvasArtifact.RawSource ?? string.Empty;
-                if (source.Length > CanvasFollowUpSourceCharacterLimit)
-                    source = source[..CanvasFollowUpSourceCharacterLimit] + "\n<!-- [Axiom] source truncated -->";
-                block.AppendLine("[CURRENT PROJECT CANVAS ARTIFACT]");
-                block.AppendLine("This is the artifact currently open in Project Canvas, which you made earlier. The user's message refers to it. "
-                    + "Fix or change it as asked, check the script for errors (for example a variable declared twice), and return the COMPLETE updated artifact, not a diff.");
-                block.AppendLine(source);
-                block.AppendLine("[/CURRENT PROJECT CANVAS ARTIFACT]");
-            }
-
+            ProjectCanvasRules.AppendCurrentArtifact(block,
+                IsCanvasFollowUpTurn(userMessage) ? _normalProjectCanvasArtifact.RawSource ?? string.Empty : null);
             return block.ToString().Trim();
         }
 
@@ -128,30 +86,8 @@ namespace Malx_AI
             => IsGenericCanvasTurn(userMessage) || ResolveNormalChatCanvasDirective(userMessage) != null;
 
         private string BuildNormalChatProjectCanvasInstruction(string userMessage, LocalModelCapabilityProfile? capability = null)
-        {
-            SkillCanvasDirective? directive = ResolveNormalChatCanvasDirective(userMessage);
-            string canvasContext = BuildNormalChatCanvasContextBlock(userMessage);
-            if (directive != null)
-            {
-                // A Skill's own contract is more specific than the generic canvas prompt, and the
-                // two stacked would contradict each other for small models.
-                string skillInstruction = directive.BuildSystemInstruction(
-                    "Normal Chat",
-                    LocalModelCapabilityProfile.ResolveCanvasTier(capability));
-                return string.IsNullOrEmpty(canvasContext) ? skillInstruction : skillInstruction + "\n" + canvasContext;
-            }
-
-            if (!IsGenericCanvasTurn(userMessage))
-                return string.Empty;
-
-            return """
-[PROJECT CANVAS MODE]
-This turn asks for a visual or document deliverable that Axiom shows in Project Canvas. Produce a concrete renderable artifact, not only an explanation. Return the complete artifact source in the final answer so Axiom can route it to Project Canvas. Prefer one self-contained HTML document with inline CSS and JavaScript for interactive, animated, calculated, or stateful work; standalone SVG is suitable for static vector work; Markdown is suitable for a formatted document. Do not use external URLs, CDNs, fonts, scripts, stylesheets, images, or libraries because the canvas is offline. Make the artifact responsive to its container and avoid fixed viewport or page widths. Before the artifact, write one or two short, natural sentences to the user saying what you made; Axiom shows them in the chat while the artifact opens in Project Canvas, so do not describe it at length or repeat it. Calculator, Python, and Java sandbox tools are optional accuracy aids: use them only when they materially help with math, data, validation, or code execution. Do not claim a tool was used unless its result is present. Skip extended step-by-step deliberation before answering: do not silently draft or rewrite the artifact in a hidden reasoning pass first. Go straight to writing the complete artifact as your visible answer.
-""" + "\n" + ArtifactLibraries.PromptNote + """
-
-[/PROJECT CANVAS MODE]
-""" + (string.IsNullOrEmpty(canvasContext) ? string.Empty : "\n" + canvasContext);
-        }
+            => ProjectCanvasRules.BuildInstruction(ResolveNormalChatCanvasDirective(userMessage),
+                IsGenericCanvasTurn(userMessage), BuildNormalChatCanvasContextBlock(userMessage), capability);
 
         /// <summary>
         /// Routes a finished Normal Chat reply's artifact into Project Canvas and, when it lands
@@ -234,17 +170,7 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             if (directive == null && !IsGenericCanvasTurn(userMessage))
                 return null;
 
-            ArtifactRenderInfo artifact = ArtifactRenderService.DetectForNormalChat(responseText);
-            if (CanvasFileArtifact.TryParse(responseText, null, out CanvasFile? namedFile) && namedFile != null)
-            {
-                artifact = CanvasFileArtifact.ToArtifact(namedFile);
-            }
-            else if (directive != null && (!artifact.SupportsPreview || artifact.Kind == ArtifactKind.Document)
-                && SkillArtifactComposer.TryCompose(directive.SmallModelFormat, responseText, out string composedHtml))
-            {
-                artifact = ArtifactRenderService.DetectForNormalChat(composedHtml);
-                composedFromOutline = true;
-            }
+            ArtifactRenderInfo artifact = ProjectCanvasRules.DetectArtifact(responseText, directive, out composedFromOutline);
 
             if (!artifact.SupportsPreview)
             {
@@ -563,9 +489,6 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
 
         private CanvasRepairContext? _canvasRepairContext;
 
-        private static bool IsCheckableArtifact(ArtifactRenderInfo artifact) =>
-            artifact.Kind is ArtifactKind.Html or ArtifactKind.Svg or ArtifactKind.InteractiveJavaScript;
-
         /// <summary>
         /// Checks a cloud canvas reply's page or SVG before it is shown, and asks the same model
         /// once to fix what the check found. Returns the reply to show: the original when it was
@@ -580,7 +503,7 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
                 return responseText;
 
             ArtifactRenderInfo artifact = ArtifactRenderService.DetectForNormalChat(responseText);
-            if (!IsCheckableArtifact(artifact))
+            if (!ProjectCanvasRules.IsCheckableArtifact(artifact))
                 return responseText;
 
             bool isSvg = artifact.Kind == ArtifactKind.Svg;
@@ -600,7 +523,7 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             }
 
             await BackendLogService.LogEventAsync("CanvasPreflight.Repaired", $"Before:{problems.Count}\nAfter:{remaining.Count}");
-            return ReplaceArtifactSource(responseText, artifact, repaired!);
+            return ProjectCanvasRules.ReplaceArtifactSource(responseText, artifact, repaired!);
         }
 
         private async Task<string?> RequestCanvasRepairAsync(string userRequest, string source, IReadOnlyList<string> problems, bool isSvg, CancellationToken token)
@@ -611,11 +534,7 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
                     ArtifactPreflight.RepairSystemPrompt,
                     ArtifactPreflight.BuildRepairPrompt(userRequest, source, problems, isSvg),
                     token);
-                ArtifactRenderInfo fixedArtifact = ArtifactRenderService.DetectForNormalChat(reply ?? string.Empty);
-                bool sameKind = isSvg
-                    ? fixedArtifact.Kind == ArtifactKind.Svg
-                    : fixedArtifact.Kind is ArtifactKind.Html or ArtifactKind.InteractiveJavaScript;
-                return sameKind ? fixedArtifact.RawSource : null;
+                return ProjectCanvasRules.RepairedSource(reply, isSvg);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -628,22 +547,11 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             }
         }
 
-        /// <summary>The reply with its artifact swapped for the repaired one, lead-in kept.</summary>
-        private static string ReplaceArtifactSource(string responseText, ArtifactRenderInfo original, string repairedSource)
-        {
-            if (!string.IsNullOrEmpty(original.RawSource) && responseText.Contains(original.RawSource, StringComparison.Ordinal))
-                return responseText.Replace(original.RawSource, repairedSource, StringComparison.Ordinal);
-
-            string lead = ArtifactRenderService.ExtractCanvasConversationalText(responseText, original.Kind).Trim();
-            string fence = original.Kind == ArtifactKind.Svg ? "svg" : "html";
-            return (lead.Length > 0 ? lead + "\n\n" : string.Empty) + "```" + fence + "\n" + repairedSource + "\n```";
-        }
-
         /// <summary>Lets a page rendered from this cloud turn be repaired once if it fails when it runs.</summary>
         private void ArmCanvasRuntimeRepair(string userMsg, ChatMessage? message, string responseText)
         {
             ArtifactRenderInfo artifact = ArtifactRenderService.DetectForNormalChat(responseText);
-            _canvasRepairContext = IsCheckableArtifact(artifact) && ShouldRouteNormalChatToCanvas(userMsg)
+            _canvasRepairContext = ProjectCanvasRules.IsCheckableArtifact(artifact) && ShouldRouteNormalChatToCanvas(userMsg)
                 ? new CanvasRepairContext { UserRequest = userMsg, RawSource = artifact.RawSource, Message = message }
                 : null;
         }
@@ -684,9 +592,7 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
                 bool isSvg = artifact.Kind == ArtifactKind.Svg;
                 List<string> sourceProblems = ArtifactPreflight.Check(artifact.RawSource, isSvg);
                 string? repaired = await RequestCanvasRepairAsync(context.UserRequest, artifact.RawSource, problems, isSvg, CancellationToken.None);
-                if (string.IsNullOrWhiteSpace(repaired)
-                    || repaired.Length < artifact.RawSource.Length * 0.5
-                    || ArtifactPreflight.Check(repaired, isSvg).Count > sourceProblems.Count)
+                if (!ProjectCanvasRules.IsUsableRuntimeRepair(artifact.RawSource, repaired, sourceProblems, isSvg))
                 {
                     await BackendLogService.LogEventAsync("CanvasProbe.RepairRejected", $"Returned:{repaired?.Length ?? 0} chars");
                     NormalProjectCanvasStatusText.Text = $"{title} \u00B7 {problems[0]}";
@@ -734,7 +640,7 @@ This turn asks for a visual or document deliverable that Axiom shows in Project 
             ArtifactRenderInfo rendered = _normalProjectCanvasArtifact;
             // three.js pages get an import map when they need one; the files come from Axiom's bundled copy.
             html = ArtifactLibraries.PrepareHtml(html);
-            bool probe = IsCheckableArtifact(rendered);
+            bool probe = ProjectCanvasRules.IsCheckableArtifact(rendered);
             if (probe)
                 html = ArtifactPreflight.InjectProbe(html);
             _normalProjectCanvasNavigationSource = _normalProjectCanvasArtifact.RenderSource ?? string.Empty;

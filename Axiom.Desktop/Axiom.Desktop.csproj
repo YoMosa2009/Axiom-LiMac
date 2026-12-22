@@ -32,6 +32,8 @@
     <AvaloniaResource Include="..\Malx_AI\Assets\AxiomLogo.png" Link="Assets\AxiomLogo.png" />
     <Content Include="..\Malx_AI\Assets\Fonts\*.woff2;..\Malx_AI\Assets\Fonts\OFL.txt" Link="Assets\Fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Malx_AI\KaTeX\*.*" Link="KaTeX\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- three.js (MIT, its licence beside it) for 3D artifacts in the offline Canvas. -->
+    <Content Include="..\Malx_AI\Assets\vendor\**" Link="Assets\vendor\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Native llama.cpp for local models: CPU everywhere (Metal is inside the macOS arm64 build), Vulkan on Linux x64.
        Windows ships CUDA 12; its Linux build is a 194 MB download for every user, Vulkan is 19 MB and also drives AMD cards.

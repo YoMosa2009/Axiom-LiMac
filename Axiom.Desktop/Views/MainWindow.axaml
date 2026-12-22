@@ -4,6 +4,7 @@
         Width="1600" Height="900" MinWidth="1040" MinHeight="640" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource NotebookBackgroundBrush}" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="{DynamicResource AppUiFont}">
   <Window.Styles>
+    <Style Selector="FlyoutPresenter.capability"><Setter Property="Padding" Value="0" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="MaxHeight" Value="420" /></Style>
     <Style Selector="Button.row">
       <Setter Property="Height" Value="36" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -83,7 +84,16 @@
     </Border>
     <Panel Grid.Column="1" Grid.Row="1">
       <DockPanel x:Name="ChatPage">
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="28,14,28,4" Spacing="10">
+        <v:ProjectCanvasPanel x:Name="Canvas" DockPanel.Dock="Right" />
+        <DockPanel DockPanel.Dock="Top" Margin="28,14,12,4" ClipToBounds="True">
+          <ToggleButton x:Name="CanvasToggle" DockPanel.Dock="Right" Width="32" Height="32" Padding="0" VerticalAlignment="Center" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Show Project Canvas" AutomationProperties.Name="Toggle Project Canvas">
+            <!-- Panel-right glyph: window outline with the canvas column on its right edge. -->
+            <Grid Width="16" Height="14">
+              <Border CornerRadius="3" BorderThickness="1.4" BorderBrush="{Binding $parent[ToggleButton].Foreground}" />
+              <Border x:Name="CanvasToggleColumn" Width="5" HorizontalAlignment="Right" Margin="0,1.4,1.4,1.4" CornerRadius="0,1.6,1.6,0" Opacity="0.35" Background="{Binding $parent[ToggleButton].Foreground}" />
+            </Grid>
+          </ToggleButton>
+        <StackPanel Orientation="Horizontal" Spacing="10">
           <Button x:Name="ShowSidebarButton" Classes="tab" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
           <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           <TextBlock x:Name="HeaderModel" Classes="muted" FontSize="12" VerticalAlignment="Center" />
@@ -99,6 +109,7 @@
             <TextBlock x:Name="CompactionStatus" IsVisible="False" Text="Optimizing context..." FontSize="9" Foreground="{DynamicResource MutedTextBrush}" />
           </StackPanel>
         </StackPanel>
+        </DockPanel>
         <Border x:Name="ContextNotice" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left" Margin="28,4,28,4" Padding="10,6" CornerRadius="8" Background="{DynamicResource NotebookSurfaceBrush}" BorderThickness="1">
           <TextBlock x:Name="ContextNoticeText" FontSize="10" TextWrapping="Wrap" />
         </Border>
@@ -112,7 +123,10 @@
               </DockPanel>
             </Border>
             <WrapPanel x:Name="Tray" IsVisible="False" Margin="14,12,14,-4" />
-            <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14" PlaceholderText="Ask anything" AutomationProperties.Name="Message" />
+            <Panel ClipToBounds="True">
+              <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14" PlaceholderText="Ask anything" AutomationProperties.Name="Message" />
+              <TextBlock x:Name="MentionOverlay" IsVisible="False" IsHitTestVisible="False" TextWrapping="Wrap" Margin="16,13,16,6" FontSize="14" />
+            </Panel>
             <DockPanel Margin="8,2,8,8">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
                 <Button x:Name="ModelButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Choose model" AutomationProperties.Name="Choose model">
@@ -134,8 +148,8 @@
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button x:Name="AttachButton" Classes="square" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files"><Path Classes="icon" Data="{StaticResource PlusIcon}" /></Button>
-                <Button Classes="tool" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Skills are not in this build yet"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource SkillsIcon}" /><TextBlock Text="Skills" /></StackPanel></Button>
-                <Button Classes="tool" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Plugins are not in this build yet"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource PluginsIcon}" /><TextBlock Text="Plugins" /></StackPanel></Button>
+                <Button x:Name="SkillsButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach reusable Skills to every Axiom model and mode" AutomationProperties.Name="Skills"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource SkillsIcon}" /><TextBlock Text="Skills" VerticalAlignment="Center" /></StackPanel></Button>
+                <Button x:Name="PluginsButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach Axiom-native capability Plugins" AutomationProperties.Name="Plugins"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource PluginsIcon}" /><TextBlock Text="Plugins" VerticalAlignment="Center" /></StackPanel></Button>
               </StackPanel>
             </DockPanel>
           </StackPanel>
