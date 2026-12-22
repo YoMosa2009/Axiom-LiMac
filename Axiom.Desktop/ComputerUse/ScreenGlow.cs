@@ -78,7 +78,8 @@ internal sealed class ScreenGlow : IComputerUseGlow
     private static Animation Breathe() => new()
     {
         Duration = TimeSpan.FromSeconds(2.2),
-        IterationCount = IterationCount.Infinite,
+        // Avalonia refuses to run an endless one with RunAsync.
+        IterationCount = new IterationCount(1_000_000),
         PlaybackDirection = PlaybackDirection.Alternate,
         Easing = new SineEaseInOut(),
         Children =

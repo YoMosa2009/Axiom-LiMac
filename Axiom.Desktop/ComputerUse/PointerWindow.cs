@@ -58,7 +58,8 @@ internal sealed class PointerWindow : Window, IComputerUsePointer
         return new Animation
         {
             Duration = TimeSpan.FromSeconds(1.1),
-            IterationCount = IterationCount.Infinite,
+            // Avalonia refuses to run an endless one with RunAsync.
+            IterationCount = new IterationCount(1_000_000),
             PlaybackDirection = PlaybackDirection.Alternate,
             Easing = new SineEaseInOut(),
             Children = { Scale(0, 0.8), Scale(1, 1.35) },
