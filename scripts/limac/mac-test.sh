@@ -6,6 +6,7 @@ export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVAL
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
 sw_vers; uname -m
 
+MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
 dotnet run --project Axiom.Core.Tests > "$OUT/core-tests.txt" 2>&1; grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
 python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script osx-arm64 >> "$OUT/packages.txt" 2>&1
@@ -56,6 +57,65 @@ printf 'haskey\nwait 301\n' > "$TOP/again.txt"
 echo "== the key after a restart"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/again.txt"; watch_until "$DATA" "wait -> 301" 30; tail -2 "$DATA/dev.log"
 echo "files holding the key: $(grep -rl test-key-not-real "$DATA" | tr '\n' ' ')"
 cp -r "$DATA/logs" "$OUT/chat-logs"; sleep 2
+
+DATA=$TOP/tools; mkdir "$DATA"
+cat > "$TOP/tools.txt" <<END
+server http://127.0.0.1:18080/v1 test-model test-key-not-real-123
+send What is 17 times 23? CALL calculate {"expression":"17*23"}
+idle
+last
+send Run it. CALL run_python {"code":"import sys, platform; print(sum(range(5)), platform.system())"}
+idle
+last
+websearch Fredville is the capital of Freedonia.
+web on
+send What is the capital of Freedonia? CALL web_search {"query":"capital of Freedonia"}
+idle
+last
+meter
+wait 1500
+shot $OUT/5-tools.png
+wait 302
+END
+echo "== chat tools"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/tools.txt"; watch_until "$DATA" "wait -> 302" 90; sleep 2; cat "$DATA/dev.log"
+
+DATA=$TOP/local; mkdir "$DATA"
+cat > "$TOP/local.txt" <<END
+firstrun
+wait 1500
+shot $OUT/6-guide.png
+press ChooseLocalButton
+wait 5000
+read CpuText
+read RamText
+read GpuText
+shot $OUT/7-models.png
+press CancelButton
+mode cpu
+import $MODELS/tiny-test.gguf
+send Say hello
+idle
+last
+import $MODELS/tiny-endless.gguf
+send Go on for ever
+wait 1500
+stop
+idle
+notice
+import $MODELS/tiny-test.gguf
+send Say hello again
+idle
+last
+shot $OUT/8-local.png
+settings open
+wait 1000
+shot $OUT/9-inference.png
+wait 303
+END
+echo "== local model on the processor"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/local.txt"; watch_until "$DATA" "wait -> 303" 100; sleep 2; cat "$DATA/dev.log"
+printf 'mode gpu\nimport %s\nsend Say hello\nidle\nlast\nmode gpu\nwait 304\n' "$MODELS/tiny-test.gguf" > "$TOP/metal.txt"
+echo "== local model with Metal"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/metal.txt"; watch_until "$DATA" "wait -> 304" 60; sleep 2; tail -7 "$DATA/dev.log"
+cp -r "$DATA/logs" "$OUT/local-logs"
 
 PORT=18100
 update() { # NAME FAULTS
