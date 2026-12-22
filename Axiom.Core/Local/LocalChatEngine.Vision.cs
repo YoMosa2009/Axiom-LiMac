@@ -25,6 +25,9 @@ public sealed partial class LocalChatEngine
     /// <summary>The model runs through llama-cli, which is given no pictures.</summary>
     public bool UsesCli => _gemma4Path != null;
 
+    /// <summary>How many pictures were handed to the model with a turn.</summary>
+    internal int PicturesShown { get; private set; }
+
     /// <summary>Picks up the projector next to a model that is being loaded. Only under the load gate.</summary>
     private void LoadProjectorNextTo(string modelPath, LLamaWeights model, bool useGpu)
     {
@@ -124,6 +127,7 @@ public sealed partial class LocalChatEngine
                     continue;
                 executor.Embeds.Add(embed);
                 names.Add(image.Name);
+                PicturesShown++;
             }
             catch (Exception ex)
             {
