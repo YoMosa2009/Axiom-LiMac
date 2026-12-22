@@ -650,6 +650,8 @@ namespace Malx_AI
             private State _state = new();
             private int _loops, _conditions, _depth, _work;
             private bool _linked;
+            /// <summary>The words of this declaration were already assigned one by one.</summary>
+            private bool _declared;
 
             public string? Offending;
             public readonly List<Invocation> Invocations = [];
@@ -1335,14 +1337,17 @@ namespace Malx_AI
                 if (at >= words.Count)
                     return;
 
-                if (words[at].Bare is "export" or "declare" or "typeset" or "local" or "readonly")
+                bool declares = words[at].Bare is "export" or "declare" or "typeset" or "local" or "readonly";
+                if (declares)
                 {
                     foreach (Word word in words.Skip(at + 1))
                         if (word.Parts[0] is { Kind: PartKind.Text, Quoted: false } first && Assignment.IsMatch(first.Text))
                             Assign(word, maybe, true, null);
                 }
                 var values = words.Skip(at).Select(Expand).ToList();
+                _declared = declares;
                 Command(values, input, readsPipe);
+                _declared = false;
             }
 
             private void For(List<Word> words, int at)
@@ -1381,6 +1386,7 @@ namespace Malx_AI
                 "VISUAL", "GIT_EDITOR", "LESSOPEN", "MANPAGER", "path", "fpath", "cdpath", "NULLCMD", "READNULLCMD",
                 // Set by the shell itself or evaluated as sums, so an assigned value is not what is read back.
                 "UID", "EUID", "PPID", "BASHPID", "SHLVL", "GROUPS", "RANDOM", "SRANDOM", "SECONDS", "LINENO", "EPOCHSECONDS",
+                "BASH_REMATCH", "MATCH", "match", "OPTARG", "PIPESTATUS", "DIRSTACK", "BASH_COMMAND", "BASH_SOURCE", "argv",
                 "BASH_SUBSHELL", "HISTCMD", "FUNCNAME", "OPTIND", "LINES", "COLUMNS", "HISTSIZE", "SAVEHIST", "TMOUT", "_"
             ];
 
@@ -1467,7 +1473,8 @@ namespace Malx_AI
                     return null;
                 }
                 string name = Unescape(value.Patterns[0]);
-                if (name.Length == 0 || name.StartsWith('=') || (name.StartsWith('~') && !name.Contains('/')))
+                // zsh may read "{cat" as the start of a block.
+                if (name.Length == 0 || name[0] is '{' or '}' || name.StartsWith('=') || (name.StartsWith('~') && !name.Contains('/')))
                 {
                     Refuse(value.Source);
                     return null;
@@ -1650,13 +1657,15 @@ namespace Malx_AI
                         or "fc" or "history" or "watch" or "parallel" or "expect" or "script" or "flock" or "chroot" or "nsenter" or "unshare"
                         or "systemd-run" or "screen" or "tmux" or "at" or "batch" or "osascript" or "crontab" or "su" or "pkexec" or "chrt" or "taskset"
                         or "fish" or "csh" or "tcsh" or "pwsh" or "powershell" or "vi" or "vim" or "nvim" or "ex" or "ed" or "emacs" or "gdb" or "lldb" or "runuser" or "setpriv"
+                        or "compgen" or "complete" or "compopt" or "bind" or "bindkey" or "zle" or "zstyle" or "zformat" or "zparseopts" or "vared" or "sched"
+                        or "functions" or "integer" or "float" or "private" or "zcompile" or "ztie" or "zargs" or "cpio" or "pax"
                         or "eval" or "trap" or "xargs" or "pushd" or "popd" or "builtin" or "exec" or "nice" or "stdbuf" or "setsid" or "busybox" or "xcrun" or "noglob" or "nocorrect" or "-":
                         Dynamic |= name is not ("pushd" or "popd" or "history" or "fc" or "setopt" or "unsetopt" or "shopt" or "crontab" or "at" or "batch" or "osascript" or "su" or "pkexec");
                         Refuse($"{name} (what it runs or changes cannot be checked)");
                         Arguments(values);
                         return;
                 }
-                if (Regex.IsMatch(name, @"\A(python|pypy|node|nodejs|deno|bun|perl|ruby|php|lua|rscript|Rscript)[\d.]*\z"))
+                if (Regex.IsMatch(name, @"\A(i?python|pypy|node|nodejs|ts-node|tsx|deno|bun|perl|ruby|irb|php|lua|[rR]script|R|julia|jshell|ghci|guile|tclsh|octave)[\d.]*\z"))
                     Interpreter(name, values, input, readsPipe);
                 else
                     Other(name, values);
@@ -1807,6 +1816,9 @@ namespace Malx_AI
 
             private void Print(string name, List<Value> values)
             {
+                // zsh's print can also set variables and run what is in its text.
+                if (name == "print" && values.Skip(1).TakeWhile(v => Text(v) is { Length: > 1 } t && t[0] == '-').Any(v => !Regex.IsMatch(Text(v), @"\A-[nrlRN-]+\z")))
+                    Refuse("print with an option that can do more than print");
                 if (name == "printf" && values.Count > 2 && Text(values[1]) == "-v")
                 {
                     Assigned(Text(values[2]));
@@ -1847,8 +1859,7 @@ namespace Malx_AI
                 {
                     Value value = values[i];
                     string text = Text(value);
-                    // NAME=value was already assigned from the word itself.
-                    if (declares && Regex.IsMatch(value.Source, @"\A[A-Za-z_]\w*\+?="))
+                    if (_declared && Regex.IsMatch(value.Source, @"\A[A-Za-z_]\w*\+?="))
                         continue;
                     if (value.Opaque)
                     {
@@ -2020,9 +2031,9 @@ namespace Malx_AI
                         options = false;
                     else if (options && !values[i].Opaque && text.Length > 1 && text[0] == '-')
                     {
-                        if (text.StartsWith("--pre", StringComparison.Ordinal) && name == "rg")
+                        if (name == "rg" && (text.StartsWith("--pre", StringComparison.Ordinal) || text.StartsWith("--hostname-bin", StringComparison.Ordinal)))
                             Refuse(text);
-                        if (text is "--dereference-recursive" or "--follow" || (text[1] != '-' && text.Contains(name == "rg" ? 'L' : 'R')))
+                        if (text == "--follow" || text.StartsWith("--der", StringComparison.Ordinal) || (text[1] != '-' && text.Contains(name == "rg" ? 'L' : 'R')))
                             follows = true;
                         if (text is "-e" or "--regexp" && i + 1 < values.Count)
                         {
@@ -2149,6 +2160,12 @@ namespace Malx_AI
                 }
             }
 
+            /// <summary>Many other settings are commands that git runs later.</summary>
+            private static readonly Regex HarmlessSetting = new(
+                @"\A(user\.\w+|color\.[\w.]+|core\.(quotepath|autocrlf|safecrlf|filemode|eol|ignorecase)|init\.defaultBranch|advice\.\w+"
+                + @"|remote\.[\w-]+\.(url|fetch)|branch\.[\w/.-]+\.(remote|merge|rebase)|pull\.(rebase|ff)|push\.(default|autoSetupRemote)|merge\.(ff|conflictstyle)|diff\.algorithm)(=[\w @.<>\-]*)?\z",
+                RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
             private void Git(List<Value> values)
             {
                 int at = 1;
@@ -2165,7 +2182,7 @@ namespace Malx_AI
                     else if (option == "-c" && at + 1 < values.Count)
                     {
                         // Some settings are commands git then runs.
-                        if (!Literal(values[++at], out string setting) || !Regex.IsMatch(setting, @"\A(user\.\w+|color\.[\w.]+|core\.(quotepath|autocrlf|safecrlf|filemode)|init\.defaultBranch|advice\.\w+)(=[\w @.<>\-]*)?\z", RegexOptions.IgnoreCase))
+                        if (!Literal(values[++at], out string setting) || !HarmlessSetting.IsMatch(setting))
                             Refuse("git -c " + Text(values[at]));
                     }
                     else if (option is "--no-pager" or "-P" or "-p" or "--paginate" or "--bare" or "--no-optional-locks" or "--version" or "--help")
@@ -2180,12 +2197,14 @@ namespace Malx_AI
                 string sub = Text(values[at]);
                 var rest = values.Skip(at + 1).ToList();
                 var texts = rest.Select(Text).ToList();
-                if (values[at].Opaque || sub is "filter-branch" or "difftool" or "mergetool" or "daemon" or "instaweb"
+                if (values[at].Opaque || sub is "filter-branch" or "difftool" or "mergetool" or "daemon" or "instaweb" || sub.StartsWith("credential", StringComparison.Ordinal)
+                    || (sub == "clone" && texts.Any(t => Regex.IsMatch(t, @"\A-[a-zA-Z]*[uc]")))
                     || (sub == "submodule" && texts.Contains("foreach"))
                     || (sub == "bisect" && texts.Contains("run"))
                     || (sub == "rebase" && texts.Any(t => t.StartsWith("-x", StringComparison.Ordinal) || t.StartsWith("--exec", StringComparison.Ordinal) || t is "-i" or "--interactive"))
-                    || (sub == "config" && texts.Any(t => t is "--global" or "--system" or "-e" or "--edit" || Regex.IsMatch(t, @"\A(alias\.|core\.(pager|editor|sshcommand|hookspath|fsmonitor|worktree|askpass)|filter\.|diff\.|merge\.|include|credential\.|sequence\.|gpg\.)", RegexOptions.IgnoreCase)))
-                    || texts.Any(t => Regex.IsMatch(t, @"\A(--upload-pack|--receive-pack|--exec=|--config\b|--open-files-in-pager|--ext-diff)") || (sub == "grep" && t.StartsWith("-O", StringComparison.Ordinal))))
+                    || (sub == "config" && (texts.Any(t => t is "--global" or "--system" or "-e" or "--edit" or "edit")
+                        || (texts.Count(t => !t.StartsWith('-')) > 1 && texts.Any(t => Regex.IsMatch(t, @"\A[\w-]+\.") && !HarmlessSetting.IsMatch(t)))))
+                    || texts.Any(t => Regex.IsMatch(t, @"\A(--upl|--rece|--exe|--conf|--ope|--ext-)") || (sub == "grep" && t.StartsWith("-O", StringComparison.Ordinal))))
                 {
                     Refuse($"git {sub} {string.Join(' ', texts)}".Replace("\0", "?"));
                     return;
@@ -2211,10 +2230,10 @@ namespace Malx_AI
 
             private void Interpreter(string name, List<Value> values, Value? input, bool readsPipe)
             {
-                bool python = name.StartsWith("py", StringComparison.Ordinal);
+                bool python = name.StartsWith("py", StringComparison.Ordinal) || name.StartsWith("ipy", StringComparison.Ordinal);
                 // The options that take code from the command line itself.
                 string inline = python ? @"\A-[a-zA-Z]*c"
-                    : name.StartsWith("node", StringComparison.Ordinal) || name is "deno" or "bun" ? @"\A(-e|-p|-pe|--eval|--print)(=|\z)"
+                    : name.StartsWith("node", StringComparison.Ordinal) || name is "deno" or "bun" or "ts-node" or "tsx" ? @"\A(-e|-p|-pe|--eval|--print)(=|\z)"
                     : name.StartsWith("php", StringComparison.Ordinal) ? @"\A-[rBRE]"
                     : @"\A-[a-zA-Z0-9]*[eE]";
                 bool script = false, module = false, output = false;
@@ -2235,16 +2254,22 @@ namespace Malx_AI
                     }
                     if (text is "--version" or "-V" or "--help")
                         return;
-                    if (Regex.IsMatch(text, inline) || text.Contains("data:", StringComparison.Ordinal) || (name is "deno" or "bun" && text == "eval")
-                        || (python && text == "-m" && i + 1 < values.Count && Text(values[i + 1]) is "timeit" or "pdb" or "code" or "idlelib"))
+                    // "-m name", "-mname" and "-Im name" are all the same.
+                    Match moduleOption = python ? Regex.Match(text, @"\A-[abd-ln-zA-Z]*m(.*)\z", RegexOptions.Singleline) : Match.Empty;
+                    bool attached = moduleOption.Groups[1].Length > 0;
+                    string moduleName = attached ? moduleOption.Groups[1].Value : moduleOption.Success && i + 1 < values.Count ? Text(values[i + 1]) : "";
+                    if ((Regex.IsMatch(text, inline) && !attached) || text.Contains("data:", StringComparison.Ordinal) || (name is "deno" or "bun" && text == "eval")
+                        || moduleName is "timeit" or "pdb" or "code" or "idlelib" or "IPython"
+                        || (name.StartsWith("perl", StringComparison.Ordinal) && Regex.IsMatch(text, @"\A-[mMd]") && !Regex.IsMatch(text, @"\A-[mM][\w:]+(=[\w,:]*)?\z")))
                     {
                         Dynamic = true;
                         Refuse($"{name} {text} (runs code typed into the command)");
                         return;
                     }
-                    if (python && text == "-m" && i + 1 < values.Count)
+                    if (moduleOption.Success)
                     {
-                        Argument(values[++i]);
+                        if (!attached && i + 1 < values.Count)
+                            Argument(values[++i]);
                         module = true;
                     }
                     else if (text == "-")
@@ -2276,12 +2301,15 @@ namespace Malx_AI
                 var positional = args.Where(a => !a.StartsWith('-')).ToList();
                 bool Option(string pattern) => args.Any(a => Regex.IsMatch(a, pattern));
 
-                if ((name == "tar" && (Option(@"\A(-[a-zA-Z]*[PIF]|--absolute-names|--to-command|--checkpoint-action|--use-compress-program|--rsh-command|--rmt-command|--info-script|--new-volume-script)")
-                        || (args.Count > 0 && !args[0].StartsWith('-') && args[0].IndexOfAny(['P', 'I', 'F']) >= 0 && args[0].IndexOfAny(['c', 'x', 't']) >= 0)))
+                // Long options may be shortened, so only their beginning counts. A list of files is text that is not seen here.
+                if ((name is "sort" or "wc" or "du" or "rsync" && Option(@"\A--fi(l|\z)"))
+                    || (name == "tar" && (Option(@"\A(-[a-zA-Z]*[PIFT]|--(ab|to|ch|us|rs|rm|in|new-|fi))")
+                        || (args.Count > 0 && !args[0].StartsWith('-') && args[0].IndexOfAny(['P', 'I', 'F', 'T']) >= 0 && args[0].IndexOfAny(['c', 'x', 't']) >= 0)))
                     || (name == "rsync" && Option(@"\A(-[a-zA-Z]*e|--rsh|--rsync-path)"))
                     || (name is "ssh" or "scp" or "sftp" && args.Any(a => a.Contains("Command", StringComparison.OrdinalIgnoreCase)))
-                    || (name == "sort" && Option(@"\A--compress-program"))
-                    || (name == "zip" && Option(@"\A(-TT|--unzip-command)"))
+                    || (name == "sort" && Option(@"\A--co"))
+                    || (name == "zip" && Option(@"\A(-TT|--unz|-[a-zA-Z]*@|--names-stdin)"))
+                    || (name == "jobs" && Option(@"\A-[a-z]*x"))
                     || (name == "man" && Option(@"\A(-P|--pager|-H|--html)"))
                     || (name is "make" or "gmake" && Option(@"\A(--eval|-E)")))
                 {
@@ -2290,7 +2318,7 @@ namespace Malx_AI
                 }
 
                 if ((name is "make" or "gmake" && args.Any(a => a.Contains("$(", StringComparison.Ordinal)))
-                    || (name == "split" && Option(@"\A--filter"))
+                    || (name == "split" && Option(@"\A--f"))
                     || (name == "sqlite3" && args.Any(a => a.StartsWith('.') && a.Contains(' ')))
                     || (name is "psql" or "mysql" && args.Any(a => a.Contains("\\!", StringComparison.Ordinal)))
                     || (name is "less" or "more" && Option(@"\A\+.*!"))
@@ -2309,7 +2337,7 @@ namespace Malx_AI
                 for (int i = 0; i < args.Count; i++)
                 {
                     if (Regex.IsMatch(args[i][(args[i].LastIndexOf('/') + 1)..], @"\A(sh|bash|zsh|dash|ksh|fish|python[\d.]*|node|perl|ruby|php|pwsh)\z")
-                        && args.Skip(i + 1).Any(a => Regex.IsMatch(a, @"\A-[a-zA-Z]*[ce]\z")))
+                        && args.Skip(i + 1).Any(a => Regex.IsMatch(a, @"\A(-[a-zA-Z]*[ceE]|--eval(=.*)?|--print(=.*)?)\z")))
                     {
                         Dynamic = true;
                         Refuse($"{name} {string.Join(' ', args)}".Replace("\0", "?"));
@@ -2362,7 +2390,8 @@ namespace Malx_AI
                 for (int i = 1; i < values.Count; i++)
                 {
                     string text = args[i - 1];
-                    if (name is "cut" or "sort" or "column" && Regex.IsMatch(text, @"\A-[dts]"))
+                    if ((name == "cut" && text.StartsWith("-d", StringComparison.Ordinal)) || (name == "sort" && text.StartsWith("-t", StringComparison.Ordinal))
+                        || (name == "column" && text.StartsWith("-s", StringComparison.Ordinal)))
                     {
                         // The next or attached word is a separator, not a file.
                         if (text.Length == 2)
@@ -2387,7 +2416,7 @@ namespace Malx_AI
             @"(?<![\w-])(curl|wget)\b[^\n;]*\|\s*(sudo\s+)?((/usr)?/bin/)?(sh|bash|zsh|dash|python[\d.]*|perl|ruby|node)\b", RegexOptions.Compiled);
 
         private static readonly Regex Secrets = new(
-            @"(\.ssh\b|\bid_(rsa|ed25519|ecdsa)\b|\.(bash|zsh)_history\b|\.aws/credentials|\.netrc\b|/etc/(shadow|sudoers)|Library/Keychains|\.gnupg\b)", RegexOptions.Compiled);
+            @"(\.ssh\b|\bid_(rsa|ed25519|ecdsa)\b|\.(bash|zsh)_history\b|\.aws/credentials|\.netrc\b|/etc/(shadow|sudoers)|Library/Keychains|\.gnupg\b|\bgit[ -]credential|\bgh\s+auth\s+(token|status))", RegexOptions.Compiled);
 
         private static string? Judge(string command, Walker walker, bool isUnscoped, string? scopeRoot)
         {
