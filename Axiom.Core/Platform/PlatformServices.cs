@@ -73,7 +73,8 @@ public interface ISpeechOutput
 public interface INotifier
 {
     bool IsAvailable { get; }
-    bool Notify(string title, string body);
+    /// <param name="opened">Called when the user clicks it, on systems that report that.</param>
+    bool Notify(string title, string body, Action? opened = null);
 }
 
 /// <summary>Screen capture and mouse/keyboard control for @ComputerUse.</summary>
@@ -101,5 +102,5 @@ internal sealed class NoScreenAndInputYet : IScreenAndInput
 internal sealed class NoNotifier : INotifier
 {
     public bool IsAvailable => false;
-    public bool Notify(string title, string body) => false;
+    public bool Notify(string title, string body, Action? opened = null) => false;
 }

@@ -1,4 +1,5 @@
 using Avalonia;
+using Axiom.Core.Platform;
 using Axiom.Core.Platform.Sandbox;
 using Axiom.Core.Updates;
 using Malx_AI;
@@ -23,7 +24,8 @@ internal static class Program
         using InstanceLock? instance = InstanceLock.TryTake(AppDataPaths.Root);
         if (instance == null)
         {
-            Console.Error.WriteLine("Axiom is already running.");
+            SecondCopy.AskToShow(AppDataPaths.Root);
+            Console.Error.WriteLine("Axiom is already running. Its window comes to the front.");
             return 1;
         }
         PortUpdater.ReportStarting();

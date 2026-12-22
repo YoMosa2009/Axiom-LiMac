@@ -104,15 +104,17 @@ public sealed partial class MainWindow : Window
         session.Chats.OpenLatest();
         OnChatsChanged();
         UpdateComposer();
-        Opened += (_, _) =>
+        OnceOpened(() =>
         {
             Input.Focus();
             // After the first picture is drawn: only then has this version shown that it works.
             Dispatcher.UIThread.Post(StartUpdates, DispatcherPriority.Background);
-        };
+        });
         FitToScreen();
         _keysLoaded = session.LoadKeysAsync();
         _ = session.LoadConnectorsAsync();
+        Settings.General.Attach(this);
+        _ = LoadBackgroundAsync();
     }
 
     internal AppSession Session => _session;
@@ -125,6 +127,11 @@ public sealed partial class MainWindow : Window
     /// <summary>A running task ends, with its commands, before the window goes.</summary>
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        if (!_closed && HidesInstead(e.CloseReason))
+        {
+            e.Cancel = true;
+            return;
+        }
         _reply?.Cancel();
         if (_workplace == null || _closed)
             return;
@@ -170,8 +177,8 @@ public sealed partial class MainWindow : Window
     private async Task CheckForUpdateAsync()
     {
         await _updates.CheckAsync();
-        if (_updates.IsBannerOpen && !IsActive)
-            await Task.Run(() => _session.Platform.Notifier.Notify(_updates.Title, "Open Axiom to install it."));
+        if (_updates.IsBannerOpen)
+            Notify(_updates.Title, "Open Axiom to download and install the update.");
     }
 
     private void ShowUpdate()

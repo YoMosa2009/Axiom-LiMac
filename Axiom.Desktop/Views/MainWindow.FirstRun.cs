@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         if (Environment.GetEnvironmentVariable("AXIOM_DEV_SCRIPT") is { Length: > 0 })
             return; // a test run asks for the guide with "firstrun"
 #endif
-        Opened += (_, _) => _ = ShowFirstRunGuideIfNeededAsync();
+        OnceOpened(() => _ = ShowFirstRunGuideIfNeededAsync());
     }
 
     /// <summary>For someone who has nothing set up yet: no model ever loaded, no cloud key, no own server. Shown once.</summary>

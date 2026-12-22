@@ -85,15 +85,66 @@ internal sealed class CommandSpeechOutput(params string[] tools) : ISpeechOutput
 
 internal sealed class LinuxNotifier : INotifier
 {
+    private static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(10);
     private readonly string? _tool = SystemTool.Find("notify-send");
+    private bool? _reportsClicks;
     public bool IsAvailable => _tool != null;
 
-    public bool Notify(string title, string body)
+    public bool Notify(string title, string body, Action? opened = null)
     {
         if (_tool == null)
             return false;
-        using Process? process = SystemTool.Start(_tool, "--app-name=Axiom", "--", title, body);
-        return process != null;
+        if (opened == null || !(_reportsClicks ??= Help().Contains("--action", StringComparison.Ordinal)))
+        {
+            using Process? process = SystemTool.Start(_tool, "--app-name=Axiom", "--", title, body);
+            return process != null;
+        }
+        // With an action it stays until the message is gone, and prints the action's name on a click.
+        var start = new ProcessStartInfo(_tool) { RedirectStandardOutput = true };
+        foreach (string argument in new[] { "--app-name=Axiom", "--action=default=Open", "--", title, body })
+            start.ArgumentList.Add(argument);
+        try
+        {
+            Process waiting = Process.Start(start)!;
+            _ = WaitForClickAsync(waiting, opened);
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private static async Task WaitForClickAsync(Process process, Action opened)
+    {
+        using (process)
+        {
+            try
+            {
+                string answer = await process.StandardOutput.ReadToEndAsync().WaitAsync(LongestWait).ConfigureAwait(false);
+                if (answer.Trim() == "default")
+                    opened();
+            }
+            catch (TimeoutException)
+            {
+                try { process.Kill(); } catch (InvalidOperationException) { }
+            }
+        }
+    }
+
+    private string Help()
+    {
+        try
+        {
+            using Process process = Process.Start(new ProcessStartInfo(_tool!, "--help") { RedirectStandardOutput = true })!;
+            string text = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(2000);
+            return text;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return string.Empty;
+        }
     }
 }
 
@@ -102,7 +153,8 @@ internal sealed class MacNotifier : INotifier
     private readonly string? _tool = SystemTool.Find("osascript");
     public bool IsAvailable => _tool != null;
 
-    public bool Notify(string title, string body)
+    // A click on it opens the Script Editor, not Axiom: macOS counts osascript as the sender.
+    public bool Notify(string title, string body, Action? opened = null)
     {
         if (_tool == null)
             return false;

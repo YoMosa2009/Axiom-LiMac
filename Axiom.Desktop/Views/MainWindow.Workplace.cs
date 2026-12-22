@@ -32,8 +32,8 @@ public sealed partial class MainWindow
         _workplace.ShortcutPressed += key => RunShortcut(KeyboardShortcutCatalog.Resolve(key, ctrl: true, shift: false, alt: false));
         _workplace.AttentionNeeded += text =>
         {
-            if (!IsActive)
-                _ = Task.Run(() => _session.Platform.Notifier.Notify("Axiom", text));
+            if (_session.Settings.Get(NotificationSetting) != "false")
+                Notify("Axiom Workplace", text);
         };
         _workplace.ShowSidebarToggle(!Sidebar.IsVisible);
         _workplace.Workspace.Sessions.Changed += FillWorkplaceList;

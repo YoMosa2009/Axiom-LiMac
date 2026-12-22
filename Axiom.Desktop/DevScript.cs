@@ -26,7 +26,7 @@ internal static class DevScript
         window.Session.ModelHealth = _ => Task.FromResult(OpenRouterModelHealth.Unknown);
         // Feedback goes nowhere real: to the test's own server, or to a closed port.
         FeedbackDelivery.Web3FormsEndpoint = Environment.GetEnvironmentVariable("AXIOM_FEEDBACK_ENDPOINT") ?? "http://127.0.0.1:9/";
-        window.Opened += async (_, _) =>
+        window.OnceOpened(async () =>
         {
             foreach (string line in await File.ReadAllLinesAsync(file))
             {
@@ -43,7 +43,7 @@ internal static class DevScript
                 }
             }
             app.Shutdown();
-        };
+        });
     }
 
     /// <summary>Also into a file: a Mac app that the system starts has no output to read.</summary>
@@ -282,6 +282,14 @@ internal static class DevScript
                 window.FindControl<Button>(argument == "plugins" ? "PluginsButton" : "SkillsButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 await Task.Delay(600);
                 return argument;
+            case "background": // on | off for both switches | look | hide | back
+                if (argument is "on" or "off")
+                    window.SetBackground(argument == "on", argument == "on");
+                else if (argument == "hide")
+                    window.HideWindow();
+                else if (argument == "back")
+                    window.BringBack();
+                return $"runs={window.RunsInBackground} keeps={window.KeepsInTray} tray={window.HasTray} visible={window.IsVisible}";
             case "attachskill": // name: as its Attach button.
                 AxiomSkillDefinition skill = window.Session.Engine.Skills!.Skills.First(found => found.Name == argument);
                 window.Session.Engine.Skills.SetSkillAttached(skill.Id, true);

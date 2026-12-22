@@ -16,9 +16,51 @@ public sealed partial class GeneralPage : UserControl
 
     public event Action? ProfileRequested;
 
+    private MainWindow? _window;
+
+    /// <summary>The switches for running on without a window belong to the window.</summary>
+    internal void Attach(MainWindow window)
+    {
+        _window = window;
+        BackgroundBox.IsCheckedChanged += (_, _) => Save();
+        TrayBox.IsCheckedChanged += (_, _) => Save();
+        window.BackgroundChanged += ShowBackground;
+        ShowBackground();
+
+        void Save()
+        {
+            if (!_filling)
+                window.SetBackground(BackgroundBox.IsChecked == true, TrayBox.IsChecked == true);
+        }
+    }
+
+    private void ShowBackground()
+    {
+        bool before = _filling;
+        _filling = true;
+        bool runs = _window!.RunsInBackground, tray = _window.KeepsInTray;
+        BackgroundBox.IsChecked = runs;
+        TrayBox.IsChecked = tray;
+        TrayBox.IsEnabled = runs && _window.HasTray;
+        BackgroundNote.Text = runs ? "Allowed. Axiom can continue active work after the window closes when tray mode is enabled."
+            : "Disabled. Closing Axiom fully stops the process and all background work.";
+        TrayNote.Text = !_window.HasTray ? "This desktop shows no tray icons, so closing the window exits Axiom completely."
+            : !runs ? "Enable background operation first."
+            : tray ? "Enabled. Closing the window hides Axiom here; use the tray icon to reopen or exit it."
+            : "Disabled. Closing the window exits Axiom completely.";
+        _filling = before;
+    }
+
     internal void Attach(AppSession session, UpdateController updates)
     {
         _session = session;
+        NotifyBox.IsEnabled = session.Platform.Notifier.IsAvailable;
+        NotifyNote.IsVisible = !NotifyBox.IsEnabled;
+        NotifyBox.IsCheckedChanged += (_, _) =>
+        {
+            if (!_filling)
+                session.Settings.Set(MainWindow.NotificationSetting, NotifyBox.IsChecked == true ? "true" : "false");
+        };
         ProfileButton.Click += (_, _) => ProfileRequested?.Invoke();
         FeedbackButton.Click += (_, _) => _ = LogFailuresAsync(SendFeedbackAsync());
 
@@ -78,6 +120,7 @@ public sealed partial class GeneralPage : UserControl
         ThemeBox.SelectedIndex = AppTheme.Palettes.ToList().FindIndex(palette => palette.Id == AppTheme.Current.Id);
         ShowTheme(AppTheme.Current, saved: false);
         CompactionBox.IsChecked = _session.Engine.CompactionEnabled;
+        NotifyBox.IsChecked = NotifyBox.IsEnabled && _session.Settings.Get(MainWindow.NotificationSetting) != "false";
         DiagnosticsBox.IsChecked = DiagnosticsService.Enabled;
         ProfilePath.Text = $"Profile: {AppDataPaths.ProfileLabel}\nFolder: {AppDataPaths.Root}\nPublished packages never include this folder.";
         _filling = false;

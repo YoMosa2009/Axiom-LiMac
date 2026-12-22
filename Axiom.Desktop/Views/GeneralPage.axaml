@@ -42,17 +42,17 @@
 
     <StackPanel Margin="0,0,0,16">
       <TextBlock Classes="label" Text="Background &amp; system tray" Margin="0,0,0,8" />
-      <CheckBox Content="Allow Axiom to continue running after its window is closed" IsEnabled="False" />
-      <TextBlock Classes="note" Margin="0,6,0,10" Text="Not in this Linux and macOS build yet. Closing Axiom fully stops the process." />
-      <CheckBox Content="Keep Axiom in the system tray" IsEnabled="False" />
-      <TextBlock Classes="note" Margin="0,6,0,0" Text="Enable background operation first." />
+      <CheckBox x:Name="BackgroundBox" Content="Allow Axiom to continue running after its window is closed" />
+      <TextBlock x:Name="BackgroundNote" Classes="note" Margin="0,6,0,10" />
+      <CheckBox x:Name="TrayBox" Content="Keep Axiom in the system tray" />
+      <TextBlock x:Name="TrayNote" Classes="note" Margin="0,6,0,0" />
     </StackPanel>
 
     <Border Classes="section">
       <StackPanel>
         <TextBlock Classes="label" Text="Workplace notifications" Margin="0,0,0,8" />
-        <CheckBox Content="Notify me when a Workplace run finishes in the background" IsEnabled="False" />
-        <TextBlock Classes="note" Margin="0,6,0,0" Text="Workplace is not in this Linux and macOS build yet." />
+        <CheckBox x:Name="NotifyBox" Content="Notify me when a Workplace run finishes in the background" />
+        <TextBlock x:Name="NotifyNote" Classes="note" Margin="0,6,0,0" Text="This computer has no notify-send, which shows notifications. Install the package libnotify-bin (Debian, Ubuntu) or libnotify." />
       </StackPanel>
     </Border>
 
