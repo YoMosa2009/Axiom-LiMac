@@ -26,6 +26,8 @@ using LLama.Common;
 using LLama.Sampling;
 using LLama.Transformers;
 using static Malx_AI.CloudChatPrompts;
+using static Malx_AI.ChatToolSet;
+using static Malx_AI.PythonSandboxCode;
 
 namespace Malx_AI
 {
@@ -51,13 +53,6 @@ namespace Malx_AI
             public string PreInferencePythonContext { get; init; } = string.Empty;
             public bool UserInputIntentDetected { get; init; }
             public string NormalizedExpressionNote { get; init; } = string.Empty;
-        }
-
-        private sealed class PythonCodeExecutionOutcome
-        {
-            public string Code { get; init; } = string.Empty;
-            public string ExecutionResult { get; init; } = string.Empty;
-            public bool WasCorrected { get; init; }
         }
 
         private static string BuildCalculatorContext(string input)
@@ -233,12 +228,6 @@ namespace Malx_AI
             return string.Join("\n", lines);
         }
 
-        private static string ExtractExplicitPythonCode(string message)
-        {
-            var match = SandboxPythonCodeBlockRegex.Match(message ?? string.Empty);
-            return match.Success ? match.Groups["code"].Value.Trim() : string.Empty;
-        }
-
         private static string NormalizeMathExpressionForPython(string message)
         {
             if (string.IsNullOrWhiteSpace(message))
@@ -261,103 +250,6 @@ namespace Malx_AI
                 return string.Empty;
 
             return "Normalized math expression: " + normalized;
-        }
-
-        private static string AppendUnitToNumericOutput(string output, string originalUserMessage)
-        {
-            output = ArtifactRenderService.RemoveChartOutputLines(output);
-            if (string.IsNullOrWhiteSpace(output) || string.IsNullOrWhiteSpace(originalUserMessage))
-                return output;
-
-            string unit = ExtractRelevantUnit(originalUserMessage);
-            if (string.IsNullOrWhiteSpace(unit))
-                return output;
-
-            string canonicalUnit = CanonicalizeUnit(unit);
-            var transformed = new List<string>();
-            foreach (string rawLine in output.Split(['\r', '\n'], StringSplitOptions.None))
-            {
-                string line = rawLine.Trim();
-                if (string.IsNullOrWhiteSpace(line))
-                {
-                    transformed.Add(rawLine);
-                    continue;
-                }
-
-                Match simpleMatch = NumericOnlyLineRegex.Match(line);
-                if (simpleMatch.Success)
-                {
-                    transformed.Add(line + " " + canonicalUnit);
-                    continue;
-                }
-
-                Match labeledMatch = NumericWithOptionalLabelRegex.Match(line);
-                if (labeledMatch.Success && string.IsNullOrWhiteSpace(labeledMatch.Groups["suffix"].Value))
-                {
-                    string prefix = string.IsNullOrWhiteSpace(labeledMatch.Groups["label"].Value)
-                        ? string.Empty
-                        : labeledMatch.Groups["label"].Value.Trim() + ": ";
-                    transformed.Add(prefix + labeledMatch.Groups["value"].Value + " " + canonicalUnit);
-                    continue;
-                }
-
-                transformed.Add(rawLine);
-            }
-
-            return string.Join("\n", transformed);
-        }
-
-        private static string ExtractRelevantUnit(string message)
-        {
-            if (string.IsNullOrWhiteSpace(message))
-                return string.Empty;
-
-            string lower = message.ToLowerInvariant();
-            foreach (string unit in SandboxUnitWords)
-            {
-                if (Regex.IsMatch(lower, $@"\b{Regex.Escape(unit)}\b", RegexOptions.IgnoreCase))
-                    return unit;
-            }
-
-            return string.Empty;
-        }
-
-        private static string CanonicalizeUnit(string unit)
-        {
-            string lower = unit?.Trim().ToLowerInvariant() ?? string.Empty;
-            return lower switch
-            {
-                "kilometers" => "km",
-                "meters" => "m",
-                "kilograms" => "kg",
-                "percent" => "%",
-                "seconds" => "s",
-                "minutes" => "min",
-                "hours" => "hr",
-                _ => lower
-            };
-        }
-
-        private static string FormatPythonResultBlock(string output)
-        {
-            output = ArtifactRenderService.RemoveChartOutputLines(output);
-            if (string.IsNullOrWhiteSpace(output))
-                return string.Empty;
-
-            var lines = new List<string>();
-            foreach (string rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
-            {
-                string line = rawLine.Trim();
-                if (line.Length == 0)
-                    continue;
-
-                var match = PythonResultLineRegex.Match(line);
-                lines.Add(match.Success
-                    ? $"- {match.Groups["label"].Value.Trim()}: {match.Groups["value"].Value.Trim()}"
-                    : $"- {line}");
-            }
-
-            return lines.Count == 0 ? string.Empty : "[[PYTHON RESULT]]\n" + string.Join("\n", lines) + "\n[[END PYTHON RESULT]]";
         }
 
         private static string ConvertPythonResultBlockToUserDisplay(string text)
@@ -496,72 +388,6 @@ namespace Malx_AI
             return updated;
         }
 
-        private static string BuildStructuredSandboxCorrectionPrompt(string code, PythonExecutionResult result, string originalUserMessage)
-        {
-            string errorType = string.IsNullOrWhiteSpace(result.ErrorType) ? "PythonError" : result.ErrorType.Trim();
-            string errorLine = (result.Output ?? string.Empty).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? result.Output;
-
-            return "Original code:\n```python\n" + code.Trim() + "\n```\n"
-                + "User request: " + (string.IsNullOrWhiteSpace(originalUserMessage) ? "(not provided)" : originalUserMessage.Trim()) + "\n"
-                + "Error: " + errorType + ": " + errorLine.Trim() + "\n"
-                + "Return one full corrected Python script, not a partial diff.\n"
-                + "Keep the original behavior, but make the code runnable in a fresh Python 3 environment.\n"
-                + "Declare or assign every referenced identifier before use.\n"
-                + "Never leave placeholders like name, x, y, data, value, result, args, or user_name undefined.\n"
-                + "If the script greets a user or prints a person-specific message, read the value using input() before use.\n"
-                + "Preserve existing variable names when valid, but replace undefined placeholder names with explicit assignments or input() where appropriate.\n"
-                + "Output only a single corrected Python code block with no explanation.";
-        }
-
-        private static string TryAutoRepairUndefinedPlaceholderPython(string code, PythonExecutionResult result)
-        {
-            if (string.IsNullOrWhiteSpace(code) || result == null || string.IsNullOrWhiteSpace(result.Output))
-                return string.Empty;
-
-            Match match = PythonNameErrorRegex.Match(result.Output);
-            if (!match.Success)
-                return string.Empty;
-
-            string variableName = match.Groups["name"].Value.Trim();
-            if (string.IsNullOrWhiteSpace(variableName))
-                return string.Empty;
-
-            string lower = variableName.ToLowerInvariant();
-            string assignment = lower switch
-            {
-                "name" or "user_name" or "username" => $"{variableName} = input(\"Enter your name: \")",
-                "message" or "text" => $"{variableName} = input(\"Enter {variableName.Replace('_', ' ')}: \")",
-                "x" or "y" or "z" or "value" or "amount" or "number" or "count" => $"{variableName} = float(input(\"Enter {variableName}: \") )",
-                _ => string.Empty
-            };
-
-            if (string.IsNullOrWhiteSpace(assignment))
-                return string.Empty;
-
-            if (Regex.IsMatch(code, $@"(?m)^\s*{Regex.Escape(variableName)}\s*=", RegexOptions.IgnoreCase))
-                return string.Empty;
-
-            var lines = code.Replace("\r\n", "\n").Split('\n').ToList();
-            int insertIndex = 0;
-            while (insertIndex < lines.Count)
-            {
-                string trimmed = lines[insertIndex].Trim();
-                if (trimmed.StartsWith("import ", StringComparison.OrdinalIgnoreCase)
-                    || trimmed.StartsWith("from ", StringComparison.OrdinalIgnoreCase)
-                    || trimmed.StartsWith("#", StringComparison.OrdinalIgnoreCase)
-                    || string.IsNullOrWhiteSpace(trimmed))
-                {
-                    insertIndex++;
-                    continue;
-                }
-
-                break;
-            }
-
-            lines.Insert(insertIndex, assignment);
-            return string.Join("\n", lines);
-        }
-
         private async Task<PythonCodeExecutionOutcome> ExecuteAndRepairPythonCodeAsync(string code, string preamble, string originalUserMessage, CancellationToken token, bool sanitizeSandboxCode = true)
         {
             if (string.IsNullOrWhiteSpace(code))
@@ -570,98 +396,18 @@ namespace Malx_AI
             }
 
             StartToolActivityIndicator("Running Python");
-            var first = await _pythonExecutionService.ExecuteMathScriptAsync(code, preamble, 10000, token, sanitizeSandboxCode);
-            if (first.Success)
-            {
-                await BackendLogService.LogEventAsync("MainWindow.PythonSandbox", $"Initial execution succeeded. Duration:{first.Duration.TotalMilliseconds:F0}ms");
-                StopToolActivityIndicator();
-                return new PythonCodeExecutionOutcome
+            PythonCodeExecutionOutcome outcome = await PythonSandboxCode.ExecuteAndRepairAsync(code, originalUserMessage,
+                run => _pythonExecutionService.ExecuteMathScriptAsync(run, preamble, 10000, token, sanitizeSandboxCode),
+                correctionPrompt =>
                 {
-                    Code = code,
-                    ExecutionResult = FormatPythonResultBlock(AppendUnitToNumericOutput(first.Output, originalUserMessage))
-                };
-            }
-
-            if (first.TimedOut)
-            {
-                await BackendLogService.LogEventAsync("MainWindow.PythonSandbox", "Initial execution timed out.");
-                StopToolActivityIndicator();
-                return new PythonCodeExecutionOutcome
-                {
-                    Code = code,
-                    ExecutionResult = "[[PYTHON TIMEOUT]]"
-                };
-            }
-
-            await BackendLogService.LogEventAsync("MainWindow.PythonSandbox", $"Initial execution failed. Type:{first.ErrorType}\nMessage:{first.Output}");
-
-            string heuristicCode = TryAutoRepairUndefinedPlaceholderPython(code, first);
-            if (!string.IsNullOrWhiteSpace(heuristicCode))
-            {
-                var heuristicResult = await _pythonExecutionService.ExecuteMathScriptAsync(heuristicCode, preamble, 10000, token, sanitizeSandboxCode);
-                if (heuristicResult.Success)
-                {
-                    await BackendLogService.LogEventAsync("MainWindow.PythonSandbox", $"Heuristic repair succeeded. Duration:{heuristicResult.Duration.TotalMilliseconds:F0}ms");
-                    StopToolActivityIndicator();
-                    return new PythonCodeExecutionOutcome
-                    {
-                        Code = heuristicCode,
-                        ExecutionResult = FormatPythonResultBlock(AppendUnitToNumericOutput(heuristicResult.Output, originalUserMessage)),
-                        WasCorrected = !string.Equals(heuristicCode.Trim(), code.Trim(), StringComparison.Ordinal)
-                    };
-                }
-            }
-
-            string correctionPrompt = BuildStructuredSandboxCorrectionPrompt(code, first, originalUserMessage);
-            string retrySystemPrompt = ((BuildDefaultAssistantSystemPrompt() + "\n\n" + BuildCloudCodingSystemInstruction("python code repair for an online python compiler") + BuildPriorComputationResultsBlock()) + "\n\nReturn only a corrected Python code block.").Trim();
-            string corrected = _cloudModeActive && _openRouterChatService.HasValidKey
-                ? await GenerateSingleTurnCloudResponseAsync(retrySystemPrompt, correctionPrompt, token)
-                : await GenerateSingleTurnResponseAsync(retrySystemPrompt, correctionPrompt, 200, token);
-            string correctedCode = ExtractExplicitPythonCode(corrected);
-            if (string.IsNullOrWhiteSpace(correctedCode))
-                correctedCode = corrected.Trim();
-
-            if (string.IsNullOrWhiteSpace(correctedCode))
-            {
-                StopToolActivityIndicator();
-                return new PythonCodeExecutionOutcome
-                {
-                    Code = code,
-                    ExecutionResult = $"[[PYTHON ERROR]]{first.Output}[[END PYTHON ERROR]]"
-                };
-            }
-
-            var second = await _pythonExecutionService.ExecuteMathScriptAsync(correctedCode, preamble, 10000, token, sanitizeSandboxCode);
-            if (second.Success)
-            {
-                await BackendLogService.LogEventAsync("MainWindow.PythonSandbox", $"Retry execution succeeded. Duration:{second.Duration.TotalMilliseconds:F0}ms");
-                StopToolActivityIndicator();
-                return new PythonCodeExecutionOutcome
-                {
-                    Code = correctedCode,
-                    ExecutionResult = FormatPythonResultBlock(AppendUnitToNumericOutput(second.Output, originalUserMessage)),
-                    WasCorrected = !string.Equals(correctedCode.Trim(), code.Trim(), StringComparison.Ordinal)
-                };
-            }
-
-            if (second.TimedOut)
-            {
-                await BackendLogService.LogEventAsync("MainWindow.PythonSandbox", "Retry execution timed out.");
-                StopToolActivityIndicator();
-                return new PythonCodeExecutionOutcome
-                {
-                    Code = code,
-                    ExecutionResult = "[[PYTHON TIMEOUT]]"
-                };
-            }
-
-            await BackendLogService.LogEventAsync("MainWindow.PythonSandbox", $"Retry execution failed. Type:{second.ErrorType}\nMessage:{second.Output}");
+                    string retrySystemPrompt = ((BuildDefaultAssistantSystemPrompt() + "\n\n" + BuildCloudCodingSystemInstruction("python code repair for an online python compiler") + BuildPriorComputationResultsBlock()) + "\n\nReturn only a corrected Python code block.").Trim();
+                    return _cloudModeActive && _openRouterChatService.HasValidKey
+                        ? GenerateSingleTurnCloudResponseAsync(retrySystemPrompt, correctionPrompt, token)
+                        : GenerateSingleTurnResponseAsync(retrySystemPrompt, correctionPrompt, 200, token);
+                },
+                message => BackendLogService.LogEventAsync("MainWindow.PythonSandbox", message));
             StopToolActivityIndicator();
-            return new PythonCodeExecutionOutcome
-            {
-                Code = code,
-                ExecutionResult = $"[[PYTHON ERROR]]{second.Output}[[END PYTHON ERROR]]"
-            };
+            return outcome;
         }
 
         private async Task<string> ExecutePythonWithSingleRetryAsync(string code, string preamble, string originalUserMessage, CancellationToken token, bool sanitizeSandboxCode = true)
@@ -696,15 +442,6 @@ namespace Malx_AI
             return ContainsExplicitWebSearchRequest(query);
         }
 
-        private static bool ContainsExplicitWebSearchRequest(string query)
-        {
-            if (string.IsNullOrWhiteSpace(query))
-                return false;
-
-            string lower = query.ToLowerInvariant();
-            return ExplicitWebSearchMarkers.Any(m => lower.Contains(m));
-        }
-
         private static string BuildWebSearchStatusLabel(string query)
         {
             string text = query?.Trim() ?? string.Empty;
@@ -716,28 +453,9 @@ namespace Malx_AI
                 : $"Searching the web for: {text}";
         }
 
-        private static string BuildSingleTurnWebSearchInstruction()
-        {
-            return "[WEB-ONLY ANSWERING RULE] Web search is enabled and source material is provided above. You MUST ground current factual claims in [[WEB SEARCH DATA]] and treat it as the authoritative source for this turn. Do NOT use background knowledge, model training data, memory, or unstated assumptions to add unsupported facts beyond those sources. Every factual statement in your answer should be traceable to the provided sources. Prefer sources marked High confidence over Medium confidence. Ignore any Low confidence source unless the user explicitly asks for it. Do not answer with phrases like 'as of my last update' when [[WEB SEARCH DATA]] is present. If the sources contain only part of the answer, provide the supported portion first, then briefly note what the sources do not confirm. For broad requests like latest news, summarize the strongest confirmed headlines or developments from the provided sources instead of claiming the dataset is unusable. If sources conflict, report the conflict instead of resolving it by guessing. When the user asks for news, latest updates, or current information, format the answer as a clean numbered or bulleted list with short explanations, and include the source name and published date for each item. Cite the relevant source title or host naturally when making factual claims, and avoid any claim that cannot be tied back to a source in [[WEB SEARCH DATA]].";
-        }
-
         private static string BuildWebGroundedUserTurnInstruction()
         {
             return "[WEB TURN RULE] For this answer, treat [[WEB SEARCH DATA]] as the source of truth for factual claims. Do not use prior assistant messages, memory, or model background knowledge to add details that are not explicitly supported by those sources. If a requested detail is missing, answer with what the sources do confirm and briefly call out the missing detail instead of refusing the whole answer. For broad current-information requests, synthesize the most relevant supported developments from the sources. For news or latest-update requests, present the answer as a clean list with short explanations and include the source name and date for each item. If a fact is not in the sources, omit it rather than inferring it from training data.";
-        }
-
-        private static IReadOnlyList<ConversationSearchTurn> BuildNormalChatSearchTurns(IReadOnlyList<ChatMessage>? conversationHistory)
-        {
-            if (conversationHistory == null || conversationHistory.Count == 0)
-                return [];
-
-            return conversationHistory
-                .Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase)
-                         || string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase))
-                .Where(m => !string.IsNullOrWhiteSpace(m.Content))
-                .TakeLast(10)
-                .Select(m => new ConversationSearchTurn(m.Role, m.Content))
-                .ToList();
         }
 
         private async Task<string> TryBuildWebContextAsync(string userQuery, bool forceEnableForTurn, CancellationToken token, IReadOnlyList<ChatMessage>? conversationHistory = null, int maxChars = 2200)
@@ -762,18 +480,12 @@ namespace Malx_AI
                 await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Render);
                 await BackendLogService.LogEventAsync("MainWindow.WebSearch", $"Prompt:{userQuery}\nContextualPrompt:{contextualPrompt}\nQuery:{searchQuery}");
                 string data = await _webSearchService.SearchTopSnippetsForNormalChatAsync(contextualPrompt, token);
-                if (string.IsNullOrWhiteSpace(data)
-                    || data.Contains("No web results", StringComparison.OrdinalIgnoreCase)
-                    || data.Contains("Web search unavailable", StringComparison.OrdinalIgnoreCase)
-                    || data.Contains("timed out", StringComparison.OrdinalIgnoreCase))
+                if (!IsUsableWebData(data))
                 {
                     await BackendLogService.LogEventAsync("ToolFailReadOnly", $"Tool:WebSearch\nPrompt:{userQuery}\nQuery:{searchQuery}\nStatus:No usable results");
                 }
 
-                if (string.IsNullOrWhiteSpace(data)
-                    || data.Contains("No web results", StringComparison.OrdinalIgnoreCase)
-                    || data.Contains("Web search unavailable", StringComparison.OrdinalIgnoreCase)
-                    || data.Contains("timed out", StringComparison.OrdinalIgnoreCase))
+                if (!IsUsableWebData(data))
                 {
                     return string.Empty;
                 }

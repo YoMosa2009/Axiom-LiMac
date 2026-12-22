@@ -30,6 +30,8 @@ using LLama.Transformers;
 using Malx_AI.Mcp;
 using static Malx_AI.ChatReplyText;
 using static Malx_AI.CloudChatPrompts;
+using static Malx_AI.ChatToolSet;
+using static Malx_AI.PythonSandboxCode;
 
 namespace Malx_AI
 {
@@ -280,12 +282,6 @@ namespace Malx_AI
         private bool _isTestingOpenRouterKey;
         private bool _isTestingCustomEndpoint;
         private const int CloudHistoryTokenBudget = 6000;
-        private const int CloudToolResultCharacterLimit = 6000;
-        // Room for a whole task in one reply. At 8, tool chains ended part way and the user had to
-        // ask the chat to continue; repeating calls are stopped separately.
-        private const int CloudToolLoopIterationLimit = 40;
-        // Replies cut off by the output limit are resumed this many times.
-        private const int CloudCutOffContinuations = 4;
         private const int CloudContextNoticeThresholdPercent = 80;
         private const int CloudContextCriticalThresholdPercent = 92;
         private const string OpenRouterModelSettingKey = "openrouter_model_id";
@@ -293,19 +289,6 @@ namespace Malx_AI
         private const int ContextSelectionThresholdTokens = 1500;
         private const string AttachedDocumentHeaderLine = "ATTACHED DOCUMENT — YOU MUST READ AND USE THIS";
         private const string AttachedDocumentEndLine = "END OF DOCUMENT";
-        private static readonly string[] ExplicitWebSearchMarkers =
-        [
-            "[web]", "search the web", "search online", "search for ", "look up", "lookup",
-            "find online", "check online", "web search", "browse the web", "look it up",
-            "google it", "bing it", "internet search"
-        ];
-
-        private static readonly string[] SandboxUnitWords =
-        [
-            "kilometers", "km", "meters", "miles", "kilograms", "kg", "pounds", "grams", "liters", "gallons",
-            "seconds", "minutes", "hours", "degrees", "percent", "dollars", "euros", "watts", "volts", "amps",
-            "newtons", "joules"
-        ];
 
         private static readonly string[] SandboxQuantityPhrases =
         [
@@ -321,18 +304,10 @@ namespace Malx_AI
         ];
 
         private static readonly Regex SandboxExpressionRegex = new(@"\d+(?:\.\d+)?\s*[\+\-\*/\^]\s*\d+(?:\.\d+)?", RegexOptions.Compiled);
-        private static readonly Regex SandboxPythonCodeBlockRegex = new(@"```(?:python)?\s*(?<code>[\s\S]*?)```", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex SandboxNumberWithUnitRegex = new(@"(?<label>[A-Za-z][A-Za-z0-9_-]*)?\s*(?<number>-?\d+(?:\.\d+)?)\s*(?<unit>kilometers|km|meters|miles|kilograms|kg|pounds|grams|liters|gallons|seconds|minutes|hours|degrees|percent|dollars|euros|watts|volts|amps|newtons|joules)?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex PythonResultLineRegex = new(@"^(?<label>[^:=]+?)\s*[:=]\s*(?<value>-?\d+(?:\.\d+)?(?:[eE][\+\-]?\d+)?(?:\s*[%A-Za-z/]+)?)$", RegexOptions.Compiled);
-        private static readonly Regex PythonNameErrorRegex = new(@"NameError:\s*name\s+'(?<name>[A-Za-z_][A-Za-z0-9_]*)'\s+is\s+not\s+defined", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly string[] DynamicInputIntentPhrases =
         [
             "user inputs", "user enters", "ask the user", "prompt the user", "takes input"
-        ];
-
-        private static readonly string[] PythonIntentPhrases =
-        [
-            "python", "python 3", "main.py", "online python compiler", "python compiler", "python interpreter"
         ];
 
         private static readonly string[] ComplexityReasoningPhrases =
@@ -377,8 +352,6 @@ namespace Malx_AI
         private static readonly Regex CaretExponentRegex = new(@"(?<left>[A-Za-z0-9_\)\.]+)\s*\^\s*(?<right>[A-Za-z0-9_\(\.]+)", RegexOptions.Compiled);
         private static readonly Regex SqrtRegex = new(@"\bsqrt\s*(?=\(|[A-Za-z0-9])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex PiRegex = new(@"\bpi\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex NumericOnlyLineRegex = new(@"^(?<value>-?\d+(?:\.\d+)?(?:[eE][\+\-]?\d+)?)$", RegexOptions.Compiled);
-        private static readonly Regex NumericWithOptionalLabelRegex = new(@"^(?:(?<label>[^:=]+?)\s*[:=]\s*)?(?<value>-?\d+(?:\.\d+)?(?:[eE][\+\-]?\d+)?)(?<suffix>\s*[%A-Za-z/]+)?$", RegexOptions.Compiled);
 
         // One steady heading: a rotating set of chatbot pleasantries ("I'm here to help") read as a
         // generic chat wrapper.

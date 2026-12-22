@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -63,7 +64,11 @@ public sealed partial class MainWindow : Window
         ModelButton.Click += (_, _) => OpenModelMenu();
         EffortButton.Click += (_, _) => OpenEffortMenu();
         SendButton.Click += (_, _) => _ = SendAsync();
-        StopButton.Click += (_, _) => _reply?.Cancel();
+        StopButton.Click += (_, _) => StopReply();
+        WebButton.IsCheckedChanged += (_, _) => SetWebSearch(WebButton.IsChecked == true);
+        session.Engine.Activity += label => Dispatcher.UIThread.Post(() => ShowActivity(label));
+        session.Engine.Notice += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
+        _activityTimer.Tick += (_, _) => UpdateActivity();
         RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
         BranchBox.SelectionChanged += (_, _) => OpenSelectedBranch();
         AttachButton.Click += (_, _) => _ = PickFilesAsync();
@@ -491,6 +496,40 @@ public sealed partial class MainWindow : Window
         Status.IsVisible = false;
     }
 
+    // ── Web search and tool activity ──────────────────────────────────────
+
+    private readonly DispatcherTimer _activityTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly Stopwatch _activityClock = new();
+    private string? _activity;
+
+    private void SetWebSearch(bool enabled)
+    {
+        if (enabled == _session.Engine.WebSearchEnabled)
+            return;
+        _session.Engine.WebSearchEnabled = enabled;
+        ToolTip.SetTip(WebButton, enabled ? "Normal chat web search enabled" : "Normal chat web search disabled");
+        ShowStatus(enabled ? "Normal chat web search enabled." : "Normal chat web search disabled.");
+    }
+
+    /// <summary>The line above the composer that says which tool is running, and for how long.</summary>
+    private void ShowActivity(string? label)
+    {
+        // Posted from the reply's thread, so it can arrive after the reply has ended.
+        if (_reply is not { IsCancellationRequested: false })
+            label = null;
+        if (_activity == null && label != null)
+            _activityClock.Restart();
+        _activity = label;
+        _activityTimer.IsEnabled = label != null;
+        UpdateActivity();
+    }
+
+    private void UpdateActivity()
+    {
+        ActivityLine.IsVisible = _activity != null;
+        ActivityLine.Text = _activity == null ? string.Empty : $"{_activity}  {(int)_activityClock.Elapsed.TotalSeconds}s ›";
+    }
+
     // ── Attached files ─────────────────────────────────────────────────────
 
     /// <summary>The files that go with the next message. Sent ones leave the tray and stay part of the conversation.</summary>
@@ -693,7 +732,7 @@ public sealed partial class MainWindow : Window
         UpdateComposer();
         try
         {
-            await _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token);
+            await _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token, chat.Id.ToString());
         }
         catch (Exception ex)
         {
@@ -706,6 +745,7 @@ public sealed partial class MainWindow : Window
         {
             _reply = null;
             reply.Dispose();
+            ShowActivity(null);
             _session.Chats.Save(chat);
             UpdateComposer();
         }

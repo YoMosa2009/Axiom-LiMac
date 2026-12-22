@@ -11,7 +11,10 @@ internal sealed class FakeChatServer : IDisposable
     private readonly HttpListener _listener = new();
     private readonly Queue<Reply> _replies;
 
-    public sealed record Reply(string[] Chunks, string Finish = "stop", int Status = 200, bool HangAfterChunks = false);
+    public sealed record Reply(string[] Chunks, string Finish = "stop", int Status = 200, bool HangAfterChunks = false,
+        (string Name, string Arguments)[]? Calls = null);
+
+    public static Reply Call(string name, string arguments) => new([], "tool_calls", Calls: [(name, arguments)]);
 
     public FakeChatServer(params Reply[] replies)
     {
@@ -52,16 +55,36 @@ internal sealed class FakeChatServer : IDisposable
                 return;
             }
             Reply reply;
+            bool stream = true;
             using (JsonDocument body = await JsonDocument.ParseAsync(context.Request.InputStream))
                 lock (Requests)
                 {
                     Requests.Add(body.RootElement.Clone());
+                    stream = !body.RootElement.TryGetProperty("stream", out JsonElement wanted) || wanted.GetBoolean();
                     reply = _replies.TryDequeue(out Reply? next) ? next : new Reply([], Status: 400);
                 }
             context.Response.StatusCode = reply.Status;
+            if (!stream)
+            {
+                context.Response.ContentType = "application/json";
+                await context.Response.OutputStream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    choices = new[] { new { index = 0, message = new { role = "assistant", content = string.Concat(reply.Chunks) }, finish_reason = reply.Finish } }
+                }));
+                context.Response.Close();
+                return;
+            }
             context.Response.ContentType = "text/event-stream";
             foreach (string chunk in reply.Chunks)
                 await SendAsync(context, new { choices = new[] { new { index = 0, delta = new { content = chunk }, finish_reason = (string?)null } } });
+            if (reply.Calls is { } calls)
+                await SendAsync(context, new
+                {
+                    choices = new[] { new { index = 0, finish_reason = (string?)null, delta = new
+                    {
+                        tool_calls = calls.Select((call, index) => new { index, id = $"call_{Requests.Count}_{index}", type = "function", function = new { name = call.Name, arguments = call.Arguments } })
+                    } } }
+                });
             if (reply.HangAfterChunks)
             {
                 await Task.Delay(TimeSpan.FromSeconds(20));

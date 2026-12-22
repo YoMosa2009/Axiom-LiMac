@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using static Malx_AI.ChatToolSet;
+using static Malx_AI.PythonSandboxCode;
 
 namespace Malx_AI
 {

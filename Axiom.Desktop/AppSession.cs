@@ -13,7 +13,8 @@ public sealed class AppSession
         Platform = platform;
         Settings = settings;
         Chats = new ChatLibrary();
-        Engine = new CloudChatEngine(Cloud);
+        CloudToolReliability.UseStoragePath(Path.Combine(AppDataPaths.Root, "cloud_tool_reliability.json"));
+        Engine = new CloudChatEngine(Cloud) { Skills = AxiomCapabilityRegistry.Shared };
         string saved = settings.Get(SettingsStore.SelectedModelSetting);
         if (Models.Any(model => model.Id == saved))
             Engine.ModelId = saved;

@@ -30,6 +30,8 @@ using LLama.Sampling;
 using LLama.Transformers;
 using static Malx_AI.ChatReplyText;
 using static Malx_AI.CloudChatPrompts;
+using static Malx_AI.ChatToolSet;
+using static Malx_AI.PythonSandboxCode;
 
 namespace Malx_AI
 {
@@ -1116,33 +1118,6 @@ namespace Malx_AI
             {
                 NativeDecodeForensics.EndDecode();
             }
-        }
-
-        private static string AppendSingleTurnSystemTail(string systemPrompt, string webSourcesBlock, bool thinkingModeEnabled)
-        {
-            var tail = new StringBuilder((systemPrompt ?? string.Empty).TrimEnd());
-
-            if (!string.IsNullOrWhiteSpace(webSourcesBlock))
-            {
-                if (tail.Length > 0)
-                    tail.Append("\n\n");
-
-                tail.Append(webSourcesBlock.Trim());
-                tail.Append("\n");
-                tail.Append(BuildSingleTurnWebSearchInstruction());
-            }
-
-            if (thinkingModeEnabled)
-            {
-                if (tail.Length > 0)
-                    tail.Append("\n\n");
-
-                tail.Append("Before answering, reason through this step by step. Work through your logic, consider the evidence from any sources provided, and verify your conclusions before writing your final answer.");
-                tail.Append("\n");
-                tail.Append(ReasoningParser.FinalAnswerDelimiter);
-            }
-
-            return tail.ToString();
         }
 
         private static HashSet<string> ExtractSignificantWords(string text)

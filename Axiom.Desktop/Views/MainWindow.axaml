@@ -104,6 +104,12 @@
                 <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Effort" AutomationProperties.Name="Effort">
                   <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
                 </Button>
+                <ToggleButton x:Name="WebButton" Height="30" FontWeight="Medium" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Normal chat web search disabled" AutomationProperties.Name="Web search">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Path Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.3" Stroke="{Binding $parent[ToggleButton].Foreground}" Data="M6.5,0.4 A6.1,6.1 0 1 0 6.5,12.6 A6.1,6.1 0 1 0 6.5,0.4 M0.6,6.5 H12.4 M6.5,0.4 C3.7,2.8 3.7,10.2 6.5,12.6 C9.3,10.2 9.3,2.8 6.5,0.4" />
+                    <TextBlock Text="Web" VerticalAlignment="Center" />
+                  </StackPanel>
+                </ToggleButton>
                 <Button x:Name="StopButton" Classes="square" Theme="{StaticResource QuietButton}" CornerRadius="15" Margin="6,0,0,0" IsVisible="False" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Stop" AutomationProperties.Name="Stop">
                   <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="{Binding $parent[Button].Foreground}" />
                 </Button>
@@ -117,6 +123,7 @@
             </DockPanel>
           </StackPanel>
         </Border>
+        <TextBlock x:Name="ActivityLine" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="36,0,36,4" Padding="4,2" FontSize="11.5" Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
         <Border x:Name="BranchBar" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,6" Padding="8" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
           <DockPanel>
             <TextBlock Text="Branch:" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center" />

@@ -189,6 +189,10 @@
     <Compile Include="..\Malx_AI\JsonChatPersistence.cs" Link="Shared\JsonChatPersistence.cs" />
     <Compile Include="..\Malx_AI\ChatWorkspaceStatePersistence.cs" Link="Shared\ChatWorkspaceStatePersistence.cs" />
     <Compile Include="..\Malx_AI\AppDataPaths.cs" Link="Shared\AppDataPaths.cs" />
+    <Compile Include="..\Malx_AI\ChatToolSet.cs" Link="Shared\ChatToolSet.cs" />
+    <Compile Include="..\Malx_AI\PythonSandboxCode.cs" Link="Shared\PythonSandboxCode.cs" />
+    <Compile Include="..\Malx_AI\CalculatorToolAgent.cs" Link="Shared\CalculatorToolAgent.cs" />
+    <Compile Include="..\Malx_AI\ConversationSearchContext.cs" Link="Shared\ConversationSearchContext.cs" />
     <Compile Include="..\Malx_AI\MessageHtmlRenderer.cs" Link="Shared\MessageHtmlRenderer.cs" />
   </ItemGroup>
 </Project>
