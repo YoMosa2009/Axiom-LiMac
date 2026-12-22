@@ -32,7 +32,7 @@ fedora)
     xorg-x11-server-Xwayland xdpyinfo wl-clipboard xclip xorg-x11-xauth xprop xrdb libnotify pipewire pipewire-pulseaudio wireplumber
     pulseaudio-utils pulseaudio-libs alsa-lib espeak-ng gnome-keyring libsecret xdg-desktop-portal bubblewrap google-noto-sans-fonts"
   case $PART in
-    gnome) LIST="$LIST gnome-shell mutter gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
+    gnome) LIST="$LIST gnome-shell mutter python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet xdg-desktop-portal-kde kscreen" ;;
     tests) LIST="$LIST nodejs nodejs-npm make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
     x11) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
@@ -47,7 +47,7 @@ fedora)
     wl-clipboard xclip xauth x11-utils x11-xserver-utils libnotify-bin pipewire pipewire-pulse wireplumber pulseaudio-utils
     libpulse0 libasound2t64 espeak-ng gnome-keyring libsecret-tools xdg-desktop-portal bubblewrap fonts-noto-core"
   case $PART in
-    gnome) LIST="$LIST gnome-shell mutter-common gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
+    gnome) LIST="$LIST gnome-shell mutter-common python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
       [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
     kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen" ;;
     tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
@@ -69,6 +69,8 @@ TESTER=$(id -u tester)
 mkdir -p /tmp/.X11-unix /run/dbus "/run/user/$TESTER"; chmod 1777 /tmp/.X11-unix
 chown tester "/run/user/$TESTER"; chmod 700 "/run/user/$TESTER"
 dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork || echo "INFO setup: no system message bus" >> "$OUT/report.txt"
+# GNOME Shell does not start without the login service, and there is no systemd in a container.
+[ "$PART" = gnome ] && { python3 -m dbusmock --system --template logind > "$OUT/logind.txt" 2>&1 & sleep 2; }
 chmod -R a+rwX "$OUT"; [ -d "$REPO/.cache/tests-linux" ] && chmod -R a+rwX "$REPO/.cache/tests-linux"
 
 runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \

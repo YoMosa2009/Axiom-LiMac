@@ -99,10 +99,10 @@ public sealed class AgentBrowserTests
             Assert.False(answer.IsSuccessStatusCode, refused);
         }
         using HttpResponseMessage guessed = await web.GetAsync(new Uri(new Uri(address), "/0000/index.html"), token);
-        Assert.False(guessed.IsSuccessStatusCode);
+        Assert.False(guessed.IsSuccessStatusCode, "guessed: " + guessed);
         using var fetch = new HttpRequestMessage(HttpMethod.Get, address) { Headers = { { "Sec-Fetch-Dest", "empty" } } };
         using HttpResponseMessage fetched = await web.SendAsync(fetch, token);
-        Assert.False(fetched.IsSuccessStatusCode); // as from a file: page
+        Assert.False(fetched.IsSuccessStatusCode, "fetched: " + fetched); // as from a file: page
 
         Assert.Throws<ArgumentException>(() => server.Address(new Uri(Path.Combine(_folder, "link.html"))));
         Assert.Throws<ArgumentException>(() => server.Address(new Uri(Path.Combine(outside, "secret.html"))));

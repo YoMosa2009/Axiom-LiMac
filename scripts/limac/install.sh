@@ -12,6 +12,8 @@ if [ "$1" = --remove ]; then
   rm -rf "$target"
   rm -f "$entry" "$icon" "$link"
   echo "Axiom was removed. Your chats and settings are still in $data/Axiom."
+  permission=/etc/apparmor.d/axiom-commands-$(id -u)
+  [ ! -e "$permission" ] || echo "Its permission for agent commands is left. To remove it too: sudo apparmor_parser -R $permission; sudo rm $permission"
   exit 0
 fi
 
@@ -40,3 +42,9 @@ StartupWMClass=Axiom
 END
 command -v update-desktop-database > /dev/null && update-desktop-database "$(dirname "$entry")" 2> /dev/null || true
 echo "Axiom is installed in $target. Start it from your app menu, or with: axiom"
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2> /dev/null)" = 1 ] && [ ! -e "/etc/apparmor.d/axiom-commands-$(id -u)" ]; then
+  echo
+  echo "One more step if you want Axiom's agent to run commands: Ubuntu only lets programs it knows build the sandbox that"
+  echo "keeps those commands inside your project folder. This makes Axiom known, once:"
+  echo "  sudo sh \"$target/allow-commands.sh\""
+fi

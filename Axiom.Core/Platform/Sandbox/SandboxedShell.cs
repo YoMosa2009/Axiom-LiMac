@@ -154,6 +154,9 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
     {
         string cache = policy.Write[2];
         environment["TMPDIR"] = policy.Write[1];
+        // .NET 11 keeps its named locks here, and without it in ~/.dotnet, where no command may write.
+        if (OperatingSystem.IsLinux())
+            environment["XDG_RUNTIME_DIR"] = policy.Write[1];
         environment["TMPPREFIX"] = Path.Combine(policy.Write[1], "zsh"); // zsh writes here-documents to /tmp/zsh… whatever TMPDIR says
         environment["XDG_CACHE_HOME"] = cache;
         environment["XDG_DATA_HOME"] = Path.Combine(cache, "data");
@@ -202,8 +205,19 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             if (process != null && process.WaitForExit(10_000) && process.ExitCode == 0)
                 return TrySandbox();
         }
-        return "this system does not let Axiom make a sandbox (it needs /usr/bin/unshare and unprivileged user namespaces; "
-            + "Ubuntu 23.10 and later turn these off for apps without an AppArmor profile). Commands work with whole-computer access only.";
+        return NoSandbox(AppArmorLimits(), Path.Combine(AppContext.BaseDirectory, "allow-commands.sh"));
+    }
+
+    internal static string NoSandbox(bool appArmorLimits, string script) => appArmorLimits && File.Exists(script)
+        ? $"Ubuntu does not let Axiom make the sandbox that keeps commands inside the project folder. To allow it, run this once in a terminal and restart Axiom: sudo sh \"{script}\""
+        : "this system does not let Axiom make a sandbox (it needs /usr/bin/unshare and unprivileged user namespaces"
+            + (appArmorLimits ? "; Ubuntu 23.10 and later turn these off for apps without an AppArmor profile" : "")
+            + "). Commands work with whole-computer access only.";
+
+    private static bool AppArmorLimits()
+    {
+        try { return File.ReadAllText("/proc/sys/kernel/apparmor_restrict_unprivileged_userns").Trim() == "1"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>

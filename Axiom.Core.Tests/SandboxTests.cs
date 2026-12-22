@@ -489,6 +489,16 @@ public sealed partial class SandboxTests : IDisposable
     }
 
     [Fact]
+    public void ARefusalSaysWhatTheUserCanDo()
+    {
+        string script = Path.Combine(TestSetup.NewFolder(), "allow-commands.sh");
+        Assert.DoesNotContain("sudo", SandboxedShell.NoSandbox(appArmorLimits: true, script));
+        File.WriteAllText(script, "");
+        Assert.Contains($"sudo sh \"{script}\"", SandboxedShell.NoSandbox(appArmorLimits: true, script));
+        Assert.Contains("whole-computer access only", SandboxedShell.NoSandbox(appArmorLimits: false, script));
+    }
+
+    [Fact]
     public void NodeAndProjectScriptsWork()
     {
         NeedsSandbox();

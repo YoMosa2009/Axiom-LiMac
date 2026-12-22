@@ -17,7 +17,7 @@ core_tests() {
   [ -e "$TESTS/Axiom.Core.Tests" ] || { report FAIL core-tests "the published tests are not there"; return; }
   chmod +x "$TESTS/Axiom.Core.Tests"
   # A recording for the speech engine's test, made by a speech synthesiser, not by a person.
-  espeak-ng -w "$HOME/spoken.wav" "$PHRASE" && python3 "$HERE/linux-desktop.py" resample "$HOME/spoken.wav" "$HOME/spoken16.wav" &&
+  espeak-ng -w "$HOME/spoken.wav" "The quick brown fox jumps over the lazy dog." && python3 "$HERE/linux-desktop.py" resample "$HOME/spoken.wav" "$HOME/spoken16.wav" &&
     export AXIOM_SPEECH_WAV="$HOME/spoken16.wav"
   tar xzf "$REPO"/.out/Axiom-v1.18.0.1-linux-x64.tar.gz -C "$HOME" Axiom/Assets/SpeechModels && export AXIOM_SPEECH_MODELS="$HOME/Axiom/Assets/SpeechModels"
   printf '\n' | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1

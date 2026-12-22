@@ -214,7 +214,8 @@ def build_payload(runtime):
         shutil.copytree(files, payload)
         picture(512).save(payload / "Axiom.png")
         add_licenses(payload / "licenses")
-        (payload / "install.sh").write_bytes((ROOT / "scripts" / "limac" / "install.sh").read_bytes().replace(b"\r", b""))
+        for script in ("install.sh", "allow-commands.sh"):
+            (payload / script).write_bytes((ROOT / "scripts" / "limac" / script).read_bytes().replace(b"\r", b""))
         write_manifest(payload, MANIFEST, runtime)
     return payload
 

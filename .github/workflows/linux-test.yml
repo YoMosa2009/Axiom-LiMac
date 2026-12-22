@@ -113,7 +113,9 @@ jobs:
           tar xzf tests.tar.gz
           mkdir -p "$RUNNER_TEMP/results"; chmod 777 "$RUNNER_TEMP/results"
           # WebKit's and Axiom's own sandboxes need what a container normally forbids.
-          timeout -k 30 21m docker run --rm --name axiom-test --shm-size=8g \
+          # The computer is an Ubuntu with its own limit on sandboxes, which the other systems do not have (see the host part).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout -k 30 21m docker run --rm --name axiom-test --shm-size=8g --cap-add SYS_NICE \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
             -v "$PWD:/repo" -v "$RUNNER_TEMP/results:/results" "$IMAGE" sh /repo/scripts/limac/linux-test.sh "$PART" /results ||
             { echo "FAIL harness: the container ended with $?" | tee -a "$RUNNER_TEMP/results/report.txt"; docker rm -f axiom-test || true; }
