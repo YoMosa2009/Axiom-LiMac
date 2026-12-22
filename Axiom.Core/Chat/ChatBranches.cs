@@ -56,5 +56,7 @@ internal sealed class ChatBranches
         return branch;
     }
 
-    private static bool IsConversation(ChatMessage message) => message.Role is "user" or "assistant";
+    public const string ContextSummaryRole = "context-summary";
+
+    private static bool IsConversation(ChatMessage message) => message.Role is "user" or "assistant" or ContextSummaryRole;
 }

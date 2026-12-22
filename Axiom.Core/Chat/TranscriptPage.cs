@@ -62,6 +62,8 @@ public static class TranscriptPage
             .message.user .bubble { background: {{theme.Surface}}; border: 1px solid {{theme.Border}}; border-radius: 12px; padding: 10px 16px; }
             .message.assistant { margin: 4px 8px 0; padding: 6px 4px; }
             .message.system { text-align: center; color: {{theme.TextSecondary}}; padding: 6px 8px; }
+            .message.context-summary { text-align: center; color: {{theme.TextSecondary}}; font-size: 11px; padding: 8px 6px; }
+            .message.context-summary .bubble { background: transparent; border: none; max-width: 100%; margin: 0 auto; }
             .pictures { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; } .pictures img { max-width: 220px; max-height: 160px; border: 1px solid {{theme.Border}}; border-radius: 8px; }
             .plain { white-space: pre-wrap; cursor: text; } .rich { cursor: text; }
             .rich > :last-child { margin-bottom: 0; }
@@ -155,7 +157,7 @@ public static class TranscriptPage
               }
               bubble.append(text); node.append(bubble);
             }
-            if (message.role !== 'system' && !message.status) {
+            if (message.role !== 'system' && message.role !== 'context-summary' && !message.status) {
               const actions = make('div', 'actions'), user = message.role === 'user';
               if (message.label) actions.append(make('span', '', message.label));
               actions.append(user ? action(message.id, 'edit', 'Edit & Resend') : action(message.id, 'regenerate', 'Regenerate'));

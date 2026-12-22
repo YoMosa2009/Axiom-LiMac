@@ -84,7 +84,21 @@
           <Button x:Name="ShowSidebarButton" Classes="tab" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
           <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           <TextBlock x:Name="HeaderModel" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+          <StackPanel x:Name="ContextMeter" Margin="4,0,0,0" Spacing="4" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal">
+              <ProgressBar x:Name="ContextBar" Width="44" Height="4" MinWidth="44" MinHeight="4" CornerRadius="2" Maximum="100" VerticalAlignment="Center" Background="{DynamicResource NotebookBorderBrush}" />
+              <TextBlock x:Name="ContextLabel" Margin="7,0,0,0" FontSize="11" VerticalAlignment="Center" />
+            </StackPanel>
+            <DockPanel x:Name="SpeedRow" IsVisible="False" Background="Transparent">
+              <TextBlock x:Name="SpeedTitle" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource DarkSecondaryBrush}" />
+              <TextBlock x:Name="SpeedValue" Margin="8,0,0,0" FontSize="10" HorizontalAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" />
+            </DockPanel>
+            <TextBlock x:Name="CompactionStatus" IsVisible="False" Text="Optimizing context..." FontSize="9" Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
         </StackPanel>
+        <Border x:Name="ContextNotice" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left" Margin="28,4,28,4" Padding="10,6" CornerRadius="8" Background="{DynamicResource NotebookSurfaceBrush}" BorderThickness="1">
+          <TextBlock x:Name="ContextNoticeText" FontSize="10" TextWrapping="Wrap" />
+        </Border>
         <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="720" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
           <StackPanel>
             <Border x:Name="Quote" IsVisible="False" Margin="10,10,10,0" Padding="10,6,6,6" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" AutomationProperties.Name="Attached context">
@@ -104,6 +118,12 @@
                 <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Effort" AutomationProperties.Name="Effort">
                   <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
                 </Button>
+                <ToggleButton x:Name="WebButton" Height="30" FontWeight="Medium" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Normal chat web search disabled" AutomationProperties.Name="Web search">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Path Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.3" Stroke="{Binding $parent[ToggleButton].Foreground}" Data="M6.5,0.4 A6.1,6.1 0 1 0 6.5,12.6 A6.1,6.1 0 1 0 6.5,0.4 M0.6,6.5 H12.4 M6.5,0.4 C3.7,2.8 3.7,10.2 6.5,12.6 C9.3,10.2 9.3,2.8 6.5,0.4" />
+                    <TextBlock Text="Web" VerticalAlignment="Center" />
+                  </StackPanel>
+                </ToggleButton>
                 <Button x:Name="StopButton" Classes="square" Theme="{StaticResource QuietButton}" CornerRadius="15" Margin="6,0,0,0" IsVisible="False" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Stop" AutomationProperties.Name="Stop">
                   <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="{Binding $parent[Button].Foreground}" />
                 </Button>
@@ -117,6 +137,7 @@
             </DockPanel>
           </StackPanel>
         </Border>
+        <TextBlock x:Name="ActivityLine" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="36,0,36,4" Padding="4,2" FontSize="11.5" Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
         <Border x:Name="BranchBar" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,6" Padding="8" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
           <DockPanel>
             <TextBlock Text="Branch:" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center" />

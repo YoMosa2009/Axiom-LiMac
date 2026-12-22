@@ -13,7 +13,9 @@ public sealed class AppSession
         Platform = platform;
         Settings = settings;
         Chats = new ChatLibrary();
-        Engine = new CloudChatEngine(Cloud);
+        CloudToolReliability.UseStoragePath(Path.Combine(AppDataPaths.Root, "cloud_tool_reliability.json"));
+        ModelHealth = id => Cloud.GetModelHealthAsync(id);
+        Engine = new CloudChatEngine(Cloud) { Skills = AxiomCapabilityRegistry.Shared };
         string saved = settings.Get(SettingsStore.SelectedModelSetting);
         if (Models.Any(model => model.Id == saved))
             Engine.ModelId = saved;
@@ -24,6 +26,9 @@ public sealed class AppSession
     public ChatLibrary Chats { get; }
     public OpenRouterChatService Cloud { get; } = new();
     public CloudChatEngine Engine { get; }
+
+    /// <summary>How a cloud model is doing right now. A test build answers this itself.</summary>
+    internal Func<string, Task<OpenRouterModelHealth>> ModelHealth { get; set; }
 
     /// <summary>Raised when the model or the keys changed.</summary>
     public event Action? ModelChanged;

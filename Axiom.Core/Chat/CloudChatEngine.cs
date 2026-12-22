@@ -2,44 +2,81 @@ using System.Diagnostics;
 using System.Text;
 using Axiom.Core.Platform;
 using Malx_AI;
+using static Malx_AI.ChatToolSet;
 
 namespace Axiom.Core.Chat;
 
 /// <summary>
 /// One cloud chat turn: builds the request, streams the reply into a <see cref="ChatMessage"/> and settles it.
-/// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app. Not here yet: tools, web search,
-/// Skills, connectors, Canvas, and choosing older turns by topic (PORTING.md 2.x).
+/// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app; the tool loop is in the other half of this class.
+/// Not here yet: connectors, Canvas, and choosing older turns by topic (PORTING.md 2.x).
 /// </summary>
-public sealed class CloudChatEngine(OpenRouterChatService service)
+public sealed partial class CloudChatEngine(OpenRouterChatService service)
 {
     private const int UiUpdateIntervalMs = 80;
     private const int MinimumHistoryTokens = 6000;
-    private const int MaxContinuations = 4;
 
     public string ModelId { get; set; } = OpenRouterChatService.DefaultModelId;
     public bool ThinkingEnabled { get; set; }
+    public bool WebSearchEnabled { get; set; }
+    public AxiomCapabilityRegistry? Skills { get; set; }
+
+    /// <summary>The speed of the reply in progress, or of the last one.</summary>
+    internal GenerationMonitor Speed { get; } = new();
+
+    /// <summary>What a tool is doing right now, or null when it has finished. Not raised on the UI thread.</summary>
+    public event Action<string?>? Activity;
+
+    /// <summary>Something the user has to know that is not part of the reply. Not raised on the UI thread.</summary>
+    public event Action<string>? Notice;
+
+    private readonly WebSearchService _webSearch = new();
+    private Func<string, CancellationToken, Task<string>>? _searchWeb;
+    internal Func<string, CancellationToken, Task<string>> SearchWeb
+    {
+        get => _searchWeb ?? _webSearch.SearchTopSnippetsForNormalChatAsync;
+        set => _searchWeb = value;
+    }
+    internal Func<string?> FindPython { get; set; } = PythonInterpreter.Find;
+    internal int PythonTimeoutMs { get; set; } = PythonSession.DefaultTimeoutMs;
+    // Canvas is not ported (PORTING.md 3), so no message asks for a Canvas artifact yet.
+    internal Func<string, bool> IsCanvasRequest { get; set; } = _ => false;
 
     /// <summary>
     /// Sends the last user message in <paramref name="messages"/> and adds the reply to the same list.
     /// Every file in <paramref name="files"/> stays part of the conversation, also after the turn it came with.
     /// Throws <see cref="InvalidOperationException"/> with a message for the user when the request fails.
     /// </summary>
-    public async Task SendAsync(IList<ChatMessage> messages, IReadOnlyList<ChatDocumentAttachment> files, CancellationToken token)
+    public async Task SendAsync(IList<ChatMessage> messages, IReadOnlyList<ChatDocumentAttachment> files, CancellationToken token, string chatId = "current")
     {
         if (!service.HasCredentialForModel(ModelId))
             throw new InvalidOperationException("Add an OpenRouter key or your own server in Settings to start chatting.");
 
         ChatMessage[] history = messages.ToArray();
-        string userText = history.Last(message => message.Role == "user").Content;
-        List<OpenRouterMessage> request = BuildHistory(history[..^1]);
+        ChatMessage question = history.Last(message => message.Role == "user");
+        string userText = question.Content;
         files = files.ToArray();
+        // Recorded before anything is summarised away, so recall_context can still find it.
+        using var evidence = new ConversationEvidence(AppDataPaths.Root, "chat-" + chatId,
+            string.Join("\n\n", history.Select(message => message.Role + ":\n" + message.Content)));
+        try
+        {
+            await CompactIfNeededAsync(messages, files.Count > 0, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        // Compaction can add notes after the question; they belong to the earlier turns, so the question goes last.
+        history = messages.Where(message => message.Role != "system" && message != question).Append(question).ToArray();
+        using IDisposable speed = GenerationTelemetry.Use(Speed);
+        List<OpenRouterMessage> request = BuildHistory(history[..^1]);
         List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
-        request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1]), PreserveFullText: true,
-            ImageDataUrls: ChatDocumentContext.BuildImageDataUrls(pictures)));
         string systemPrompt = await Task.Run(() => AddFiles(BuildSystemPrompt(), userText, history, files, pictures), token);
 
         var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = service.ResolveModelLabel(ModelId), IsThinkingInProgress = true, IsStreaming = true };
         UiThread.Invoke(() => messages.Add(reply));
+        await using Turn turn = PrepareTools(userText, reply);
 
         var received = new StringBuilder();
         var clock = Stopwatch.StartNew();
@@ -72,25 +109,12 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
                     });
             }
 
-            var finished = new StringBuilder();
-            var reasoning = new List<string>();
-            OpenRouterChatResponse response;
-            for (int continuations = 0; ; continuations++)
-            {
-                response = await service.SendConversationStreamAsync(request, systemPrompt, EffortPolicy.RequestsReasoning(ThinkingEnabled),
-                    ModelId, onToken: OnToken, cancellationToken: token).ConfigureAwait(false);
-                finished.Append(response.Text);
-                if (!string.IsNullOrWhiteSpace(response.Reasoning))
-                    reasoning.Add(response.Reasoning.Trim());
-                if (!response.CutOffByLimit || string.IsNullOrEmpty(response.Text) || continuations >= MaxContinuations)
-                    break;
-                // Cut off by the output limit: resume instead of waiting for the user to write "continue".
-                request.Add(new OpenRouterMessage("assistant", response.Text, PreserveFullText: true));
-                request.Add(new OpenRouterMessage("user",
-                    "Your reply was cut off by the length limit. Continue from exactly where it stopped. Do not repeat anything or add an introduction.",
-                    PreserveFullText: true));
-            }
-            Settle(reply, finished.ToString(), string.Join("\n\n", reasoning.Distinct()), stopped: false, response.Usage);
+            string webContext = await BuildWebContextAsync(userText, history, token).ConfigureAwait(false);
+            bool thinking = EffortPolicy.RequestsReasoning(ThinkingEnabled) && !turn.CanvasRequested;
+            request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1], webContext, thinking), PreserveFullText: true,
+                ImageDataUrls: ChatDocumentContext.BuildImageDataUrls(pictures)));
+            LoopResult result = await RunToolLoopAsync(turn, request, systemPrompt, thinking, OnToken, token).ConfigureAwait(false);
+            Settle(reply, result.Text, result.Reasoning, stopped: false, result.Usage);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -112,6 +136,21 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
             Remove(messages, reply);
             throw;
         }
+    }
+
+    public int ContextWindowTokens => Math.Max(512, service.GetApproximateContextWindowTokens(ModelId));
+
+    /// <summary>
+    /// How much of the model's context the chat takes: the provider's last exact count plus an estimate of what came
+    /// after it, or an estimate of everything before there is one. As in the Windows app.
+    /// </summary>
+    public (int Tokens, bool HasProviderBaseline) CountContextTokens(IEnumerable<ChatMessage> messages)
+    {
+        List<ChatMessage> conversation = messages.Where(message => message.Role is "user" or "assistant").ToList();
+        int lastExact = conversation.FindLastIndex(message => message.CloudTotalTokens > 0);
+        int estimate = service.EstimateConversationTokensForBudget(conversation.Skip(lastExact + 1)
+            .Select(message => new OpenRouterMessage(message.Role, ChatReplyText.CleanAssistantContentForOpenRouterHistory(message.Content))));
+        return lastExact < 0 ? (estimate, false) : (Math.Max(0, conversation[lastExact].CloudTotalTokens + estimate), true);
     }
 
     /// <summary>True when the chosen model can look at pictures.</summary>
@@ -136,7 +175,7 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
         {
             EffortPolicy.BuildSystemInstruction(),
             CloudChatPrompts.BuildCloudModelSystemInstruction(ModelId, label, string.Empty),
-            CloudChatPrompts.BuildCloudWebSearchSystemInstruction(webSearchAvailable: false, proactiveWebContextAttached: false),
+            CloudChatPrompts.BuildCloudWebSearchSystemInstruction(webSearchAvailable: WebSearchEnabled, proactiveWebContextAttached: false),
             CloudChatPrompts.BuildCloudIdentitySystemInstruction(label),
             CloudChatPrompts.LocalMathLatexInstruction,
         })
@@ -152,6 +191,19 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
         for (int index = earlier.Count - 1; index >= 0; index--)
         {
             ChatMessage message = earlier[index];
+            if (message.Role == ContextSummaryRole)
+            {
+                // A summary travels as its own exchange, so that it fits between any two turns.
+                var note = new OpenRouterMessage("user", $"(System note) Retain this summary of earlier discussion for context:\n{message.Content}");
+                var acknowledgement = new OpenRouterMessage("assistant", "Understood — I'll keep that context in mind.");
+                int cost = service.EstimateTokenCountForBudget(note.Text) + service.EstimateTokenCountForBudget(acknowledgement.Text);
+                if (kept.Count > 0 && cost > budget)
+                    break;
+                kept.Add(acknowledgement);
+                kept.Add(note);
+                budget -= cost;
+                continue;
+            }
             string text = message.Role switch
             {
                 "user" => message.Content,
@@ -170,11 +222,22 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
         return kept;
     }
 
-    private static string AddTurnContext(string userText, IEnumerable<ChatMessage> earlier)
+    /// <summary>What travels in front of the user's words, so that the system prompt stays the same from turn to turn.</summary>
+    private string AddTurnContext(string userText, IEnumerable<ChatMessage> earlier, string webContext, bool thinking)
     {
-        // The user's standing rules from every earlier turn, including turns the budget left out.
-        string? rules = ConstraintLedger.BuildBlock(earlier.Where(message => message.Role == "user").Select(message => message.Content));
-        return string.IsNullOrWhiteSpace(rules) ? userText : rules.Trim() + "\n\n" + userText;
+        var blocks = new List<string?>
+        {
+            Skills?.BuildSystemInstruction(userText, "Normal Chat / Cloud or Hybrid Local", capableModel: true, skillToolAvailable: true),
+            BuildCloudCodingSystemInstruction(userText),
+            string.IsNullOrWhiteSpace(webContext) ? null
+                : "[CLOUD WEB EVIDENCE FOR THIS TURN]\nA proactive web evidence block is attached below. Use it as authoritative for current/source-backed claims.",
+            AppendSingleTurnSystemTail(string.Empty, webContext, thinking),
+            // The user's standing rules from every earlier turn, including turns the budget left out.
+            ConstraintLedger.BuildBlock(earlier.Where(message => message.Role == "user").Select(message => message.Content)),
+        };
+        string context = string.Join(Environment.NewLine + Environment.NewLine,
+            blocks.Where(block => !string.IsNullOrWhiteSpace(block)).Select(block => block!.Trim()));
+        return context.Length == 0 ? userText : context + "\n\n" + userText;
     }
 
     private void Settle(ChatMessage reply, string text, string reasoning, bool stopped, OpenRouterTokenUsage? usage) => UiThread.Invoke(() =>

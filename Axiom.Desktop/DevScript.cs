@@ -1,6 +1,7 @@
 #if DEV_SCRIPT
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Axiom.Desktop.Views;
 using Malx_AI;
@@ -17,6 +18,9 @@ internal static class DevScript
     {
         if (Environment.GetEnvironmentVariable("AXIOM_DEV_SCRIPT") is not { Length: > 0 } file)
             return;
+        // A test never reaches a search engine or OpenRouter.
+        window.Session.Engine.SearchWeb = (_, _) => Task.FromResult("No web results were found.");
+        window.Session.ModelHealth = _ => Task.FromResult(OpenRouterModelHealth.Unknown);
         window.Opened += async (_, _) =>
         {
             foreach (string line in await File.ReadAllLinesAsync(file))
@@ -88,6 +92,25 @@ internal static class DevScript
                 foreach (Avalonia.Controls.Window owned in window.OwnedWindows.ToList())
                     owned.Close();
                 return "closed";
+            case "web": // on | off
+                window.FindControl<ToggleButton>("WebButton")!.IsChecked = argument == "on";
+                return argument;
+            case "websearch": // What every web search returns from now on, so that a test never reaches a search engine.
+                window.Session.Engine.SearchWeb = async (_, token) =>
+                {
+                    await Task.Delay(8000, token);
+                    return "[[WEB SEARCH DATA]]\n" + argument + " https://example.com/source\n[[END WEB SEARCH DATA]]";
+                };
+                return argument;
+            case "meter":
+                return $"{window.FindControl<TextBlock>("ContextLabel")!.Text} | {window.FindControl<TextBlock>("SpeedTitle")!.Text} {window.FindControl<TextBlock>("SpeedValue")!.Text} | "
+                    + (window.FindControl<Border>("ContextNotice")!.IsVisible ? window.FindControl<TextBlock>("ContextNoticeText")!.Text : "no notice");
+            case "health": // uptime percentage for every model in the menu
+                double uptime = double.Parse(argument, System.Globalization.CultureInfo.InvariantCulture);
+                window.Session.ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, uptime, uptime, uptime, false, "TestProvider"));
+                return argument;
+            case "activity":
+                return window.FindControl<TextBlock>("ActivityLine")!.Text ?? string.Empty;
             case "stop":
                 window.StopReply();
                 return "stopped";

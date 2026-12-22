@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -63,7 +64,14 @@ public sealed partial class MainWindow : Window
         ModelButton.Click += (_, _) => OpenModelMenu();
         EffortButton.Click += (_, _) => OpenEffortMenu();
         SendButton.Click += (_, _) => _ = SendAsync();
-        StopButton.Click += (_, _) => _reply?.Cancel();
+        StopButton.Click += (_, _) => StopReply();
+        WebButton.IsCheckedChanged += (_, _) => SetWebSearch(WebButton.IsChecked == true);
+        session.Engine.Activity += label => Dispatcher.UIThread.Post(() => ShowActivity(label));
+        session.Engine.Notice += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
+        _activityTimer.Tick += (_, _) => UpdateActivity();
+        session.Engine.Compacting += active => Dispatcher.UIThread.Post(() => CompactionStatus.IsVisible = active);
+        _speedTimer.Tick += (_, _) => UpdateSpeed();
+        session.Engine.Speed.LiveChanged += () => Dispatcher.UIThread.Post(UpdateSpeed);
         RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
         BranchBox.SelectionChanged += (_, _) => OpenSelectedBranch();
         AttachButton.Click += (_, _) => _ = PickFilesAsync();
@@ -81,6 +89,7 @@ public sealed partial class MainWindow : Window
 
         session.Chats.Changed += OnChatsChanged;
         session.ModelChanged += UpdateComposer;
+        session.ModelChanged += UpdateContextMeter;
         EffortPreferenceStore.Changed += _ => Dispatcher.UIThread.Post(UpdateComposer);
         Closing += (_, _) => _reply?.Cancel();
 
@@ -276,6 +285,7 @@ public sealed partial class MainWindow : Window
         Title = named ? chat.Name + " - Axiom" : "Axiom";
         FillBranches();
         FillTray();
+        UpdateContextMeter();
         Greeting.IsVisible = chat.Messages.Count == 0 && _transcript != null;
         // Hidden rather than covered: a native web view would be drawn over the greeting.
         if (_transcript != null)
@@ -491,6 +501,95 @@ public sealed partial class MainWindow : Window
         Status.IsVisible = false;
     }
 
+    // ── Web search and tool activity ──────────────────────────────────────
+
+    private readonly DispatcherTimer _activityTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly Stopwatch _activityClock = new();
+    private string? _activity;
+
+    private void SetWebSearch(bool enabled)
+    {
+        if (enabled == _session.Engine.WebSearchEnabled)
+            return;
+        _session.Engine.WebSearchEnabled = enabled;
+        ToolTip.SetTip(WebButton, enabled ? "Normal chat web search enabled" : "Normal chat web search disabled");
+        ShowStatus(enabled ? "Normal chat web search enabled." : "Normal chat web search disabled.");
+    }
+
+    /// <summary>The line above the composer that says which tool is running, and for how long.</summary>
+    private void ShowActivity(string? label)
+    {
+        // Posted from the reply's thread, so it can arrive after the reply has ended.
+        if (_reply is not { IsCancellationRequested: false })
+            label = null;
+        if (_activity == null && label != null)
+            _activityClock.Restart();
+        _activity = label;
+        _activityTimer.IsEnabled = label != null;
+        UpdateActivity();
+    }
+
+    private void UpdateActivity()
+    {
+        ActivityLine.IsVisible = _activity != null;
+        ActivityLine.Text = _activity == null ? string.Empty : $"{_activity}  {(int)_activityClock.Elapsed.TotalSeconds}s ›";
+    }
+
+    // ── Context meter and reply speed ──────────────────────────────────────
+
+    private readonly DispatcherTimer _speedTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+
+    private void UpdateContextMeter()
+    {
+        CloudChatEngine engine = _session.Engine;
+        (int used, bool exact) = engine.CountContextTokens(_session.Chats.Current.Messages);
+        int window = engine.ContextWindowTokens;
+        double percent = Math.Clamp(used * 100d / window, 0, 100);
+        ContextBar.Value = percent;
+        ContextLabel.Text = $"{percent:F0}% context";
+        ToolTip.SetTip(ContextMeter, exact
+            ? $"{used:N0} of {window:N0} cloud context tokens used, based on the provider's last exact count plus any newer local estimate."
+            : $"Estimated {used:N0} of {window:N0} cloud context tokens used; this will correct after the next response.");
+
+        string level = percent >= 90 ? "DangerBrush" : percent >= 75 ? "PrimaryAccentBrush" : "SuccessBrush";
+        ContextBar[!ProgressBar.ForegroundProperty] = this.GetResourceObservable(level).ToBinding();
+        ContextLabel[!TextBlock.ForegroundProperty] = this.GetResourceObservable(percent >= 75 ? level : "MutedTextBrush").ToBinding();
+        ToolTip.SetTip(ContextBar, percent >= 90 ? "Warning: model may begin losing earlier context." : percent >= 75 ? "High context usage." : null);
+
+        int rounded = (int)Math.Round(percent);
+        ContextNotice.IsVisible = rounded >= 80;
+        if (!ContextNotice.IsVisible)
+            return;
+        bool critical = rounded >= 92;
+        ContextNoticeText.Text = $"{(critical ? "Cloud context nearly full" : "Cloud context getting full")} · {_session.ModelLabel} is using an estimated {used:N0} of {window:N0} tokens in this chat ({rounded}%).";
+        ContextNoticeText.Foreground = Brush.Parse(critical ? "#FFB4B4" : "#EDE8E3");
+        ContextNotice.BorderBrush = Brush.Parse(critical ? "#FF3B3B" : "#B8924A");
+    }
+
+    /// <summary>"31 tok/s · 412 tokens", for the reply in progress or the last one.</summary>
+    private void UpdateSpeed()
+    {
+        (GenerationStatsSnapshot? stats, string mode, bool live) = _session.Engine.Speed.Read();
+        _speedTimer.IsEnabled = live;
+        if (stats == null)
+        {
+            if (!live)
+                return; // The last reply's numbers stay.
+            SpeedTitle.Text = "Speed";
+            SpeedValue.Text = "waiting…";
+            ToolTip.SetTip(SpeedRow, $"Waiting for the first text from {(mode == "Hybrid Local" ? "your Hybrid Local server" : "the cloud model")}.");
+        }
+        else
+        {
+            SpeedTitle.Text = live ? "Speed" : "Last reply";
+            SpeedValue.Text = GenerationStatsFormatter.FormatSummary(stats);
+            ToolTip.SetTip(SpeedRow, live
+                ? $"Replying now ({mode}).\n" + GenerationStatsFormatter.FormatTooltip(stats, mode).Replace("Last reply", "So far", StringComparison.Ordinal)
+                : GenerationStatsFormatter.FormatTooltip(stats, mode));
+        }
+        SpeedRow.IsVisible = true;
+    }
+
     // ── Attached files ─────────────────────────────────────────────────────
 
     /// <summary>The files that go with the next message. Sent ones leave the tray and stay part of the conversation.</summary>
@@ -639,13 +738,40 @@ public sealed partial class MainWindow : Window
 
     private static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
 
-    private void OpenModelMenu() => OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight,
-        _session.Models.Select(model => (model.Label, model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToArray());
+    private void OpenModelMenu()
+    {
+        (string Id, string Label)[] models = _session.Models.ToArray();
+        List<MenuItem> items = OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight,
+            models.Select(model => (model.Label, model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToArray());
+        foreach (((string id, string label), MenuItem item) in models.Zip(items))
+        {
+            if (ModelTooltips.TryGetValue(id, out string? tooltip))
+            {
+                ToolTip.SetTip(item, tooltip);
+                _ = MarkHealthAsync(item, id, label, tooltip);
+            }
+        }
+    }
+
+    private static readonly Dictionary<string, string> ModelTooltips = new()
+    {
+        [OpenRouterChatService.Edios15ModelId] = "Use Google Gemma 4 26B A4B (free, reads images)",
+        [OpenRouterChatService.Hepha25CoderModelId] = "Use NVIDIA Nemotron 3.5 Super VL (free, reads images)",
+        [OpenRouterChatService.DeepSeekV4F1017ModelId] = "Your OpenRouter key · DeepSeek V4.1 Flash 1017",
+    };
+
+    /// <summary>Marks a model that is down or failing often, once OpenRouter has said how it is doing.</summary>
+    private async Task MarkHealthAsync(MenuItem item, string id, string label, string tooltip)
+    {
+        OpenRouterModelHealth health = await _session.ModelHealth(id);
+        item.Header = health.Mark(label);
+        ToolTip.SetTip(item, health.MarkTooltip(tooltip));
+    }
 
     private void OpenEffortMenu() => OpenMenu(EffortButton, PlacementMode.TopEdgeAlignedRight,
         Enum.GetValues<EffortLevel>().Select(level => (EffortName(level), level == EffortPreferenceStore.Current, (Action)(() => EffortPreferenceStore.Set(level)))).ToArray());
 
-    private static void OpenMenu(Control target, PlacementMode placement, params (string Text, bool Selected, Action Run)[] items)
+    private static List<MenuItem> OpenMenu(Control target, PlacementMode placement, params (string Text, bool Selected, Action Run)[] items)
     {
         var menu = new MenuFlyout { Placement = placement };
         foreach ((string text, bool selected, Action run) in items)
@@ -655,6 +781,7 @@ public sealed partial class MainWindow : Window
             menu.Items.Add(item);
         }
         menu.ShowAt(target);
+        return menu.Items.Cast<MenuItem>().ToList();
     }
 
     private void ShowNotice(string? text)
@@ -693,7 +820,7 @@ public sealed partial class MainWindow : Window
         UpdateComposer();
         try
         {
-            await _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token);
+            await _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token, chat.Id.ToString());
         }
         catch (Exception ex)
         {
@@ -706,8 +833,10 @@ public sealed partial class MainWindow : Window
         {
             _reply = null;
             reply.Dispose();
+            ShowActivity(null);
             _session.Chats.Save(chat);
             UpdateComposer();
+            UpdateContextMeter();
         }
     }
 }

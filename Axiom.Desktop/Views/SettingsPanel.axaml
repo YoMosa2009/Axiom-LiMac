@@ -57,6 +57,13 @@
             </StackPanel>
           </Border>
           <Border Classes="card">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="title" Text="Smart Context Compaction" />
+              <CheckBox x:Name="CompactionBox" FontSize="11" Content="Enable automatic context optimization" />
+              <TextBlock Classes="note" Text="Automatically compresses low-priority messages when context usage reaches 80% of the model's reliability ceiling." />
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
             <StackPanel Spacing="8">
               <TextBlock Classes="title" Text="Application updates" />
               <TextBlock Classes="note" Text="Axiom checks its GitHub releases. New versions can be downloaded, verified, installed, and restarted from inside the app." />

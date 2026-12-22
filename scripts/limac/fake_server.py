@@ -1,5 +1,8 @@
-"""A local stand-in for an OpenAI-compatible server, so chats can be tested without a key or the internet."""
-import json, sys, time
+"""A local stand-in for an OpenAI-compatible server, so chats can be tested without a key or the internet.
+
+A message with lines "CALL tool_name {json arguments}" gets those tool calls back, one round per line, and then an answer
+that quotes the tool results."""
+import json, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPLY = """Here is a **short answer** with `inline code`, a [link](https://example.com) and maths: $a^2 + b^2 = c^2$.
@@ -42,6 +45,13 @@ class Handler(BaseHTTPRequestHandler):
         last = messages[-1]["content"] if messages else ""
         if isinstance(last, list):  # Only the text: a picture's data can hold any letters.
             last = " ".join(part.get("text", "") for part in last)
+        users = [index for index, message in enumerate(messages) if message["role"] == "user"]
+        asked = str(messages[users[-1]]["content"]) if users else ""
+        calls = re.findall(r"CALL (\w+) (\{.*\})\s*$", asked, re.MULTILINE)
+        results = [str(message["content"]) for message in messages[users[-1] + 1:] if message["role"] == "tool"] if users else []
+        call = calls[len(results)] if len(results) < len(calls) else None
+        for result in results:
+            print("TOOL RESULT", json.dumps(result), flush=True)
         self.send_response(500 if "FAIL" in last else 200)
         self.send_header("Content-Type", "text/event-stream" if request.get("stream") else "application/json")
         self.end_headers()
@@ -49,6 +59,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b'{"error":{"message":"The test server failed on purpose."}}')
             return
         text = "counting " * 400 if "LONG" in last else REPLY
+        if results:
+            text = "The tools answered:\n\n" + "\n\n".join("```\n" + result + "\n```" for result in results)
+        if call and request.get("stream"):
+            delta = {"tool_calls": [{"index": 0, "id": "call_%d" % len(results), "type": "function", "function": {"name": call[0], "arguments": call[1]}}]}
+            if "SLOW" in asked:
+                delta["content"] = "Let me work that out."
+            self.wfile.write(b"data: " + json.dumps({"id": "1", "choices": [{"index": 0, "delta": delta, "finish_reason": "tool_calls"}]}).encode() + b"\n\ndata: [DONE]\n\n")
+            return
         if not request.get("stream"):
             self.wfile.write(json.dumps({"id": "1", "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}).encode())
             return
@@ -58,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
                 self.wfile.flush()
                 time.sleep(0.03)
-            self.wfile.write(b'data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30}}\n\ndata: [DONE]\n\n')
+            self.wfile.write(b'data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":' + (b"10000000" if "BIGUSAGE" in asked else b"30") + b'}}\n\ndata: [DONE]\n\n')
         except (BrokenPipeError, ConnectionResetError):
             print("CLIENT STOPPED", flush=True)
 

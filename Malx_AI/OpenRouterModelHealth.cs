@@ -43,6 +43,14 @@ namespace Malx_AI
             return text;
         }
 
+        /// <summary>The model's name in the model menu, with "· down" or "· unstable" when it is one of those.</summary>
+        public string Mark(string name) => IsDown ? $"{name} · down" : IsDegraded ? $"{name} · unstable" : name;
+
+        /// <summary>The menu entry's tooltip, with the reason for the mark added.</summary>
+        public string MarkTooltip(string tooltip) => IsDown || IsDegraded
+            ? $"{tooltip}\n{(IsDown ? "Not answering right now" : "Failing often right now")}: {Describe()}."
+            : tooltip;
+
         private static string Percent(double? value)
             => value == null ? "an unknown share" : Math.Round(value.Value).ToString(CultureInfo.InvariantCulture) + "%";
 

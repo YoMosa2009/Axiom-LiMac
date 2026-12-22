@@ -8,10 +8,10 @@ namespace Axiom.Core.Tests;
 
 public sealed class CloudChatEngineTests
 {
-    private static CloudChatEngine EngineFor(FakeChatServer server, string model = "test-model")
+    private static CloudChatEngine EngineFor(FakeChatServer server, string model = "test-model", int window = 8192)
     {
         var service = new OpenRouterChatService();
-        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", model, contextWindowTokens: 8192);
+        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", model, contextWindowTokens: window);
         return new CloudChatEngine(service) { ModelId = OpenRouterChatService.CustomEndpointModelId };
     }
 
@@ -101,7 +101,7 @@ public sealed class CloudChatEngineTests
     public async Task AttachedFilesReachTheModel()
     {
         using var server = new FakeChatServer(new Reply(["Yes."]), new Reply(["No."]));
-        CloudChatEngine engine = EngineFor(server, "llava-test");
+        CloudChatEngine engine = EngineFor(server, "llava-test", window: 32768);
         ChatDocumentAttachment[] files =
         [
             new() { Name = "notes.txt", Content = "The code word is walrus.", FileSizeBytes = 24 },
@@ -117,7 +117,7 @@ public sealed class CloudChatEngineTests
         Assert.Contains("data:image/png;base64,AAAA", user);
 
         // A model that cannot see gets the names only, and is told so.
-        engine = EngineFor(server);
+        engine = EngineFor(server, window: 32768);
         await engine.SendAsync(new ObservableCollection<ChatMessage> { new("user", "And now?") }, files, default);
         Assert.DoesNotContain("AAAA", server.Requests[1].GetRawText());
         Assert.Contains("no vision support", server.Requests[1].GetRawText());

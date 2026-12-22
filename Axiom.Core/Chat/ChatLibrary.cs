@@ -56,6 +56,9 @@ public sealed partial class ChatLibrary
         if (_storage.LoadChat(id) is not { } chat)
             return false;
         chat.Id = id;
+        // The note that a chat was compacted is for the session it happened in, as on Windows.
+        foreach (ChatMessage notice in chat.Messages.Where(message => message.Role == "system").ToList())
+            chat.Messages.Remove(notice);
         // The index holds the newest name: renaming there does not rewrite the chat file.
         if (_storage.GetChatIndex().FirstOrDefault(entry => entry.Id == id) is { Name.Length: > 0 } entry)
             chat.Name = entry.Name;

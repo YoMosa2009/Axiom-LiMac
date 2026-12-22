@@ -33,6 +33,8 @@ public sealed partial class SettingsPanel : UserControl
             session.Settings.Set(AppTheme.ThemeSettingKey, id);
             AppTheme.Apply(id);
         };
+        CompactionBox.IsChecked = session.Engine.CompactionEnabled;
+        CompactionBox.IsCheckedChanged += (_, _) => session.Engine.CompactionEnabled = CompactionBox.IsChecked == true;
         CloseButton.Click += (_, _) => Closed?.Invoke();
         SaveKeyButton.Click += (_, _) => _ = TestAsync(SaveKeyButton, KeyStatus, () => session.SaveOpenRouterKeyAsync(KeyBox.Text ?? string.Empty));
         ClearKeyButton.Click += async (_, _) =>
