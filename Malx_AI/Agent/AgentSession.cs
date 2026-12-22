@@ -1162,8 +1162,9 @@ namespace Malx_AI.Agent
                                 if (!shellReadTipShown)
                                 {
                                     shellReadTipShown = true;
-                                    observation += "\n[TIP: read_file, search_text and list_directory read and search files without starting PowerShell, "
-                                        + "and edit_file changes a few lines in place. Use them instead of Select-String, Get-Content or inline scripts.]";
+                                    observation += "\n[TIP: read_file, search_text and list_directory read and search files without starting "
+                                        + AgentShellHost.ForSystem("PowerShell", "a shell") + ", and edit_file changes a few lines in place. Use them instead of "
+                                        + AgentShellHost.ForSystem("Select-String, Get-Content", "grep, cat") + " or inline scripts.]";
                                 }
                             }
                             else if (written.Count == 0)

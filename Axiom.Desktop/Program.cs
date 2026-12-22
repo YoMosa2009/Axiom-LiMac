@@ -1,4 +1,5 @@
 using Avalonia;
+using Axiom.Core.Platform.Sandbox;
 using Axiom.Core.Updates;
 using Malx_AI;
 
@@ -9,6 +10,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is [SandboxHelper.Argument, ..])
+            return SandboxHelper.Run(args);
         if (args is [FolderExchange.Argument, var first, var second])
             return FolderExchange.Run(first, second);
         // On Windows this app runs for development only. Without its own folder it would open the WPF app's profile.

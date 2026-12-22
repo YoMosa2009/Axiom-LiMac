@@ -393,7 +393,8 @@ namespace Malx_AI.Agent
                 // The Mac's usual file system ignores case; Linux does not.
                 return PosixCommandScope.ReferencesPathOutsideScope(
                     command, scopeRoot, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), out offendingPath,
-                    PosixCommandScope.DefaultResolveLink, readableOutside, Environment.GetEnvironmentVariable, OperatingSystem.IsMacOS(),
+                    PosixCommandScope.DefaultResolveLink, readableOutside,
+                    AgentShellHost.Posix is { } shell ? shell.Variable : Environment.GetEnvironmentVariable, OperatingSystem.IsMacOS(),
                     workingDirectory: workingDirectory);
             }
 

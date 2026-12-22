@@ -179,6 +179,9 @@ namespace Malx_AI.Agent
                 {
                     foreach (string file in Directory.EnumerateFiles(dir))
                     {
+                        // Off Windows a link can lead out of the project, and the map quotes what it reads.
+                        if (!OperatingSystem.IsWindows() && new FileInfo(file).LinkTarget != null)
+                            continue;
                         if (ByExtension.ContainsKey(Path.GetExtension(file)) && !file.EndsWith(".min.js", StringComparison.OrdinalIgnoreCase)
                             && !file.EndsWith(".d.ts", StringComparison.OrdinalIgnoreCase) && !Path.GetFileName(file).Contains(".g.", StringComparison.OrdinalIgnoreCase))
                         {
@@ -190,7 +193,8 @@ namespace Malx_AI.Agent
                     foreach (string sub in Directory.EnumerateDirectories(dir).OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase))
                     {
                         string name = Path.GetFileName(sub);
-                        if (!SkippedFolders.Contains(name) && !name.StartsWith('.'))
+                        if (!SkippedFolders.Contains(name) && !name.StartsWith('.')
+                            && (OperatingSystem.IsWindows() || new FileInfo(sub).LinkTarget == null))
                             stack.Push(sub);
                     }
                 }

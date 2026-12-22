@@ -35,6 +35,9 @@ namespace Malx_AI.Agent
 
             try
             {
+                // Off Windows a link inside the project can point anywhere, and case matters.
+                if (!OperatingSystem.IsWindows())
+                    return Within(RealPath(RootPath), RealPath(absolutePath));
                 string root = Path.GetFullPath(RootPath).TrimEnd(Path.DirectorySeparatorChar);
                 string target = Path.GetFullPath(absolutePath);
                 return target.Equals(root, StringComparison.OrdinalIgnoreCase)
@@ -44,6 +47,42 @@ namespace Malx_AI.Agent
             {
                 return false;
             }
+        }
+
+        /// <summary>Linux and macOS: <paramref name="path"/> is <paramref name="folder"/> or lies in it, compared as written.</summary>
+        internal static bool Within(string folder, string path)
+        {
+            folder = folder.TrimEnd('/');
+            return path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal);
+        }
+
+        /// <summary>Linux and macOS: the full path with every link followed, also a link whose target does not exist yet.</summary>
+        internal static string RealPath(string path)
+        {
+            var pending = new Stack<string>(Path.GetFullPath(path).Split('/', StringSplitOptions.RemoveEmptyEntries).Reverse());
+            string real = "/";
+            int links = 0;
+            while (pending.TryPop(out string? name))
+            {
+                if (name is "." or "..")
+                {
+                    real = name == "." ? real : Path.GetDirectoryName(real) ?? "/";
+                    continue;
+                }
+                string next = Path.Combine(real, name);
+                if (new FileInfo(next).LinkTarget is not { } target)
+                {
+                    real = next;
+                    continue;
+                }
+                if (++links > 40)
+                    throw new IOException("Too many links in " + path);
+                if (target.StartsWith('/'))
+                    real = "/";
+                foreach (string part in target.Split('/', StringSplitOptions.RemoveEmptyEntries).Reverse())
+                    pending.Push(part);
+            }
+            return real;
         }
 
         /// <summary>
@@ -62,13 +101,19 @@ namespace Malx_AI.Agent
             @"""(?<p>[A-Za-z]:[\\/][^""\r\n]+)""|'(?<p>[A-Za-z]:[\\/][^'\r\n]+)'|(?<![A-Za-z0-9_])(?<p>[A-Za-z]:[\\/][^\s""'`<>|*?]*)",
             RegexOptions.Compiled);
 
+        // /... and ~/..., quoted or not, on Linux and macOS.
+        private static readonly Regex PosixNamedPathRegex = new(
+            @"""(?<p>~?/[^""\r\n]+)""|'(?<p>~?/[^'\r\n]+)'|(?<![A-Za-z0-9_:/.~""'-])(?<p>~?/[^\s""'`<>|*?]+)",
+            RegexOptions.Compiled);
+
         /// <summary>Existing files and folders the user named by absolute path in their message.</summary>
         public static IReadOnlyList<string> PathsNamedIn(string? message)
         {
             var found = new List<string>();
             if (string.IsNullOrWhiteSpace(message))
                 return found;
-            foreach (Match match in NamedPathRegex.Matches(message))
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (Match match in (OperatingSystem.IsWindows() ? NamedPathRegex : PosixNamedPathRegex).Matches(message))
             {
                 string candidate = match.Groups["p"].Value.Trim().TrimEnd('.', ',', ';', ':', ')', ']', '}', '!', '?');
                 // An unquoted path with spaces is cut at the first space: try it as written up to each later space too.
@@ -76,8 +121,12 @@ namespace Malx_AI.Agent
                 {
                     try
                     {
-                        string full = Path.GetFullPath(attempt);
-                        if ((File.Exists(full) || Directory.Exists(full)) && !found.Contains(full, StringComparer.OrdinalIgnoreCase))
+                        string full = Path.GetFullPath(!OperatingSystem.IsWindows() && attempt.StartsWith("~/") ? home + attempt[1..] : attempt);
+                        // "/" or "/home" in a sentence must not open the whole home folder.
+                        if (!OperatingSystem.IsWindows() && Within(RealPath(full), RealPath(home)))
+                            continue;
+                        if ((File.Exists(full) || Directory.Exists(full))
+                            && !found.Contains(full, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
                         {
                             found.Add(full);
                             break;
@@ -116,6 +165,8 @@ namespace Malx_AI.Agent
                 return true;
             if (string.IsNullOrWhiteSpace(absolutePath))
                 return false;
+            if (!OperatingSystem.IsWindows())
+                return AllowsReadPosix(absolutePath);
             foreach (string own in ReadableInternal)
             {
                 try
@@ -149,6 +200,27 @@ namespace Malx_AI.Agent
             {
             }
 
+            return false;
+        }
+
+        private bool AllowsReadPosix(string absolutePath)
+        {
+            try
+            {
+                string target = RealPath(absolutePath);
+                string? root = string.IsNullOrWhiteSpace(RootPath) ? null : Path.GetFullPath(RootPath);
+                foreach (string given in ReadableInternal.Concat(ReadableAttachments))
+                {
+                    // Inside the project Allows already answers. A command could swap such a file for a link to anywhere.
+                    if (string.IsNullOrWhiteSpace(given) || (root != null && Within(root, Path.GetFullPath(given))))
+                        continue;
+                    if (Within(RealPath(given), target))
+                        return true;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+            }
             return false;
         }
 
@@ -396,10 +468,10 @@ namespace Malx_AI.Agent
 
             command = NormalizeCommand(command);
 
-            if (CommandScopeViolation(command) is { } scopeViolation)
+            string requestedCwd = call.Arg("cwd");
+            if (CommandScopeViolation(command, requestedCwd) is { } scopeViolation)
                 return AgentToolResult.Fail(scopeViolation);
 
-            string requestedCwd = call.Arg("cwd");
             if (!string.IsNullOrWhiteSpace(requestedCwd) && !TryResolve(requestedCwd, out _, out string cwdError))
                 return AgentToolResult.Fail(cwdError);
 
@@ -424,22 +496,8 @@ namespace Malx_AI.Agent
             using CancellationTokenSource commandToken = waitSource;
             using IDisposable waitSubscriptionScope = waitSubscription;
 
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                // -NoProfile keeps a user's profile script from changing what the agent sees, and
-                // -NonInteractive turns a prompt into an error instead of a hang nobody can answer.
-                Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + EncodeForPowerShell(command),
-                WorkingDirectory = workingDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = false,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
-            PrepareShellEnvironment(startInfo);
+            using PosixRun? posix = OperatingSystem.IsWindows() ? null : AgentShellHost.Posix!.Prepare(command, _scope, workingDirectory);
+            ProcessStartInfo startInfo = posix?.StartInfo ?? PowerShellStart(command, workingDirectory);
 
             using var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
             var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -458,6 +516,8 @@ namespace Malx_AI.Agent
             AgentProcessOwnership.Claim(process);
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
+            if (posix != null)
+                process.StandardInput.Close();
 
             bool outputStillOpen = false;
             try
@@ -477,7 +537,7 @@ namespace Malx_AI.Agent
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
                 // Only a wait command listens for user messages: one arrived.
-                TryKill(process);
+                TryKill(process, posix);
                 stopwatch.Stop();
                 string partialOutput = SnapshotOutput(stdout);
                 RecordCommandOutput(partialOutput, SnapshotOutput(stderr));
@@ -487,7 +547,7 @@ namespace Malx_AI.Agent
             }
             catch (TimeoutException) when (isSleep)
             {
-                TryKill(process);
+                TryKill(process, posix);
                 stopwatch.Stop();
                 string partialOutput = SnapshotOutput(stdout);
                 RecordCommandOutput(partialOutput, SnapshotOutput(stderr));
@@ -500,7 +560,7 @@ namespace Malx_AI.Agent
             }
             catch (TimeoutException)
             {
-                TryKill(process);
+                TryKill(process, posix);
                 stopwatch.Stop();
                 string partialOutput = SnapshotOutput(stdout);
                 string partialError = SnapshotOutput(stderr);
@@ -511,7 +571,7 @@ namespace Malx_AI.Agent
             }
             catch (OperationCanceledException)
             {
-                TryKill(process);
+                TryKill(process, posix);
                 RecordCommandOutput(SnapshotOutput(stdout), SnapshotOutput(stderr));
                 throw;
             }
@@ -552,6 +612,27 @@ namespace Malx_AI.Agent
             }
         }
 
+        private static ProcessStartInfo PowerShellStart(string command, string workingDirectory)
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                // -NoProfile keeps a user's profile script from changing what the agent sees, and
+                // -NonInteractive turns a prompt into an error instead of a hang nobody can answer.
+                Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + EncodeForPowerShell(command),
+                WorkingDirectory = workingDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = false,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+            PrepareShellEnvironment(startInfo);
+            return startInfo;
+        }
+
         private async Task<AgentToolResult> StartBackgroundTaskAsync(AgentToolCall call, CancellationToken token)
         {
             string command = call.Arg("command");
@@ -560,10 +641,10 @@ namespace Malx_AI.Agent
 
             command = NormalizeCommand(command);
 
-            if (CommandScopeViolation(command) is { } scopeViolation)
+            string requestedCwd = call.Arg("cwd");
+            if (CommandScopeViolation(command, requestedCwd) is { } scopeViolation)
                 return AgentToolResult.Fail(scopeViolation);
 
-            string requestedCwd = call.Arg("cwd");
             if (!string.IsNullOrWhiteSpace(requestedCwd) && !TryResolve(requestedCwd, out _, out string cwdError))
                 return AgentToolResult.Fail(cwdError);
 
@@ -583,7 +664,7 @@ namespace Malx_AI.Agent
             int? parsedWake = int.TryParse(wakeSecondsArg, out int w) && w > 0 ? w : null;
             int wakeSeconds = AgentBackgroundTaskManager.ClampWakeSeconds(parsedWake);
 
-            AgentBackgroundTaskSnapshot snap = _backgroundTasks.StartBackgroundTask(command, workingDirectory, wakeSeconds, title);
+            AgentBackgroundTaskSnapshot snap = _backgroundTasks.StartBackgroundTask(command, workingDirectory, wakeSeconds, title, _scope);
             if (waitForWake)
             {
                 return await WaitOnTaskAsync(snap.Id, snap.WakeAfterSeconds, token).ConfigureAwait(false);
@@ -989,7 +1070,7 @@ namespace Malx_AI.Agent
 
             List<string> matches = Directory
                 .EnumerateFiles(root, pattern, options)
-                .Where(file => !IsNoiseDirectory(file))
+                .Where(file => !IsNoiseDirectory(file) && Visible(file))
                 .Take(300)
                 .ToList();
 
@@ -1021,7 +1102,7 @@ namespace Malx_AI.Agent
             int hits = 0;
             foreach (string file in singleFile ? new[] { root } : Directory.EnumerateFiles(root, glob, options))
             {
-                if (hits >= 100 || IsNoiseDirectory(file) || !LooksTextual(file))
+                if (hits >= 100 || IsNoiseDirectory(file) || !Visible(file) || !LooksTextual(file))
                     continue;
 
                 int lineNumber = 0;
@@ -1052,15 +1133,15 @@ namespace Malx_AI.Agent
         /// Why a command may not run in a folder scope, or null. Files the user attached or named
         /// may be read by a command (a script that parses an attached spreadsheet), never written.
         /// </summary>
-        private string? CommandScopeViolation(string command)
+        private string? CommandScopeViolation(string command, string requestedCwd)
         {
-            // The scope check below only recognises Windows paths. Anywhere else it would miss a command
-            // that leaves the project folder, so no command runs there at all.
-            if (!OperatingSystem.IsWindows())
-                return "Commands are turned off on this system: Axiom cannot yet check that they stay inside the project folder.";
+            // Off Windows the text check below is only the first wall; the second is the system sandbox. Until the
+            // switch is on, no command runs there at all.
+            if (!OperatingSystem.IsWindows() && !AgentShellHost.CanRunPosix)
+                return AgentShellHost.OffReason;
             if (_scope.EntireComputer || string.IsNullOrWhiteSpace(_scope.RootPath))
                 return null;
-            if (!CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath, _scope.AllowsRead))
+            if (!CommandSafetyReviewer.ReferencesPathOutsideScope(command, _scope.RootPath, out string? offendingPath, _scope.AllowsRead, ResolveWorkingDirectory(requestedCwd)))
                 return null;
             return offendingPath != null && _scope.AllowsRead(offendingPath)
                 ? $"'{offendingPath}' was given to you to read, not change. Read it with read_file, and write results inside '{_scope.RootPath}'."
@@ -1080,6 +1161,8 @@ namespace Malx_AI.Agent
             try
             {
                 string expanded = Environment.ExpandEnvironmentVariables(requested.Trim().Trim('"'));
+                if (!OperatingSystem.IsWindows() && (expanded == "~" || expanded.StartsWith("~/", StringComparison.Ordinal)))
+                    expanded = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + expanded[1..];
                 absolute = Path.IsPathRooted(expanded)
                     ? Path.GetFullPath(expanded)
                     : Path.GetFullPath(Path.Combine(_scope.WorkingDirectory, expanded));
@@ -1101,12 +1184,15 @@ namespace Malx_AI.Agent
 
         private static bool IsNoiseDirectory(string path)
         {
-            string lowered = path.ToLowerInvariant();
-            return lowered.Contains(@"\node_modules\", StringComparison.Ordinal)
-                || lowered.Contains(@"\.git\", StringComparison.Ordinal)
-                || lowered.Contains(@"\bin\", StringComparison.Ordinal)
-                || lowered.Contains(@"\obj\", StringComparison.Ordinal);
+            string lowered = path.Replace('\\', '/').ToLowerInvariant();
+            return lowered.Contains("/node_modules/", StringComparison.Ordinal)
+                || lowered.Contains("/.git/", StringComparison.Ordinal)
+                || lowered.Contains("/bin/", StringComparison.Ordinal)
+                || lowered.Contains("/obj/", StringComparison.Ordinal);
         }
+
+        // Off Windows a search can walk through a link out of the project; those files are left out.
+        private bool Visible(string path) => OperatingSystem.IsWindows() || _scope.AllowsRead(path);
 
         private static bool LooksTextual(string path)
         {
@@ -1179,9 +1265,17 @@ namespace Malx_AI.Agent
         /// guess again; one line naming the real shell settles it on the next step.
         /// </summary>
         internal static string ShellMismatchHint(string command) =>
-            UnixShellSyntaxRegex.IsMatch(command ?? string.Empty)
+            !OperatingSystem.IsWindows()
+                ? PowerShellSyntaxRegex.IsMatch(command ?? string.Empty)
+                    ? $"\n[Hint: commands run in {AgentShellHost.ShellName} on {AgentShellHost.SystemName}, not PowerShell or cmd. Use ls, cat, rm, mkdir -p, grep, '&&' between commands, '2>/dev/null' and paths with '/'.]"
+                    : string.Empty
+                : UnixShellSyntaxRegex.IsMatch(command ?? string.Empty)
                 ? "\n[Hint: commands run in Windows PowerShell 5.1, not bash. Use PowerShell forms: Get-ChildItem -Force 'F:\\', Test-Path, New-Item, Select-String, ';' between commands (not '&&'), '2>$null' (not '2>/dev/null'), and Windows paths such as F:\\folder (not /mnt/f).]"
                 : string.Empty;
+
+        private static readonly Regex PowerShellSyntaxRegex = new(
+            @"(?i)\b(?:Get-ChildItem|Get-Content|Set-Content|Remove-Item|New-Item|Copy-Item|Select-String|Test-Path|Start-Process|Write-Host|Out-File)\b|\$env:|\$null\b|(?:^|[\s'""])[A-Z]:\\",
+            RegexOptions.Compiled);
 
         /// <summary>
         /// A pointer to a script file when an inline "python -c" / "node -e" command failed. The
@@ -1190,7 +1284,7 @@ namespace Malx_AI.Agent
         /// </summary>
         internal static string InlineScriptHint(string command) =>
             InlineScriptRegex.IsMatch(command ?? string.Empty)
-                ? "\n[Hint: inline scripts (python -c / node -e) break easily on PowerShell quoting. Write the script to a file with write_file (for example check.py) and run that file instead; the user can then reuse it.]"
+                ? "\n[Hint: inline scripts (python -c / node -e) break easily on " + AgentShellHost.ForSystem("PowerShell", AgentShellHost.ShellName) + " quoting. Write the script to a file with write_file (for example check.py) and run that file instead; the user can then reuse it.]"
                 : string.Empty;
 
         private static readonly Regex InlineScriptRegex = new(@"(?i)\b(?:python3?|py|node)(?:\.exe)?\s+(?:-\S+\s+)*-(?:c|e)\s", RegexOptions.Compiled);
@@ -1260,6 +1354,10 @@ namespace Malx_AI.Agent
             if (string.IsNullOrWhiteSpace(command))
                 return string.Empty;
 
+            // bash and zsh get the text exactly as written.
+            if (!OperatingSystem.IsWindows())
+                return command;
+
             string trimmed = command.Trim();
 
             // Match outer shell wrappers like:
@@ -1300,8 +1398,13 @@ namespace Malx_AI.Agent
             return false;
         }
 
-        private static void TryKill(Process process)
+        private static void TryKill(Process process, PosixRun? posix)
         {
+            if (posix != null)
+            {
+                posix.Kill(process);
+                return;
+            }
             try
             {
                 if (!process.HasExited)

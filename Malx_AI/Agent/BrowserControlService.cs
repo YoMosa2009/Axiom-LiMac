@@ -425,6 +425,10 @@ namespace Malx_AI.Agent
 
         private static async Task<AgentToolResult> RunInstallerProcessAsync(string fileName, string arguments, string workingDirectory, CancellationToken token)
         {
+            // .exe, .msi and winget are Windows installers. Elsewhere a file of that name could be anything, run outside the sandbox.
+            if (!OperatingSystem.IsWindows())
+                return AgentToolResult.Fail("Installers cannot be run on this system. Give the user the steps instead.");
+
             try
             {
                 var startInfo = new ProcessStartInfo

@@ -22,7 +22,8 @@ namespace Malx_AI.Agent
             ConversationEvidence.ToolDefinition,
             Define(
                 AgentToolNames.RunCommand,
-                "Run a shell command on the user's Windows computer through PowerShell and return its output. "
+                AgentShellHost.ForSystem("Run a shell command on the user's Windows computer through PowerShell and return its output. ",
+                    $"Run a shell command on the user's {AgentShellHost.SystemName} computer through {AgentShellHost.ShellName} and return its output. ")
                 + "Use this for anything the other tools do not cover: launching programs, git, build tools, package managers, system queries. "
                 + "Set background='true' with wake_seconds for long-running servers/builds/installs.",
                 ("command", "string", "The exact command line to run.", true),
@@ -78,9 +79,9 @@ namespace Malx_AI.Agent
 
             Define(
                 AgentToolNames.StartBackgroundTask,
-                "Start a PowerShell command in the background so you can keep working OR pause/sleep until wake_seconds or completion. "
+                "Start a " + AgentShellHost.ForSystem("PowerShell", AgentShellHost.ShellName) + " command in the background so you can keep working OR pause/sleep until wake_seconds or completion. "
                 + "Choose wake_seconds deliberately based on how long you expect the command to run.",
-                ("command", "string", "The PowerShell command to run in the background.", true),
+                ("command", "string", "The " + AgentShellHost.ForSystem("PowerShell", AgentShellHost.ShellName) + " command to run in the background.", true),
                 ("wake_seconds", "integer", "Seconds you choose before Axiom wakes you to check progress (1 to 3600).", true),
                 ("wait", "string", "Optional 'true' to sleep/pause now until the task finishes or wake_seconds expires; 'false' (default) returns immediately so you can do other work while notified later.", false),
                 ("title", "string", "Short human-readable task title shown in the UI.", false),

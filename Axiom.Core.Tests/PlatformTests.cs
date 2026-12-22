@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Axiom.Core.Tests;
 
+[Collection(SandboxTests.Switch)]
 public sealed class PlatformTests
 {
     private const string Key = "test-key-not-real-123";
