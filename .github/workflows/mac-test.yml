@@ -1,5 +1,6 @@
 name: Mac test
-# Started by hand only. Builds the unfinished Mac app and tries it on one of GitHub's Macs. Publishes nothing.
+# Started by hand only. Builds the unfinished Mac app and tries it on one of GitHub's Macs, or, with a version, tries a
+# published test build as a visitor would. Publishes nothing.
 on:
   workflow_dispatch:
     inputs:
@@ -7,24 +8,41 @@ on:
         description: Branch or commit to test
         required: true
         type: string
+      version:
+        description: Published test build to download and start instead (1.18.0.5)
+        type: string
+      next:
+        description: Published test build it should then update itself to
+        type: string
 permissions:
   contents: read
 jobs:
   mac:
     runs-on: macos-15
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.version == '' && '["app", "install"]' || '["release"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
+        if: inputs.version == ''
         with:
           dotnet-version: 10.0.x
-      - run: sh scripts/limac/mac-test.sh "$RUNNER_TEMP/results"
+      - run: |
+          if [ "$PART" = release ]; then sh scripts/limac/release-test.sh "$RUNNER_TEMP/results" "$VERSION" "$NEXT"
+          else sh scripts/limac/mac-test.sh "$RUNNER_TEMP/results" "$PART"; fi
+        env:
+          PART: ${{ matrix.part }}
+          VERSION: ${{ inputs.version }}
+          NEXT: ${{ inputs.next }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-test
+          name: mac-test-${{ matrix.part }}
           path: ${{ runner.temp }}/results
           retention-days: 3

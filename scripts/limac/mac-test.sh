@@ -1,13 +1,15 @@
 #!/bin/sh
 # Builds the Mac app and tries it on a Mac that belongs to nobody, such as GitHub's: tests, signature, chat with the fake
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
-OUT=$1; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
+# PART app: the tests and the app itself; PART install: the Canvas attack, updates and a downloaded copy; none: everything.
+OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
 sw_vers; uname -m
 
 MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; } # SECONDS COMMAND: macOS has no timeout command
+if [ "$PART" != install ]; then
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
 TESTS=$(ls Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
 # First only the question whether the clean-up after a command would find the right process. When it would not, the tests
@@ -17,6 +19,7 @@ cat "$OUT/probe.txt"; SKIP=""
 [ $PROBE = 0 ] || { SKIP="-class- Axiom.Core.Tests.SandboxTests"; echo "== PROBE FAILED: sandbox tests left out"; }
 echo "== core tests"; limit 270 dotnet "$TESTS" $SKIP > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"
 grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
+fi
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
 python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script osx-arm64 >> "$OUT/packages.txt" 2>&1
 cat "$OUT/packages.txt"
@@ -40,6 +43,7 @@ watch_until() { # DATA TEXT SECONDS
   done
 }
 
+if [ "$PART" != install ]; then
 DATA=$TOP/chat; mkdir "$DATA"; printf 'one\ntwo\n' > "$TOP/notes.md"
 FEED=http://127.0.0.1:9/none
 cat > "$TOP/chat.txt" <<END
@@ -197,6 +201,8 @@ END
 echo "== Computer Use"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/desktop.txt"; watch_until "$DATA" "wait -> 307" 100; sleep 2; cat "$DATA/dev.log"
 head -c 2000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/desktop-logs"; pkill -x TextEdit
 
+fi
+if [ "$PART" != app ]; then
 # The Canvas attack test, as canvas-attack/run.sh does it on Linux: "full" must count nothing. The -lan runs aim at this
 # machine's own network address, because macOS may treat 127.0.0.1 apart from every other address, and at names that are
 # only ever looked up: a look-up can carry data out too.
@@ -266,5 +272,6 @@ mark 00c3; start "$APP" "$WORK/data" "$WORK/script"; watch_until "$WORK/data" "w
 echo "allowed, not moved in Finder:"; cat "$WORK/data/dev.log"; ps -axo command | grep -m1 "[A]xiom.app/Contents/MacOS/Axiom"; sleep 2; pkill -x Axiom
 mark 01c3; start "$APP" "$WORK/data2" "$WORK/script"; watch_until "$WORK/data2" "wait -> 308" 45
 echo "allowed and moved:"; cat "$WORK/data2/dev.log"; cp -r "$WORK/data2/logs" "$OUT/download-logs"
+fi
 ls ~/Library/Logs/DiagnosticReports 2> /dev/null | grep -i axiom; cp ~/Library/Logs/DiagnosticReports/Axiom* "$OUT/" 2> /dev/null
 kill %1 2> /dev/null; exit 0
