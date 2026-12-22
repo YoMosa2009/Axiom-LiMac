@@ -56,8 +56,9 @@ public sealed class SecretStoreStatusTests
         CancellationToken token = TestContext.Current.CancellationToken;
         var store = new Asking();
         Task<bool> first = Task.Run(() => store.Save("key", "one"), token);
-        while (store.Load("key") != "one") // Only from memory: the store itself has not answered.
+        while (store.IsPersistent) // Asking for the key before it is there would wait for the store too.
             await Task.Delay(10, token);
+        Assert.Equal("one", store.Load("key")); // From memory: the store itself has not answered.
         Assert.False(store.IsPersistent);
         Assert.Contains("not kept yet", store.Status);
 
