@@ -60,6 +60,11 @@ public sealed class WaylandDesktop : IDesktop
 
     public WaylandPermission Permission { get; }
 
+    /// <summary>GNOME's keyboard layout, which limits what can be typed there; unset on other desktops.</summary>
+    internal Func<GnomeKeymap?>? Keymap { get; set; }
+
+    private (GnomeKeymap? Map, int? Layout, long At)? _keymapRead;
+
     /// <summary>For tests: the process behind a name on the accessibility bus.</summary>
     internal Func<string, int>? ProcessOf { get; init; }
 
@@ -73,7 +78,10 @@ public sealed class WaylandDesktop : IDesktop
 
     internal static IDesktop Open(ISecretStore secrets)
         => new WaylandDesktop(DBusAddress.Session, AppDataPaths.Root, Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "", secrets,
-            static (remote, node) => new PipeWireStream(remote, node));
+            static (remote, node) => new PipeWireStream(remote, node))
+        {
+            Keymap = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").Contains("GNOME", StringComparison.OrdinalIgnoreCase) ? GnomeKeymap.Read : null,
+        };
 
     public bool IsAvailable => _address != null;
     public string Status => _address != null
@@ -104,7 +112,7 @@ public sealed class WaylandDesktop : IDesktop
     private async Task<string?> StartAsync(CancellationToken token)
     {
         Finish();
-        (_lost, _lostReason, LostBecause) = (CancellationToken.None, null, null);
+        (_lost, _lostReason, LostBecause, _keymapRead) = (CancellationToken.None, null, null, null);
         if (_address == null)
             return Status;
 
@@ -426,9 +434,61 @@ public sealed class WaylandDesktop : IDesktop
     public bool TypeCharacter(int rune)
     {
         int symbol = rune switch { '\n' => 0xff0d, '\t' => 0xff09, < 0x20 => 0, < 0x100 => rune, _ => 0x01000000 | rune };
+        if (Keymap != null && rune >= 0x20 && Current is { } live)
+        {
+            (GnomeKeymap? map, int? layout) = Layout(live);
+            symbol = KeysymOnGnome(map, layout, rune)
+                ?? throw new ComputerUseRefusedException($"GNOME can type only what the current keyboard layout has, and {GnomeKeymap.Name([rune])} is not on it. "
+                    + "Typing stopped there: that character and everything after it were not typed.");
+        }
         if (!Send(symbol, true))
             return false;
         return Send(symbol, false);
+    }
+
+    /// <summary>Why <paramref name="text"/> cannot be typed whole, naming every character that would be lost; null when it can.</summary>
+    public string? TypingRefusal(string text)
+    {
+        if (Keymap == null || Current is not { } live)
+            return null;
+        (GnomeKeymap? map, int? layout) = Layout(live);
+        int[] missing = text.EnumerateRunes().Select(rune => rune.Value).Where(rune => rune >= 0x20 && KeysymOnGnome(map, layout, rune) == null).Distinct().ToArray();
+        return missing.Length == 0 ? null
+            : $"GNOME can type only what the current keyboard layout has, so nothing was typed. Not on it: {GnomeKeymap.Name(missing)}. "
+                + "Write the text without them, or leave that part to the user.";
+    }
+
+    // Without XWayland the layout cannot be read; plain ASCII is what a Latin layout is sure to have.
+    private static int? KeysymOnGnome(GnomeKeymap? map, int? layout, int rune)
+        => map != null ? map.KeysymFor(rune, layout) : rune < 0x7f ? rune : null;
+
+    // Read once for a run of characters, so that a change of layout is seen at the next text.
+    private (GnomeKeymap?, int?) Layout(Live live)
+    {
+        if (_keymapRead is not { } read || Environment.TickCount64 - read.At > 2000)
+        {
+            (IReadOnlyList<string>? sources, IReadOnlyList<string>? recent) = Task.Run(async () =>
+                (await InputSourcesAsync(live.Bus, "sources").ConfigureAwait(false), await InputSourcesAsync(live.Bus, "mru-sources").ConfigureAwait(false)))
+                .GetAwaiter().GetResult();
+            _keymapRead = read = (Keymap!(), GnomeKeymap.ActiveLayout(sources, recent), Environment.TickCount64);
+        }
+        return (read.Map, read.Layout);
+    }
+
+    private static async Task<IReadOnlyList<string>?> InputSourcesAsync(DBusConnection bus, string key)
+    {
+        try
+        {
+            VariantValue value = await DBusCalls.CallAsync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Settings", "ReadOne", "ss",
+                (ref MessageWriter w) => { w.WriteString("org.gnome.desktop.input-sources"); w.WriteString(key); },
+                static (Message m, object? _) => m.GetBodyReader().ReadVariantValue()).ConfigureAwait(false);
+            return Enumerable.Range(0, value.Count).Select(i => value.GetItem(i).GetItem(0).GetString() + " " + value.GetItem(i).GetItem(1).GetString()).ToList();
+        }
+        catch (Exception ex) when (ex is DBusExceptionBase or TimeoutException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     // ── Axiom's own windows ────────────────────────────────────────────

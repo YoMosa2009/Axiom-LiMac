@@ -389,6 +389,23 @@ public class WaylandTests : IDisposable
         Assert.Equal(sent, _portal.Sent.Count);
     }
 
+    [Fact]
+    public async Task OnGnomeWhatTheLayoutLacksIsNamedAndNotSent()
+    {
+        Start();
+        _accessibility.Add("gedit", Editor, "Notes", active: true);
+        Assert.Null(await Prepare());
+        _desktop.Keymap = () => new GnomeKeymap(12, 14, (key, layout, level) => key == 12 && layout == 0 && level == 0 ? (uint)'e' : 0, keysym => keysym);
+
+        string refusal = _desktop.TypingRefusal("e\u00e9\u00bde")!;
+        Assert.Contains("U+00E9", refusal);
+        Assert.Contains("U+00BD", refusal);
+        Assert.DoesNotContain("U+0065", refusal);
+        var thrown = Assert.Throws<ComputerUseRefusedException>(() => _desktop.TypeCharacter(0xe9));
+        Assert.Contains("U+00E9", thrown.Message);
+        Assert.Empty(_portal.Sent);
+    }
+
     [Theory]
     [InlineData("terminal")]
     [InlineData("password")]

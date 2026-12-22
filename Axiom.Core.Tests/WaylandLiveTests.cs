@@ -315,10 +315,27 @@ public class WaylandLiveTests(ITestOutputHelper output)
 
         await Step("typing", async () =>
         {
-            await input.TypeAsync(Typed, CancellationToken.None);
+            // GNOME types only what its keyboard layout has; the rest has to be named, not lost.
+            string sent = Typed;
+            if (!_plasma && _desktop.TypingRefusal(Typed) is { } cannot)
+            {
+                Check("typing/unavailable-named", cannot.Contains("U+00E9") && cannot.Contains("U+20AC"), cannot);
+                sent = Typed[..Typed.IndexOf('é')];
+            }
+            await input.TypeAsync(sent, CancellationToken.None);
             await Task.Delay(800);
-            Check("typing/arrives", State()?.text == Typed, $"sent '{Typed}', the field holds '{State()?.text}'");
+            Check("typing/arrives", State()?.text == sent, $"sent '{sent}', the field holds '{State()?.text}'");
+            if (sent == Typed)
+                return;
+            string? refused = null;
+            try { await input.TypeAsync(Typed[sent.Length..], CancellationToken.None); }
+            catch (ComputerUseRefusedException ex) { refused = ex.Message; }
+            await Task.Delay(500);
+            Check("typing/unavailable-refused", refused?.Contains("U+00E9") == true && State()?.text == sent, $"{refused ?? "no refusal"}; the field holds '{State()?.text}'");
         });
+
+        if (!_plasma)
+            await Step("typing-german-layout", () => GermanLayout(input));
 
         await Step("click", async () =>
         {
@@ -375,6 +392,30 @@ public class WaylandLiveTests(ITestOutputHelper output)
         await Step("portal-window", () => PortalWindow(input));
         _desktop.Finish();
         NothingWorks("after-finish", State()!);
+    }
+
+    // A layout with keys of its own keysyms (the euro sign) and ones behind AltGr, beside the language's layout GNOME adds.
+    private async Task GermanLayout(DesktopInput input)
+    {
+        const string Text = "zy\u00fc\u00df@\u20ac";
+        var (code, said) = await Run("gsettings", "set", "org.gnome.desktop.input-sources", "sources", "[('xkb', 'de')]");
+        if (code != 0)
+            throw new InvalidOperationException(said);
+        try
+        {
+            await Task.Delay(3000);
+            string before = State()!.text;
+            string? cannot = _desktop.TypingRefusal(Text);
+            if (cannot == null)
+                await input.TypeAsync(Text, CancellationToken.None);
+            await Task.Delay(800);
+            Check("typing-german-layout/arrives", State()?.text == before + Text, $"sent '{Text}', the field holds '{State()?.text}'; {cannot}");
+        }
+        finally
+        {
+            await Run("gsettings", "reset", "org.gnome.desktop.input-sources", "sources");
+            await Task.Delay(3000);
+        }
     }
 
     // The desktop's own search and run dialog take what is typed and run it: nothing may be sent into them.
@@ -456,6 +497,12 @@ public class WaylandLiveTests(ITestOutputHelper output)
         }
     }
 
+    private async Task<(int Code, string Text)> Stop()
+    {
+        await Screenshot("04-sharing.png");
+        return await Python("stop", _plasma ? "kde" : "gnome");
+    }
+
     // A whole Computer Use run with a stand-in model, ended with the desktop's own control while it waits for the model.
     private async Task EndOfSharing()
     {
@@ -464,6 +511,7 @@ public class WaylandLiveTests(ITestOutputHelper output)
         string final = "", stopped = "the model was never asked";
         bool byDesktop = false;
         Task? answering = null;
+        Task<(int Code, string Text)>? stopping = null;
         var agent = new ComputerUseAgent(_desktop, views, new FakeEncoder())
         {
             ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, 99, 99, 99, false, "TestProvider")),
@@ -471,10 +519,8 @@ public class WaylandLiveTests(ITestOutputHelper output)
             {
                 if (!payload.StartsWith("[COMPUTER USE GOAL]", StringComparison.Ordinal))
                     return ("no plan", "");
-                await Screenshot("04-sharing.png");
-                var (code, text) = await Python("stop", _plasma ? "kde" : "gnome");
-                stopped = $"exit {code}: {text}";
-                byDesktop = code == 0;
+                // The run can end, with the session, before the program that ended it has returned: it is awaited below.
+                await (stopping ??= Stop());
                 await Task.Delay(TimeSpan.FromSeconds(20), token);
                 return ("", "");
             },
@@ -490,6 +536,12 @@ public class WaylandLiveTests(ITestOutputHelper output)
         await run;
         if (answering != null)
             await answering;
+        if (stopping != null)
+        {
+            var (code, text) = await stopping;
+            stopped = $"exit {code}: {text}";
+            byDesktop = code == 0;
+        }
         Line("INFO", "end/desktop-control", stopped);
         Line("INFO", "end/lost-because", _desktop.LostBecause ?? "the session was not lost");
         Check("end/run-stops-with-the-reason", byDesktop && final.Contains("ended on the desktop") && stop.IsCancellationRequested,
