@@ -35,7 +35,7 @@ fedora)
   case $PART in computer-*) LIST="$LIST gtk3 at-spi2-core pipewire-utils" ;; esac
   case $DESKTOP in
     gnome) LIST="$LIST gnome-shell mutter nautilus python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
-    kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet qca-qt6-ossl xdg-desktop-portal-kde kscreen
+    kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet pam-kwallet qca-qt6-ossl xdg-desktop-portal-kde kscreen
       xorg-x11-server-Xvfb ImageMagick" ;;
     tests) LIST="$LIST nodejs nodejs-npm perl make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
     x11 | attack) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
@@ -53,7 +53,7 @@ fedora)
   case $DESKTOP in
     gnome) LIST="$LIST gnome-shell gjs nautilus mutter-common python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
       [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
-    kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen libkscreen-bin
+    kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libpam-kwallet5 kwalletmanager xdg-desktop-portal-kde kscreen libkscreen-bin
       libqca-qt6-plugins xvfb imagemagick" ;; # QCA: what KWallet encrypts with; recommended, so a real system has it.
     tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
       [ "$ID" = debian ] && LIST="$LIST chromium" ;; # Ubuntu's is only a pointer to a snap.

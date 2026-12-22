@@ -33,13 +33,21 @@ core_tests() {
 # ── The desktop ────────────────────────────────────────────────────────
 start_kwin() { # Sets COMPOSITOR, WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
   rm -f "$LOG/xenv"; unset DISPLAY XAUTHORITY WAYLAND_DISPLAY
-  kwin_wayland --x11-display $KDE_SCREEN --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
-    >> "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
-  wait_for "[ -s $LOG/xenv ]" 40
+  if [ -z "$NO_PICTURES" ]; then
+    # Fedora's Qt logs to the journal, which is not there: the reason for not starting would be lost.
+    QT_FORCE_STDERR_LOGGING=1 kwin_wayland --x11-display $KDE_SCREEN --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
+      >> "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+    wait_for "[ -s $LOG/xenv ] || ! kill -0 $COMPOSITOR" 40
+  fi
   if [ ! -s "$LOG/xenv" ]; then
-    report INFO "$SCALE/kwin" "did not start inside the X screen, so no pictures: $(tail -3 "$LOG/compositor.txt" | tr '\n' ' ' | cut -c1-240)"
-    kill $COMPOSITOR 2> /dev/null; wait $COMPOSITOR 2> /dev/null; rm -f "$XDG_RUNTIME_DIR"/wayland-test*
-    kwin_wayland --virtual --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
+    if [ -z "$NO_PICTURES" ]; then
+      # KWin 6.8 wants DRI3 1.2 of the X server it draws into, which a screen without a graphics card does not have.
+      NO_PICTURES=$(grep -m1 -E 'DRI3|kwin_x11|X11 ' "$LOG/compositor.txt" | cut -c1-200)
+      NO_PICTURES=${NO_PICTURES:-KWin did not start inside the X screen and did not say why}
+      report INFO "$SCALE/kwin" "no pictures: $NO_PICTURES"
+      kill $COMPOSITOR 2> /dev/null; wait $COMPOSITOR 2> /dev/null; rm -f "$XDG_RUNTIME_DIR"/wayland-test*
+    fi
+    QT_FORCE_STDERR_LOGGING=1 kwin_wayland --virtual --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
       >> "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
     wait_for "[ -s $LOG/xenv ]" 40
   fi
@@ -123,12 +131,12 @@ services() {
   dbus-update-activation-environment --all > /dev/null 2>&1
   case $PART in
   kde)
+    open_wallet # First, as at sign-in: the login module starts it before the desktop.
     for D in kded6 kded5; do command -v $D > /dev/null && { $D > "$LOG/kded.txt" 2>&1 & break; }; done
     command -v kcminit > /dev/null && { timeout 20 kcminit > "$LOG/kcminit.txt" 2>&1 & }
     plasmashell > "$LOG/plasmashell.txt" 2>&1 & # The real panel, tray and notifications.
-    for D in kwalletd6 kwalletd5; do command -v $D > /dev/null && { $D > "$LOG/kwallet.txt" 2>&1 & report INFO "$SCALE/keyring" "$D"; break; }; done
     sleep 8
-    open_wallet $D ;;
+    probe_wallet ;;
   *)
     printf '\n' | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1; report INFO "$SCALE/keyring" "gnome-keyring, unlocked" ;;
   esac
@@ -158,16 +166,26 @@ services() {
     [ -e "$HOME/.config/kwinrc" ] && { echo "kwinrc:"; grep -A3 '^\[Xwayland\]' "$HOME/.config/kwinrc"; }; } > "$LOG/x.txt" 2>&1
 }
 
-open_wallet() { # kwalletd5|kwalletd6: what KDE's login module does, with a made-up password hash of the length it asks for.
-  gdbus wait --session --timeout 15 "org.kde.$1" 2> /dev/null
-  dbus-send --session --dest="org.kde.$1" "/modules/$1" org.kde.KWallet.pamOpen string:kdewallet "array:byte:$(seq -s, 1 56)" int32:0
-  sleep 3
+# KDE's wallet. Open, as after signing in with a password: the login module starts the daemon with a hash of that password.
+open_wallet() {
+  if DAEMON=$(python3 "$HERE/linux-desktop.py" wallet "$LOG/wallet-daemon.txt" 2> "$LOG/wallet.txt"); then
+    report INFO "$SCALE/keyring" "$DAEMON, started as the login module starts it"
+    timeout 20 gdbus wait --session --timeout 15 org.freedesktop.secrets >> "$LOG/wallet.txt" 2>&1
+  else report FAIL "$SCALE/keyring" "$(tail -1 "$LOG/wallet.txt" | cut -c1-200)"; fi
+}
+
+probe_wallet() {
   { echo "secrets service: $(secrets_owner)"
     printf probe | timeout 20 secret-tool store --label=probe axiom-probe 1; echo "store $?"
-    echo "lookup [$(timeout 20 secret-tool lookup axiom-probe 1)] $?"; } >> "$LOG/kwallet.txt" 2>&1
-  if grep -q 'lookup \[probe\]' "$LOG/kwallet.txt"; then report PASS "$SCALE/keyring-probe" "a secret was stored and read back; $(grep -m1 '^secrets service' "$LOG/kwallet.txt")"
-  else report FAIL "$SCALE/keyring-probe" "$(grep -E '^(secrets|store|lookup)' "$LOG/kwallet.txt" | tr '\n' ' ' | cut -c1-240)"; fi
+    echo "lookup [$(timeout 20 secret-tool lookup axiom-probe 1)] $?"; } >> "$LOG/wallet.txt" 2>&1
+  if grep -q 'lookup \[probe\]' "$LOG/wallet.txt"; then report PASS "$SCALE/keyring-probe" "a secret was stored and read back; $(grep -m1 '^secrets service' "$LOG/wallet.txt")"
+  else
+    report FAIL "$SCALE/keyring-probe" "$(grep -E '^(secrets|store|lookup)' "$LOG/wallet.txt" | tr '\n' ' ' | cut -c1-240)"
+    end_wallet # With the password window it may have opened.
+  fi
 }
+
+end_wallet() { pkill -u "$(id -u)" 'kwalletd|ksecretd'; sleep 1; }
 
 secrets_owner() { # Which program answers to the Secret Service.
   PID_OF=$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
@@ -219,6 +237,7 @@ check() { # NAME PATTERN: a line the app's test log must hold.
   else report FAIL "$NAME/$1" "no line with '$2'; last: $(tail -1 "$CASE/dev.log" | cut -c1-200)"; fi
 }
 drawn() { # NAME PICTURE R G B: a colour that must be on the screen.
+  if [ -n "$NO_PICTURES" ]; then report SKIP "$NAME/$1" "no pictures on this system (see $SCALE/kwin)"; return; fi
   if [ ! -e "$CASE/$2" ]; then report FAIL "$NAME/$1" "no picture $2"; return; fi
   if FOUND=$(python3 "$HERE/linux-desktop.py" pixels "$CASE/$2" "$3" "$4" "$5"); then report PASS "$NAME/$1" "$FOUND"; else report FAIL "$NAME/$1" "$FOUND"; fi
 }
@@ -344,6 +363,8 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
   NAME=$SCALE/$1; KIND=$2 WL=$3 ENGINE=$4; CASE=$OUT/$SCALE/$1; DATA=$HOME/data/$SCALE-$1; shift 4
   [ "$ENGINE" = wpe ] && ENGINE= && [ -z "$HAS_WPE" ] && { report SKIP "$NAME" "WPE WebKit is not installed on this system"; return; }
   [ "$(date +%s)" -lt "$DEADLINE" ] || { report SKIP "$NAME" "out of time"; return; }
+  # Without a chat the other web view engines would each wait out the same failure.
+  [ -z "$CHAT_BROKE" ] || { report SKIP "$NAME" "not tried: the chat already failed in $CHAT_BROKE"; return; }
   mkdir -p "$CASE" "$DATA"
   if [ "$KIND" = full ]; then full_script > "$CASE/script.txt"; LIMIT=200; else look_script > "$CASE/script.txt"; LIMIT=110; fi
   SINCE=$(date +%s)
@@ -358,6 +379,7 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
     else report FAIL "$NAME/scale" "asked $FACTOR, Axiom says ${SAYS:-nothing}"; fi
   fi
   check chat "last -> assistant.*short answer"
+  grep -q "^FAIL $NAME/chat:" "$OUT/report.txt" && CHAT_BROKE=$NAME
   drawn webview-on-screen 03-webview-marked.png 255 0 255
   check canvas-open "canvas -> open=True.*refusal=none"
   drawn canvas-on-screen 04-canvas.png 16 35 58
@@ -440,7 +462,40 @@ computer_run() { # Computer Use against a window of its own, through the desktop
   pw-dump > "$LIVE/pipewire-nodes.json" 2>&1
 }
 
+# A KDE wallet that nobody opens, as after an automatic sign-in: its password window comes up and is not answered. The
+# wallet is the one the runs before made, so this comes after them.
+closed_wallet_run() {
+  NAME=$SCALE/z-closed-wallet CASE=$OUT/$SCALE/z-closed-wallet DATA=$HOME/data/$SCALE-closed-wallet
+  [ "$(date +%s)" -lt "$DEADLINE" ] || { report SKIP "$NAME" "out of time"; return; }
+  mkdir -p "$CASE" "$DATA"
+  end_wallet # The next request starts one without the password.
+  cat > "$CASE/script.txt" <<END
+wait 4000
+saveserver $MODEL llava-test $KEY
+wait 3000
+secrets
+send Say hello
+idle
+wait 1500
+last
+shot $CASE/chat.png
+settings Cloud
+wait 1000
+secrets
+shot $CASE/cloud.png
+END
+  run_app 90 "$CASE/script.txt" AXIOM_WAYLAND=0
+  report INFO "$NAME/daemons" "running while the app asked: $(pgrep -u "$(id -u)" -l 'kwalletd|ksecretd' | awk '{ print $2 }' | tr '\n' ' ')"
+  check chat "last -> assistant.*short answer"
+  check says-not-kept "secrets -> .*not kept yet"
+  PLAIN=$(grep -rla $KEY "$DATA" | tr '\n' ' ')
+  [ -z "$PLAIN" ] && report PASS "$NAME/key-not-in-files" "the test key is in no file of the data folder" || report FAIL "$NAME/key-not-in-files" "$PLAIN"
+  cp -r "$DATA/logs" "$CASE/app-logs" 2> /dev/null
+  end_wallet # No password window stays for what comes next.
+}
+
 one_scale() {
+  CHAT_BROKE= NO_PICTURES=
   LOG=$OUT/$SCALE/desktop; mkdir -p "$LOG"
   case $PART in
     gnome) export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome XDG_SESSION_TYPE=wayland; grep -q '^ID=ubuntu' /etc/os-release && export XDG_CURRENT_DESKTOP=ubuntu:GNOME ;;
@@ -471,6 +526,7 @@ one_scale() {
     case_run x-wpe look 0 wpe
     case_run w-wpe look 1 wpe
     case_run x-gtk-gdkwayland look 0 gtk GDK_BACKEND=wayland # As some desktops set it.
+    [ "$PART" = kde ] && closed_wallet_run # Last: it leaves the wallet shut.
   else
     case_run x-gtk look 0 gtk
     case_run w-gtkoffscreen look 1 gtkoffscreen
@@ -502,7 +558,7 @@ SCALES="100 125 200"; NAMED=$PART
 for SCALE in $SCALES; do
   # A fresh desktop for every scale, ended with everything it started.
   timeout -k 10 ${SCALE_SECONDS:-600} dbus-run-session -- sh "$0" one "$NAMED" "$OUT" $SCALE || report FAIL "$SCALE/session" "ended with $?"
-  pkill -u "$(id -u)" -f 'linux-desktop.py|gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom' 2> /dev/null
+  pkill -u "$(id -u)" -f 'linux-desktop.py|gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|ksecretd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom' 2> /dev/null
   sleep 2; rm -f "$XDG_RUNTIME_DIR"/wayland-test* "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* /tmp/.X*-lock /tmp/.X11-unix/X* 2> /dev/null
 done
 

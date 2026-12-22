@@ -5,7 +5,9 @@
   drop X Y FILE              drags FILE from this X11 program onto the window at screen point X, Y (the XDND protocol,
                              with no mouse or keyboard input)
   pixels FILE R G B          how much of a picture has this colour, and where
-  resample IN OUT            a WAV file as 16 kHz mono 16-bit, for the speech engine's test"""
+  resample IN OUT            a WAV file as 16 kHz mono 16-bit, for the speech engine's test
+  wallet LOG                 KDE: starts the wallet's daemon the way the login module (pam_kwallet5) does at sign-in, with a
+                             made-up password, so the wallet is open. Only in a throwaway container: it makes the wallet"""
 import os, sys, time
 
 
@@ -145,6 +147,51 @@ def resample(source, target):
         sound.writeframes(out.tobytes())
 
 
+def wallet(log):
+    """What pam_kwallet5 does (plasma/kwallet-pam, pam_kwallet.c): a salt beside the wallets, the password hashed with it,
+    the daemon started with that hash in a pipe, and the session's variables sent to its socket."""
+    import glob, hashlib, re, shutil, socket, subprocess
+    if not (os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")):
+        raise SystemExit("refusing: this is not a container")
+    daemon = None
+    for module in glob.glob("/usr/lib*/security/pam_kwallet5.so") + glob.glob("/usr/lib/*/security/pam_kwallet5.so"):
+        found = re.search(rb"(/[\w./+-]+/(?:ksecretd|kwalletd6))\x00", open(module, "rb").read())
+        if found:
+            daemon = found.group(1).decode()
+            break
+    if not daemon or not os.path.exists(daemon):
+        print(f"no login module, or the daemon it names is missing ({daemon})", file=sys.stderr)
+        daemon = shutil.which("ksecretd") or shutil.which("kwalletd6")
+    if not daemon:
+        raise SystemExit("no wallet daemon")
+    folder = os.path.expanduser("~/.local/share/kwalletd")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    salt_file = os.path.join(folder, "kdewallet.salt")
+    if not os.path.exists(salt_file):
+        with open(salt_file, "wb") as file:
+            file.write(os.urandom(56))
+        os.chmod(salt_file, 0o600)
+    key = hashlib.pbkdf2_hmac("sha512", b"made-up-login-password", open(salt_file, "rb").read(), 50000, 56)
+    path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "kwallet5.socket")
+    if os.path.exists(path):
+        os.unlink(path)
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen(1)
+    read_end, write_end = os.pipe()
+    environment = dict(os.environ, PAM_KWALLET5_LOGIN=path, QT_FORCE_STDERR_LOGGING="1", QT_LOGGING_RULES="kf.wallet.*=true")
+    with open(log, "a") as output:
+        subprocess.Popen([daemon, "--pam-login", str(read_end), str(server.fileno())], pass_fds=(read_end, server.fileno()),
+                         env=environment, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True)
+    os.write(write_end, key)
+    os.close(write_end)
+    client = socket.socket(socket.AF_UNIX)
+    client.connect(path)
+    client.sendall("".join(f"{name}={value}\n" for name, value in environment.items() if "\n" not in value and len(name) + len(value) < 990).encode())
+    client.close()
+    print(os.path.basename(daemon))
+
+
 what, args = sys.argv[1], sys.argv[2:]
 if what == "shot":
     shot(*args)
@@ -158,5 +205,7 @@ elif what == "pixels":
     pixels(args[0], *map(int, args[1:]))
 elif what == "resample":
     resample(*args)
+elif what == "wallet":
+    wallet(*args)
 else:
     raise SystemExit(__doc__)
