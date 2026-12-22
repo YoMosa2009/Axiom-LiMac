@@ -48,8 +48,10 @@ public sealed class CanvasView : UserControl
             _adapter = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _guard = null;
         };
-        // The one page the app puts here is the only one this view ever shows.
-        web.NavigationStarted += (_, e) => e.Cancel = !(_loading && e.Request is null or { Scheme: "about" });
+        // The one page the app puts here, and the frame inside it, are all this view ever shows. The engine asks about
+        // the frame too, on WebKitGTK after the page is already there; refusing it then leaves the canvas blank.
+        web.NavigationStarted += (_, e) =>
+            e.Cancel = !(e.Request is { AbsoluteUri: "about:srcdoc" } || _loading && e.Request is null or { Scheme: "about" });
         web.NavigationCompleted += (_, e) =>
         {
             _loading = false;
