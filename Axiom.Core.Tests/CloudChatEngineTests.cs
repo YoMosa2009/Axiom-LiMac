@@ -8,10 +8,10 @@ namespace Axiom.Core.Tests;
 
 public sealed class CloudChatEngineTests
 {
-    private static CloudChatEngine EngineFor(FakeChatServer server)
+    private static CloudChatEngine EngineFor(FakeChatServer server, string model = "test-model")
     {
         var service = new OpenRouterChatService();
-        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", "test-model", contextWindowTokens: 8192);
+        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", model, contextWindowTokens: 8192);
         return new CloudChatEngine(service) { ModelId = OpenRouterChatService.CustomEndpointModelId };
     }
 
@@ -24,7 +24,7 @@ public sealed class CloudChatEngineTests
         using var server = new FakeChatServer(new Reply(["Hello ", "**world**"]));
         var messages = new ObservableCollection<ChatMessage> { new("user", "Hi") };
 
-        await EngineFor(server).SendAsync(messages, default);
+        await EngineFor(server).SendAsync(messages, [], default);
 
         ChatMessage reply = Assert.Single(messages, message => message.Role == "assistant");
         Assert.Equal("Hello **world**", reply.Content);
@@ -40,7 +40,7 @@ public sealed class CloudChatEngineTests
         using var server = new FakeChatServer(new Reply(["One, two,"], Finish: "length"), new Reply([" three."]));
         var messages = new ObservableCollection<ChatMessage> { new("user", "Count") };
 
-        await EngineFor(server).SendAsync(messages, default);
+        await EngineFor(server).SendAsync(messages, [], default);
 
         Assert.Equal("One, two, three.", messages[^1].Content);
         Assert.Equal(2, server.Requests.Count);
@@ -53,7 +53,7 @@ public sealed class CloudChatEngineTests
         using var stop = new CancellationTokenSource();
         var messages = new ObservableCollection<ChatMessage> { new("user", "Go") };
 
-        Task sending = EngineFor(server).SendAsync(messages, stop.Token);
+        Task sending = EngineFor(server).SendAsync(messages, [], stop.Token);
         for (int i = 0; i < 200 && (messages.Count < 2 || messages[1].Content.Length == 0); i++)
             await Task.Delay(25);
         stop.Cancel();
@@ -70,7 +70,7 @@ public sealed class CloudChatEngineTests
         using var server = new FakeChatServer(Enumerable.Repeat(new Reply([], Status: 400), 5).ToArray());
         var messages = new ObservableCollection<ChatMessage> { new("user", "Go") };
 
-        await Assert.ThrowsAnyAsync<Exception>(() => EngineFor(server).SendAsync(messages, default));
+        await Assert.ThrowsAnyAsync<Exception>(() => EngineFor(server).SendAsync(messages, [], default));
 
         Assert.Equal("user", Assert.Single(messages).Role);
     }
@@ -79,7 +79,7 @@ public sealed class CloudChatEngineTests
     public async Task WithoutAKeyNothingIsSent()
     {
         var messages = new ObservableCollection<ChatMessage> { new("user", "Go") };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new CloudChatEngine(new OpenRouterChatService()).SendAsync(messages, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new CloudChatEngine(new OpenRouterChatService()).SendAsync(messages, [], default));
         Assert.Single(messages);
     }
 
@@ -95,5 +95,31 @@ public sealed class CloudChatEngineTests
         Assert.InRange(kept.Count, 1, 399);
         Assert.StartsWith("turn 399 ", kept[^1].Text);
         Assert.StartsWith($"turn {400 - kept.Count} ", kept[0].Text);
+    }
+
+    [Fact]
+    public async Task AttachedFilesReachTheModel()
+    {
+        using var server = new FakeChatServer(new Reply(["Yes."]), new Reply(["No."]));
+        CloudChatEngine engine = EngineFor(server, "llava-test");
+        ChatDocumentAttachment[] files =
+        [
+            new() { Name = "notes.txt", Content = "The code word is walrus.", FileSizeBytes = 24 },
+            new() { Name = "cat.png", Kind = "image", MimeType = "image/png", Base64Data = "AAAA", Content = "Image", FileSizeBytes = 3 },
+        ];
+        var messages = new ObservableCollection<ChatMessage> { new("user", "What is in the first attached image?") };
+        await engine.SendAsync(messages, files, default);
+
+        string system = server.Requests[0].GetProperty("messages")[0].GetProperty("content").ToString();
+        Assert.Contains("The code word is walrus.", system);
+        Assert.Contains("cat.png", system);
+        string user = server.Requests[0].GetProperty("messages")[1].GetProperty("content").GetRawText();
+        Assert.Contains("data:image/png;base64,AAAA", user);
+
+        // A model that cannot see gets the names only, and is told so.
+        engine = EngineFor(server);
+        await engine.SendAsync(new ObservableCollection<ChatMessage> { new("user", "And now?") }, files, default);
+        Assert.DoesNotContain("AAAA", server.Requests[1].GetRawText());
+        Assert.Contains("no vision support", server.Requests[1].GetRawText());
     }
 }

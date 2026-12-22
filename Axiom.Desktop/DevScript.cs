@@ -56,6 +56,12 @@ internal static class DevScript
                 window.FindControl<TextBox>("Input")!.Text = argument;
                 _ = window.SendAsync();
                 return "sent";
+            case "attach": // Paths, separated by spaces.
+                await window.AttachFilesAsync(argument.Split(' '));
+                return window.Session.Chats.Current.AttachedDocuments.Count + " files, tray " + window.FindControl<WrapPanel>("Tray")!.Children.Count;
+            case "paste": // With the clipboard the test filled.
+                window.FindControl<TextBox>("Input")!.Paste();
+                return "pasting";
             case "action": // name index: a button under a message, by its place in the chat
                 string[] action = argument.Split(' ');
                 _ = window.RunMessageActionAsync(action[0], window.Session.Chats.Current.Messages[int.Parse(action[1])]);

@@ -1,3 +1,4 @@
+using static Malx_AI.ChatDocumentContext;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -183,27 +184,6 @@ namespace Malx_AI
                 CloudCompletionTokens = message.CloudCompletionTokens,
                 CloudTotalTokens = message.CloudTotalTokens
             };
-        }
-
-        /// <summary>
-        /// How many tokens to reserve for the model's reply on the LOCAL path. On a small
-        /// context window (common when a big model is squeezed onto limited VRAM) a fixed
-        /// 2,048-token reserve leaves almost nothing for an attached document — the document
-        /// budget then collapses to its floor and the model sees only a sliver of the file.
-        /// When a document is attached we deliberately trade some reply headroom for document
-        /// room: a "summarize this file" answer is short, but it must actually see the file.
-        /// This is the single source of truth shared by the document budget, the inference
-        /// MaxTokens, and the prompt fit-guards so all three agree.
-        /// </summary>
-        private static int ComputeLocalMaxGenerationTokens(int contextSize, bool documentAttached)
-        {
-            if (contextSize >= 8192)
-                return 2048;
-            if (contextSize >= 6144)
-                return documentAttached ? 1536 : 2048;
-            if (contextSize >= 4096)
-                return documentAttached ? 1024 : 1536;
-            return documentAttached ? 768 : 1024;
         }
 
         private static InferenceParams CreateGenericInferenceParams(int maxTokens, IEnumerable<string> antiPrompts, float temperature, float minP)
@@ -1903,7 +1883,7 @@ namespace Malx_AI
             {
                 if (!IsLikelyConversationFollowUp(currentUserMessage)
                     && !IsCanvasFollowUpTurn(currentUserMessage)
-                    && !ShouldInjectPersistentDocumentContext(currentUserMessage, chatDocuments, sourceMessages)
+                    && !ChatDocumentContext.ShouldInjectPersistentDocumentContext(currentUserMessage, chatDocuments, sourceMessages)
                     && !ContainsExplicitWebSearchRequest(currentUserMessage))
                 {
                     HashSet<string> currentWords = ExtractSignificantWords(currentUserMessage);
@@ -3396,7 +3376,7 @@ namespace Malx_AI
                     AttachedDocumentMemory = BuildAttachedDocumentMemoryBlock(userMsg),
                     AttachmentReferenceNote = AttachmentReferenceResolver.BuildResolutionBlock(
                         userMsg,
-                        BuildChatAttachmentIndex(_chatDocuments)),
+                        ChatDocumentContext.BuildChatAttachmentIndex(_chatDocuments)),
                     DocumentContext = BuildPersistentDocumentContextBlock(userMsg, isCloudMode),
                     HasVisionAttachmentForCloudTurn = HasVisionAttachmentForCloudTurn(),
                     // Local and cloud draw from different models' context windows -- using the

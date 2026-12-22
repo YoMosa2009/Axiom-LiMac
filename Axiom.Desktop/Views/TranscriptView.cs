@@ -172,7 +172,8 @@ public sealed class TranscriptView : UserControl
         RunReveal();
     }
 
-    private TranscriptPage.View Describe(ChatMessage message) => TranscriptPage.Describe(IdOf(message), message);
+    private TranscriptPage.View Describe(ChatMessage message) => TranscriptPage.Describe(IdOf(message), message,
+        message.AttachedImageSources.Count == 0 ? null : message.AttachedImageSources.Select(Pictures.PageSource).Where(source => source.Length > 0).ToList());
 
     private void OnMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {

@@ -142,4 +142,35 @@ public sealed class ChatTests
         chats.Delete(first);
         Assert.Empty(Directory.GetFiles(folder, "branches_*"));
     }
+
+    [Fact]
+    public async Task FilesGoWithTheNextMessageAndStayInTheChat()
+    {
+        string folder = TestSetup.NewFolder(), source = TestSetup.NewFolder();
+        string text = Path.Combine(source, "notes.md"), picture = Path.Combine(source, "dot.png"), pdf = Path.Combine(source, "paper.PDF");
+        File.WriteAllText(text, "# Notes\nBuy milk.");
+        File.WriteAllBytes(picture, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4).AddText("Hello from a PDF", 12, new UglyToad.PdfPig.Core.PdfPoint(40, 700), builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica));
+        File.WriteAllBytes(pdf, builder.Build());
+        var chats = new ChatLibrary(folder);
+        chats.StartNew();
+        foreach (string file in new[] { text, picture, pdf, text })
+            chats.Attach([(await ChatAttachmentImportService.ImportAsync(file)).Attachment]);
+
+        Assert.Equal(["dot.png", "paper.PDF", "notes.md"], chats.Current.AttachedDocuments.Select(file => file.Name));
+        Assert.Contains("Hello from a PDF", chats.Current.AttachedDocuments[1].Content);
+        Assert.True(chats.HasPendingFiles);
+        chats.RemoveFile(chats.Current.AttachedDocuments[1]);
+        chats.AddUserMessage(string.Empty);
+        Assert.False(chats.HasPendingFiles);
+
+        var reopened = new ChatLibrary(folder);
+        reopened.OpenLatest();
+        Assert.Equal(["dot.png", "notes.md"], reopened.Current.AttachedDocuments.Select(file => file.Name));
+        ChatMessage message = Assert.Single(reopened.Current.Messages);
+        Assert.Equal("Analyze the attached image(s).", message.Content);
+        Assert.StartsWith("data:image/png;base64,", Assert.Single(message.AttachedImageSources));
+        Assert.False(reopened.HasPendingFiles);
+    }
 }

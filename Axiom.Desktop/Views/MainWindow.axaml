@@ -82,6 +82,7 @@
                 <TextBlock x:Name="QuoteText" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource DarkSecondaryBrush}" />
               </DockPanel>
             </Border>
+            <WrapPanel x:Name="Tray" IsVisible="False" Margin="14,12,14,-4" />
             <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14" PlaceholderText="Ask anything" AutomationProperties.Name="Message" />
             <DockPanel Margin="8,2,8,8">
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
@@ -97,7 +98,7 @@
                 <Button x:Name="SendButton" Classes="square" Theme="{StaticResource AccentButton}" CornerRadius="15" Margin="6,0,0,0" ToolTip.Tip="Send" AutomationProperties.Name="Send"><Path Classes="icon" StrokeThickness="1.8" Data="{StaticResource SendIcon}" /></Button>
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="2">
-                <Button Classes="square" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Attachments are not in this build yet" AutomationProperties.Name="Attach files"><Path Classes="icon" Data="{StaticResource PlusIcon}" /></Button>
+                <Button x:Name="AttachButton" Classes="square" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files"><Path Classes="icon" Data="{StaticResource PlusIcon}" /></Button>
                 <Button Classes="tool" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Skills are not in this build yet"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource SkillsIcon}" /><TextBlock Text="Skills" /></StackPanel></Button>
                 <Button Classes="tool" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Plugins are not in this build yet"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource PluginsIcon}" /><TextBlock Text="Plugins" /></StackPanel></Button>
               </StackPanel>

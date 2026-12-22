@@ -1,3 +1,4 @@
+using static Malx_AI.ChatDocumentContext;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -59,32 +60,8 @@ namespace Malx_AI
             public List<string> ImageDataUrls { get; init; } = new();
         }
 
-        private const int MaxCloudVisionImagesPerTurn = 4;
-
-        /// <summary>
-        /// The images sent with this turn, kept in attach order. Order matters: the user says
-        /// "the 2nd attached image", so image 2 in the payload must be the second image attached,
-        /// not the second-newest. When more images are attached than one turn allows, the most
-        /// recent ones are kept — still in attach order.
-        /// </summary>
         private List<ChatDocumentAttachment> SelectCloudVisionAttachments(IReadOnlyList<ChatDocumentAttachment> chatDocuments)
-        {
-            if (!_openRouterChatService.SupportsImageInput(_selectedOpenRouterModelId))
-                return new List<ChatDocumentAttachment>();
-
-            List<ChatDocumentAttachment> images = (chatDocuments ?? [])
-                .Where(doc => doc.IsImage && !string.IsNullOrWhiteSpace(doc.Base64Data) && !string.IsNullOrWhiteSpace(doc.MimeType))
-                .ToList();
-
-            return images.Count <= MaxCloudVisionImagesPerTurn
-                ? images
-                : images.Skip(images.Count - MaxCloudVisionImagesPerTurn).ToList();
-        }
-
-        private List<string> BuildCloudImageDataUrls(IReadOnlyList<ChatDocumentAttachment> chatDocuments)
-            => SelectCloudVisionAttachments(chatDocuments)
-                .Select(doc => $"data:{doc.MimeType};base64,{doc.Base64Data}")
-                .ToList();
+            => ChatDocumentContext.SelectVisionAttachments(chatDocuments, _openRouterChatService.SupportsImageInput(_selectedOpenRouterModelId));
 
         private bool HasVisionAttachmentForCloudTurn()
         {
@@ -2053,7 +2030,7 @@ namespace Malx_AI
                     SelectedHistoryMessages = selectedHistoryMessages,
                     ConversationHistory = conversationHistory,
                     ThinkingEnabled = thinkingEnabled,
-                    ImageDataUrls = BuildCloudImageDataUrls(uiSnapshot.ChatDocuments)
+                    ImageDataUrls = BuildImageDataUrls(SelectCloudVisionAttachments(uiSnapshot.ChatDocuments))
                 };
             }, token).ConfigureAwait(false);
         }

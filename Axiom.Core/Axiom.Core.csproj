@@ -14,6 +14,7 @@
     <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
     <PackageReference Include="Markdig" Version="0.37.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
   </ItemGroup>
 
   <ItemGroup>
@@ -94,6 +95,10 @@
     <Compile Include="..\Malx_AI\JavaExecutionService.cs" Link="Shared\JavaExecutionService.cs" />
     <Compile Include="..\Malx_AI\JsonPersistenceRecovery.cs" Link="Shared\JsonPersistenceRecovery.cs" />
     <Compile Include="..\Malx_AI\AttachmentReferenceResolver.cs" Link="Shared\AttachmentReferenceResolver.cs" />
+    <Compile Include="..\Malx_AI\AttachmentPreviewItem.cs" Link="Shared\AttachmentPreviewItem.cs" />
+    <Compile Include="..\Malx_AI\ChatAttachmentImportService.cs" Link="Shared\ChatAttachmentImportService.cs" />
+    <Compile Include="..\Malx_AI\ChatDocumentContext.cs" Link="Shared\ChatDocumentContext.cs" />
+    <Compile Include="..\Malx_AI\PdfExtractor.cs" Link="Shared\PdfExtractor.cs" />
     <Compile Include="..\Malx_AI\OllamaStreamChunkConverter.cs" Link="Shared\OllamaStreamChunkConverter.cs" />
     <Compile Include="..\Malx_AI\SkillCanvasDirective.cs" Link="Shared\SkillCanvasDirective.cs" />
     <Compile Include="..\Malx_AI\ArtifactLibraries.cs" Link="Shared\ArtifactLibraries.cs" />

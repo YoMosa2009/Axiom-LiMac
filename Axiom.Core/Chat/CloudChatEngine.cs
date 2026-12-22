@@ -7,7 +7,7 @@ namespace Axiom.Core.Chat;
 
 /// <summary>
 /// One cloud chat turn: builds the request, streams the reply into a <see cref="ChatMessage"/> and settles it.
-/// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app. Not here yet: tools, web search, attachments,
+/// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app. Not here yet: tools, web search,
 /// Skills, connectors, Canvas, and choosing older turns by topic (PORTING.md 2.x).
 /// </summary>
 public sealed class CloudChatEngine(OpenRouterChatService service)
@@ -21,9 +21,10 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
 
     /// <summary>
     /// Sends the last user message in <paramref name="messages"/> and adds the reply to the same list.
+    /// Every file in <paramref name="files"/> stays part of the conversation, also after the turn it came with.
     /// Throws <see cref="InvalidOperationException"/> with a message for the user when the request fails.
     /// </summary>
-    public async Task SendAsync(IList<ChatMessage> messages, CancellationToken token)
+    public async Task SendAsync(IList<ChatMessage> messages, IReadOnlyList<ChatDocumentAttachment> files, CancellationToken token)
     {
         if (!service.HasCredentialForModel(ModelId))
             throw new InvalidOperationException("Add an OpenRouter key or your own server in Settings to start chatting.");
@@ -31,8 +32,11 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
         ChatMessage[] history = messages.ToArray();
         string userText = history.Last(message => message.Role == "user").Content;
         List<OpenRouterMessage> request = BuildHistory(history[..^1]);
-        request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1]), PreserveFullText: true));
-        string systemPrompt = BuildSystemPrompt();
+        files = files.ToArray();
+        List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
+        request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1]), PreserveFullText: true,
+            ImageDataUrls: ChatDocumentContext.BuildImageDataUrls(pictures)));
+        string systemPrompt = await Task.Run(() => AddFiles(BuildSystemPrompt(), userText, history, files, pictures), token);
 
         var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = service.ResolveModelLabel(ModelId), IsThinkingInProgress = true, IsStreaming = true };
         UiThread.Invoke(() => messages.Add(reply));
@@ -108,6 +112,20 @@ public sealed class CloudChatEngine(OpenRouterChatService service)
             Remove(messages, reply);
             throw;
         }
+    }
+
+    /// <summary>True when the chosen model can look at pictures.</summary>
+    public bool SupportsImages => service.SupportsImageInput(ModelId);
+
+    /// <summary>Tells the model which files are attached, which picture is which, and what the documents say.</summary>
+    private string AddFiles(string prompt, string userText, IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatDocumentAttachment> files, IReadOnlyList<ChatDocumentAttachment> pictures)
+    {
+        if (files.Count == 0)
+            return prompt;
+        prompt += "\n\n" + ChatDocumentContext.BuildAttachedDocumentMemoryBlock(files, userText, imagesAreVisible: pictures.Count > 0);
+        prompt = CloudChatPrompts.AppendSystemInstruction(prompt, AttachmentReferenceResolver.BuildVisionOrderNote(pictures.Select(picture => picture.Name)));
+        return ChatDocumentContext.AppendAttachedDocumentContextToSystemPrompt(prompt, ChatDocumentContext.BuildPersistentDocumentContextBlock(
+            userText, isCloudMode: true, files, messages, service.GetApproximateContextWindowTokens(ModelId)));
     }
 
     internal string BuildSystemPrompt()

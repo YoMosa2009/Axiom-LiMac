@@ -6,6 +6,8 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -57,6 +59,11 @@ public sealed partial class MainWindow : Window
         StopButton.Click += (_, _) => _reply?.Cancel();
         RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
         BranchBox.SelectionChanged += (_, _) => OpenSelectedBranch();
+        AttachButton.Click += (_, _) => _ = PickFilesAsync();
+        Input.PastingFromClipboard += OnPaste;
+        DragDrop.SetAllowDrop(Composer, true);
+        DragDrop.AddDragOverHandler(Composer, (_, e) => e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
+        DragDrop.AddDropHandler(Composer, (_, e) => _ = AttachFilesAsync(LocalPaths(e.DataTransfer.TryGetFiles())));
         Input.TextChanged += (_, _) => UpdateComposer();
         // Tunnelling, so that Enter sends before the text box turns it into a new line.
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
@@ -211,6 +218,7 @@ public sealed partial class MainWindow : Window
         HeaderTitle.Classes.Set("muted", !named);
         Title = named ? chat.Name + " - Axiom" : "Axiom";
         FillBranches();
+        FillTray();
         Greeting.IsVisible = chat.Messages.Count == 0 && _transcript != null;
         // Hidden rather than covered: a native web view would be drawn over the greeting.
         if (_transcript != null)
@@ -409,18 +417,145 @@ public sealed partial class MainWindow : Window
             AttachQuote(selection);
     }
 
-    private CancellationTokenSource? _status;
+    private readonly Queue<string> _status = new();
 
-    /// <summary>A short message that goes away by itself.</summary>
+    /// <summary>Shows short messages one after another; each goes away by itself.</summary>
     internal async void ShowStatus(string text)
     {
-        _status?.Cancel();
-        CancellationToken token = (_status = new CancellationTokenSource()).Token;
-        StatusText.Text = text;
+        _status.Enqueue(text);
+        if (Status.IsVisible)
+            return;
         Status.IsVisible = true;
-        await Task.Delay(3200, CancellationToken.None);
-        if (!token.IsCancellationRequested)
-            Status.IsVisible = false;
+        while (_status.TryDequeue(out string? next))
+        {
+            StatusText.Text = next;
+            await Task.Delay(3200);
+        }
+        Status.IsVisible = false;
+    }
+
+    // ── Attached files ─────────────────────────────────────────────────────
+
+    /// <summary>The files that go with the next message. Sent ones leave the tray and stay part of the conversation.</summary>
+    private void FillTray()
+    {
+        Tray.Children.Clear();
+        List<ChatDocumentAttachment> files = _session.Chats.Current.AttachedDocuments;
+        IReadOnlyList<AttachmentReferenceEntry> index = ChatDocumentContext.BuildChatAttachmentIndex(files);
+        foreach ((ChatDocumentAttachment file, AttachmentReferenceEntry entry) in files.Zip(index).Where(pair => pair.First.IsPending))
+        {
+            var item = new AttachmentPreviewItem
+            {
+                Number = entry.Number,
+                Name = entry.Name,
+                KindLabel = entry.KindLabel,
+                SizeLabel = ChatDocumentContext.FormatAttachmentSize(file.FileSizeBytes),
+                IsImage = file.IsImage,
+                PositionLabel = entry.PositionLabel,
+                TotalCount = index.Count,
+            };
+            Tray.Children.Add(new AttachmentChip(item, file, Quiet, () => _session.Chats.RemoveFile(file)));
+        }
+        Tray.IsVisible = Tray.Children.Count > 0;
+        UpdateComposer();
+    }
+
+    private async Task PickFilesAsync()
+    {
+        // The Windows list: "name|patterns|name|patterns".
+        string[] filter = ChatDocumentContext.NormalChatAttachmentDialogFilter.Split('|');
+        var types = new List<FilePickerFileType>();
+        for (int i = 0; i + 1 < filter.Length; i += 2)
+        {
+            string[] patterns = filter[i + 1].Split(';');
+            types.Add(patterns is ["*.*"] ? FilePickerFileTypes.All : new FilePickerFileType(filter[i].Split(" (")[0])
+            {
+                // Linux tells "*.pdf" and "*.PDF" apart.
+                Patterns = OperatingSystem.IsLinux() ? patterns.Concat(patterns.Select(pattern => pattern.ToUpperInvariant())).ToList() : patterns,
+            });
+        }
+        await AttachFilesAsync(LocalPaths(await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Attach files", AllowMultiple = true, FileTypeFilter = types })));
+    }
+
+    private static List<string> LocalPaths(IEnumerable<IStorageItem>? items) =>
+        (items ?? []).OfType<IStorageFile>().Select(file => file.TryGetLocalPath()).OfType<string>().ToList();
+
+    internal async Task AttachFilesAsync(IReadOnlyList<string> paths)
+    {
+        ChatSession chat = _session.Chats.Current;
+        var added = new List<ChatDocumentAttachment>();
+        foreach (string path in paths)
+        {
+            try
+            {
+                ChatDocumentAttachment file = (await ChatAttachmentImportService.ImportAsync(path)).Attachment;
+                added.Add(file);
+                int readable = file.IsImage ? int.MaxValue : file.Content.Count(char.IsLetterOrDigit);
+                if (readable < 40)
+                    ShowStatus($"Only {readable} readable characters were found in {file.Name}. It may be a scanned PDF or an unsupported format, so the model may not be able to read it.");
+            }
+            catch (Exception ex)
+            {
+                ShowStatus($"Could not attach {Path.GetFileName(path)}: {ex.Message}");
+            }
+        }
+        if (added.Count == 0)
+            return;
+        if (chat != _session.Chats.Current)
+        {
+            ShowStatus("The files were not attached, because another chat was opened.");
+            return;
+        }
+        _session.Chats.Attach(added);
+        ShowStatus($"Attached: {string.Join(", ", added.Select(file => file.Name))} ({ChatDocumentContext.BuildAttachmentKindSummary(chat.AttachedDocuments)} total)."
+            + (!chat.AttachedDocuments.Any(file => file.IsImage) ? string.Empty
+                : _session.Engine.SupportsImages ? " The selected model can look at images."
+                : " The selected model cannot look at images, so it only gets their names."));
+        Input.Focus();
+    }
+
+    private bool _pastingText;
+
+    private void OnPaste(object? sender, RoutedEventArgs e)
+    {
+        if (_pastingText)
+            return;
+        e.Handled = true;
+        _ = PasteAsync();
+    }
+
+    /// <summary>A copied picture or copied files are attached; anything else is pasted as text.</summary>
+    private async Task PasteAsync()
+    {
+        try
+        {
+            if (Clipboard is { } clipboard)
+            {
+                List<string> files = LocalPaths(await clipboard.TryGetFilesAsync());
+                if (files.Count == 0 && await clipboard.TryGetBitmapAsync() is { } picture)
+                    using (picture)
+                    {
+                        string folder = Path.Combine(AppDataPaths.ChatHistory, "PastedAttachments");
+                        Directory.CreateDirectory(folder);
+                        string path = Path.Combine(folder, $"pasted_image_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..4]}.png");
+                        picture.Save(path, PngBitmapEncoderOptions.Default);
+                        files.Add(path);
+                    }
+                if (files.Count > 0)
+                {
+                    await AttachFilesAsync(files);
+                    return;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"Clipboard paste failed: {ex.Message}");
+            return;
+        }
+        _pastingText = true;
+        try { Input.Paste(); }
+        finally { _pastingText = false; }
     }
 
     // ── Composer ───────────────────────────────────────────────────────────
@@ -439,9 +574,9 @@ public sealed partial class MainWindow : Window
         EffortLabel.Text = EffortName(EffortPreferenceStore.Current);
         SendButton.IsVisible = _reply == null;
         StopButton.IsVisible = _reply != null;
-        SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text);
+        SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _session.Chats.HasPendingFiles;
         GreetingHint.Text = _session.Cloud.HasCredentialForModel(_session.Engine.ModelId)
-            ? "Ask a question to start."
+            ? "Ask a question or attach files with +."
             : "Add an OpenRouter key or your own server in Settings to start.";
     }
 
@@ -474,7 +609,7 @@ public sealed partial class MainWindow : Window
     internal async Task SendAsync()
     {
         string text = Input.Text?.Trim() ?? string.Empty;
-        if (text.Length == 0 || _reply != null || !CheckCanSend())
+        if ((text.Length == 0 && !_session.Chats.HasPendingFiles) || _reply != null || !CheckCanSend())
             return;
         Input.Text = string.Empty;
         if (_quote != null)
@@ -501,7 +636,7 @@ public sealed partial class MainWindow : Window
         UpdateComposer();
         try
         {
-            await _session.Engine.SendAsync(chat.Messages, reply.Token);
+            await _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token);
         }
         catch (Exception ex)
         {

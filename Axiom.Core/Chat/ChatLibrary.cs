@@ -43,7 +43,7 @@ public sealed partial class ChatLibrary
 
     public void StartNew()
     {
-        if (Current.Id > 0 && Current.Messages.Count == 0 && Current.Name == NewChatName)
+        if (Current.Id > 0 && Current.Messages.Count == 0 && Current.AttachedDocuments.Count == 0 && Current.Name == NewChatName)
             return;
         int id = _storage.GetChatIndex().Select(entry => entry.Id).DefaultIfEmpty(0).Max() + 1;
         Current = new ChatSession(NewChatName) { Id = id };
@@ -64,12 +64,41 @@ public sealed partial class ChatLibrary
         return true;
     }
 
-    /// <summary>Adds the user's message to the open chat and names the chat after it when it has no name yet.</summary>
+    /// <summary>True when a file waits to go with the next message.</summary>
+    public bool HasPendingFiles => Current.AttachedDocuments.Any(file => file.IsPending);
+
+    /// <summary>Adds files to the open chat. A file with the same name as an earlier one replaces it.</summary>
+    public void Attach(IEnumerable<ChatDocumentAttachment> files)
+    {
+        foreach (ChatDocumentAttachment file in files)
+        {
+            Current.AttachedDocuments.RemoveAll(old => string.Equals(old.Name, file.Name, StringComparison.OrdinalIgnoreCase));
+            Current.AttachedDocuments.Add(file);
+        }
+        Save(Current);
+    }
+
+    public void RemoveFile(ChatDocumentAttachment file)
+    {
+        if (Current.AttachedDocuments.Remove(file))
+            Save(Current);
+    }
+
+    /// <summary>
+    /// Adds the user's message to the open chat, with the files that wait for it, and names the chat after it when it
+    /// has no name yet. A message may be empty when there are files.
+    /// </summary>
     public void AddUserMessage(string text)
     {
+        List<ChatDocumentAttachment> pending = Current.AttachedDocuments.Where(file => file.IsPending).ToList();
+        List<string> pictures = ChatDocumentContext.BuildImageDataUrls(pending.Where(file => file.IsImage && !string.IsNullOrWhiteSpace(file.Base64Data)).ToList());
+        if (text.Length == 0)
+            text = pictures.Count > 0 ? "Analyze the attached image(s)." : "Analyze the attached file(s).";
+        foreach (ChatDocumentAttachment file in pending)
+            file.IsPending = false;
         if (string.IsNullOrWhiteSpace(Current.Name) || Current.Name == NewChatName || PlaceholderName().IsMatch(Current.Name))
             Current.Name = TitleFor(text);
-        Current.Messages.Add(new ChatMessage("user", text));
+        Current.Messages.Add(new ChatMessage("user", text) { AttachedImageSources = pictures });
         Save(Current);
     }
 

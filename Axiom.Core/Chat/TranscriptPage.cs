@@ -13,12 +13,13 @@ namespace Axiom.Core.Chat;
 public static class TranscriptPage
 {
     /// <summary>One message as the page draws it.</summary>
-    public sealed record View(int Id, string Role, string? Html, string? Text, string Label, string? Status, string? Thinking, string ThinkingLabel, bool Working, bool Pinned = false);
+    public sealed record View(int Id, string Role, string? Html, string? Text, string Label, string? Status, string? Thinking, string ThinkingLabel, bool Working, bool Pinned = false, IReadOnlyList<string>? Pictures = null);
 
     // The default encoder also escapes < > & and line separators, so the result is safe inside a script.
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static View Describe(int id, ChatMessage message)
+    /// <param name="pictures">The message's pictures as data: addresses; the page loads nothing else.</param>
+    public static View Describe(int id, ChatMessage message, IReadOnlyList<string>? pictures = null)
     {
         bool assistant = message.Role == "assistant";
         bool rich = assistant && !message.IsStreaming && !message.PreferPlainTextRendering;
@@ -29,7 +30,7 @@ public static class TranscriptPage
             message.ShouldShowGenerationStatus ? message.GenerationStatusText : null,
             assistant && message.ShouldShowThinkingTrace ? message.FormattedThinkingContent ?? string.Empty : null,
             message.ThinkingTraceSettledLabel,
-            message.IsThinkingTraceWorking, message.IsPinned);
+            message.IsThinkingTraceWorking, message.IsPinned, pictures);
     }
 
     public static string ResetScript(IEnumerable<View> messages) => $"axiom.reset({JsonSerializer.Serialize(messages, Json)})";
@@ -53,7 +54,7 @@ public static class TranscriptPage
             <style>{{MessageHtmlRenderer.BuildStyles()}}</style>
             <style>
             html { overflow-y: auto; } html, body { overflow-x: hidden; }
-            ::-webkit-scrollbar { width: 10px; height: 8px; } ::-webkit-scrollbar-thumb { background: {{theme.BorderStrong}}; border-radius: 5px; border: 2px solid {{theme.Background}}; }
+            ::-webkit-scrollbar { width: 10px; height: 8px; } ::-webkit-scrollbar, ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: {{theme.Background}}; } ::-webkit-scrollbar-thumb { background: {{theme.BorderStrong}}; border-radius: 5px; border: 2px solid {{theme.Background}}; }
             body { background: {{theme.Background}}; font-family: 'Geist', system-ui, sans-serif; cursor: default; }
             pre, code { font-family: 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
             #list { max-width: 720px; margin: 0 auto; padding: 8px 32px 24px; }
@@ -61,6 +62,7 @@ public static class TranscriptPage
             .message.user .bubble { background: {{theme.Surface}}; border: 1px solid {{theme.Border}}; border-radius: 12px; padding: 10px 16px; }
             .message.assistant { margin: 4px 8px 0; padding: 6px 4px; }
             .message.system { text-align: center; color: {{theme.TextSecondary}}; padding: 6px 8px; }
+            .pictures { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; } .pictures img { max-width: 220px; max-height: 160px; border: 1px solid {{theme.Border}}; border-radius: 8px; }
             .plain { white-space: pre-wrap; cursor: text; } .rich { cursor: text; }
             .rich > :last-child { margin-bottom: 0; }
             .actions { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-top: 4px; font-size: 10px; color: {{theme.TextMuted}}; }
@@ -131,7 +133,7 @@ public static class TranscriptPage
             let node = nodes.get(message.id);
             if (!node) { node = make('article'); nodes.set(message.id, node); list.append(node); }
             // A streaming reply only grows: replace its text alone, so a selection elsewhere survives.
-            const plain = node.querySelector(':scope > .plain');
+            const plain = node.querySelector(':scope > .bubble > .plain');
             const key = JSON.stringify([message.html, message.status, message.thinking, message.working, message.label, message.pinned]);
             if (plain && message.html == null && node.dataset.key === key) { plain.textContent = message.text; return; }
             node.dataset.key = key;
@@ -144,7 +146,15 @@ public static class TranscriptPage
               box.append(make('summary', '', message.thinkingLabel), make('div', '', message.thinking)); node.append(box);
             }
             if (message.html != null) { const rich = make('div', 'rich'); rich.innerHTML = message.html; finishRich(rich); node.append(rich); }
-            else node.append(make('div', 'plain bubble', message.text));
+            else {
+              const text = make('div', 'plain', message.text), bubble = make('div', 'bubble');
+              if (message.pictures?.length) {
+                const row = make('div', 'pictures');
+                for (const source of message.pictures) { const picture = make('img'); picture.src = source; picture.alt = 'Attached picture'; row.append(picture); }
+                bubble.append(row);
+              }
+              bubble.append(text); node.append(bubble);
+            }
             if (message.role !== 'system' && !message.status) {
               const actions = make('div', 'actions'), user = message.role === 'user';
               if (message.label) actions.append(make('span', '', message.label));
@@ -154,10 +164,16 @@ public static class TranscriptPage
             }
           }
 
+          // A picture that finishes loading, or a message box that grows, must not leave the newest text out of sight.
+          let following = true, height = innerHeight;
+          addEventListener('scroll', () => { if (innerHeight === height) following = atBottom(); });
+          new ResizeObserver(() => { height = innerHeight; if (following) toBottom(); }).observe(list);
+          addEventListener('resize', () => { height = innerHeight; if (following) toBottom(); });
+
           window.axiom = {
-            reset(messages) { nodes.clear(); opened.clear(); list.replaceChildren(); messages.forEach(draw); toBottom(); },
-            update(messages) { const follow = atBottom(), added = messages.some(m => !nodes.has(m.id)); messages.forEach(draw); if (follow || added) toBottom(); },
-            reveal(id) { for (const [key, node] of nodes) node.classList.toggle('found', key === id); nodes.get(id)?.scrollIntoView({ block: 'center' }); },
+            reset(messages) { nodes.clear(); opened.clear(); list.replaceChildren(); messages.forEach(draw); following = true; toBottom(); },
+            update(messages) { const follow = atBottom(), added = messages.some(m => !nodes.has(m.id)); messages.forEach(draw); if (follow || added) { following = true; toBottom(); } },
+            reveal(id) { following = false; for (const [key, node] of nodes) node.classList.toggle('found', key === id); nodes.get(id)?.scrollIntoView({ block: 'center' }); },
             remove(id) { nodes.get(id)?.remove(); nodes.delete(id); }
           };
           // Links never navigate this page: the app opens them in the default browser.
