@@ -14,7 +14,8 @@ public sealed class ChatTests
         HashSet<string> tested = TestSetup.LinkedSources(Path.Combine(root!, "Malx_AI.Tests", "Malx_AI.Tests.csproj"));
         HashSet<string> shared = TestSetup.LinkedSources(Path.Combine(root!, "Axiom.Core", "Axiom.Core.csproj"));
         Assert.NotEmpty(tested);
-        Assert.Empty(tested.Except(shared, StringComparer.OrdinalIgnoreCase));
+        // ProcessTree has a version of its own here: Axiom.Core/Platform/ProcessTree.cs says why.
+        Assert.Equal(["../Malx_AI/ProcessTree.cs"], tested.Except(shared, StringComparer.OrdinalIgnoreCase));
     }
 
     [Fact]
