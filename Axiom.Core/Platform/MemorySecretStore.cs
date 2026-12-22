@@ -7,6 +7,7 @@ public sealed class MemorySecretStore(string reason) : ISecretStore
 {
     private readonly ConcurrentDictionary<string, string> _values = new(StringComparer.Ordinal);
 
+    internal bool IsEmpty => _values.IsEmpty;
     public bool IsPersistent => false;
     public string Status => reason + " Your key is kept in memory and must be entered again next time.";
 
@@ -51,7 +52,7 @@ public abstract class SystemSecretStore : ISecretStore
             else
                 SaveCore(name, value);
             _memory.Save(name, string.Empty);
-            _failure = null;
+            Succeeded();
             return true;
         }
         catch (SecretStoreException ex)
@@ -69,7 +70,7 @@ public abstract class SystemSecretStore : ISecretStore
         try
         {
             string? value = LoadCore(name);
-            _failure = null;
+            Succeeded();
             return value;
         }
         catch (SecretStoreException ex)
@@ -77,6 +78,14 @@ public abstract class SystemSecretStore : ISecretStore
             _failure = ex.Message;
             return null;
         }
+    }
+
+    // While a key is only in memory, a later request that works (for another key, or one that finds nothing in a locked
+    // store) must not make the status say that it was kept.
+    private void Succeeded()
+    {
+        if (_memory.IsEmpty)
+            _failure = null;
     }
 }
 

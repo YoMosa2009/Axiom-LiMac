@@ -1,52 +1,26 @@
 """What the Linux desktop test does from outside the app (linux-session.sh):
-  shot gnome|kde|x11 FILE    a picture of the whole screen, taken by the compositor (on X11 by the X server)
+  shot gnome|kde|x11 FILE    a picture of the whole screen (GNOME Shell takes it; on X11 and KDE it is read from the X server)
   scale FACTOR               GNOME: the scale of its monitor
   keyboard                   GNOME: gives the seat a keyboard and holds it until stopped (a screenless seat has none)
   drop X Y FILE              drags FILE from this X11 program onto the window at screen point X, Y (the XDND protocol,
                              with no mouse or keyboard input)
   pixels FILE R G B          how much of a picture has this colour, and where
   resample IN OUT            a WAV file as 16 kHz mono 16-bit, for the speech engine's test"""
-import os, sys, threading, time
+import os, sys, time
 
 
 def shot(kind, path):
-    if kind == "x11":
+    if kind in ("x11", "kde"):  # KDE: the screen that KWin draws into (linux-session.sh).
         import subprocess
-        subprocess.run(["import", "-window", "root", path], check=True, timeout=30)
+        screen = ["-display", os.environ["KDE_SCREEN"]] if kind == "kde" else []
+        subprocess.run(["import", *screen, "-window", "root", path], check=True, timeout=30)
         return
     from gi.repository import Gio, GLib
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    if kind == "gnome":
-        done = bus.call_sync("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot", "Screenshot",
-                             GLib.Variant("(bbs)", (False, False, os.path.abspath(path))), None, Gio.DBusCallFlags.NONE, 30000, None)
-        if not done.unpack()[0]:
-            raise SystemExit("GNOME Shell took no picture")
-        return
-    # KWin writes the raw pixels into a pipe and says their shape in its answer.
-    from PIL import Image
-    read, write = os.pipe()
-    data = bytearray()
-
-    def drain():
-        with os.fdopen(read, "rb") as stream:
-            data.extend(stream.read())
-
-    reader = threading.Thread(target=drain)
-    reader.start()
-    handles = Gio.UnixFDList.new()
-    handle = handles.append(write)
-    os.close(write)
-    try:
-        answer, _ = bus.call_with_unix_fd_list_sync("org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", "CaptureActiveScreen",
-                                                    GLib.Variant("(a{sv}h)", ({}, handle)), None, Gio.DBusCallFlags.NONE, 30000, handles, None)
-    finally:
-        del handles  # Its copy of the pipe's end would keep the reader waiting.
-    reader.join(30)
-    result = answer.unpack()[0]
-    size = (result["width"], result["height"])
-    # QImage formats: 4 to 6 are BGRA in memory, 17 and 18 (RGBA8888) are RGBA.
-    order = "RGBA" if result.get("format") in (16, 17, 18) else "BGRA"
-    Image.frombuffer("RGBA", size, bytes(data), "raw", order, result["stride"], 1).convert("RGB").save(path)
+    done = bus.call_sync("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot", "Screenshot",
+                         GLib.Variant("(bbs)", (False, False, os.path.abspath(path))), None, Gio.DBusCallFlags.NONE, 30000, None)
+    if not done.unpack()[0]:
+        raise SystemExit("GNOME Shell took no picture")
 
 
 def scale(wanted):

@@ -28,6 +28,24 @@ core_tests() {
 }
 
 # ── The desktop ────────────────────────────────────────────────────────
+start_kwin() { # Sets COMPOSITOR, WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
+  rm -f "$LOG/xenv"; unset DISPLAY XAUTHORITY WAYLAND_DISPLAY
+  kwin_wayland --x11-display $KDE_SCREEN --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
+    >> "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+  wait_for "[ -s $LOG/xenv ]" 40
+  if [ ! -s "$LOG/xenv" ]; then
+    report INFO "$SCALE/kwin" "did not start inside the X screen, so no pictures: $(tail -3 "$LOG/compositor.txt" | tr '\n' ' ' | cut -c1-240)"
+    kill $COMPOSITOR 2> /dev/null; wait $COMPOSITOR 2> /dev/null; rm -f "$XDG_RUNTIME_DIR"/wayland-test*
+    kwin_wayland --virtual --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
+      >> "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+    wait_for "[ -s $LOG/xenv ]" 40
+  fi
+  export WAYLAND_DISPLAY=wayland-test
+  # shellcheck disable=SC2046
+  [ -s "$LOG/xenv" ] && export $(cat "$LOG/xenv")
+  dbus-update-activation-environment --all > /dev/null 2>&1
+}
+
 start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
   FACTOR=$(awk "BEGIN { print $SCALE / 100 }")
   case $PART in
@@ -65,13 +83,23 @@ start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
     mkdir -p "$HOME/.config"
     printf '[Wallet]\nEnabled=true\nFirst Use=false\n[org.freedesktop.secrets]\napiEnabled=true\n' > "$HOME/.config/kwalletrc"
     printf '#!/bin/sh\nenv | grep -E "^(DISPLAY|XAUTHORITY)=" > %s\nsleep 100000\n' "$LOG/xenv" > "$HOME/xenv.sh"; chmod +x "$HOME/xenv.sh"
-    export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
-    kwin_wayland --virtual --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
-      > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
-    wait_for "[ -s $LOG/xenv ]" 40
-    export WAYLAND_DISPLAY=wayland-test
-    # shellcheck disable=SC2046
-    [ -s "$LOG/xenv" ] && export $(cat "$LOG/xenv") ;;
+    export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
+    # KWin's screenshot service needs a graphics card. So KWin draws into a window that fills a virtual X screen, and the
+    # pictures are taken of that screen.
+    export KDE_SCREEN=:90
+    Xvfb $KDE_SCREEN -screen 0 1920x1080x24 -noreset > "$LOG/xvfb.txt" 2>&1 &
+    wait_for "xdpyinfo -display $KDE_SCREEN" 20
+    start_kwin
+    if [ "$SCALE" != 100 ]; then
+      # As the user would in System Settings, and then signs in again: KWin gives X11 windows wrong sizes until then.
+      OUTPUT=$(KSCREEN_BACKEND_INPROCESS=1 timeout 20 kscreen-doctor -o 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | awk '$1 == "Output:" { print $3; exit }')
+      KSCREEN_BACKEND_INPROCESS=1 timeout 20 kscreen-doctor "output.$OUTPUT.scale.$FACTOR" > "$LOG/scale.txt" 2>&1
+      echo "scale asked $FACTOR for output $OUTPUT: $?" >> "$LOG/scale.txt"
+      sleep 3
+      kill $COMPOSITOR; wait $COMPOSITOR 2> /dev/null; pkill -u "$(id -u)" Xwayland; sleep 2
+      rm -f "$XDG_RUNTIME_DIR"/wayland-test*
+      start_kwin
+    fi ;;
   x11)
     Xvfb :99 -screen 0 1920x1080x24 -noreset > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
     export DISPLAY=:99; wait_for "xdpyinfo" 20
@@ -97,12 +125,7 @@ services() {
     plasmashell > "$LOG/plasmashell.txt" 2>&1 & # The real panel, tray and notifications.
     for D in kwalletd6 kwalletd5; do command -v $D > /dev/null && { $D > "$LOG/kwallet.txt" 2>&1 & report INFO "$SCALE/keyring" "$D"; break; }; done
     sleep 8
-    open_wallet $D
-    # As the user would in System Settings; KWin then tells X11 programs.
-    OUTPUT=$(timeout 20 kscreen-doctor -o 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | awk '$1 == "Output:" { print $3; exit }')
-    timeout 20 kscreen-doctor "output.$OUTPUT.scale.$FACTOR" > "$LOG/scale.txt" 2>&1
-    echo "scale asked $FACTOR for output $OUTPUT: $?" >> "$LOG/scale.txt"
-    sleep 3 ;;
+    open_wallet $D ;;
   *)
     printf '\n' | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1; report INFO "$SCALE/keyring" "gnome-keyring, unlocked" ;;
   esac
@@ -116,12 +139,19 @@ services() {
   pactl load-module module-remap-source source_name=virtmic master=speak.monitor > /dev/null 2>&1
   pactl set-default-source virtmic > /dev/null 2>&1
   { pactl info; pactl list short sources; } > "$LOG/sound.txt" 2>&1
-  # A signed-in desktop has its file portal running before any app asks for it.
+  # A signed-in desktop has its file portal running before any app asks for it, started after the session's variables
+  # were set. One that something here started earlier did not have them, so it is replaced, and its own log is kept.
+  pkill -u "$(id -u)" -f xdg-desktop-portal; sleep 1
+  for DAEMON in /usr/libexec/xdg-desktop-portal /usr/lib/xdg-desktop-portal; do
+    [ -x $DAEMON ] && { $DAEMON -v -r > "$LOG/portal-daemon.txt" 2>&1 & break; }
+  done
+  gdbus wait --session --timeout 15 org.freedesktop.portal.Desktop 2> /dev/null
   { echo "portal FileChooser version:"; timeout 40 gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
       --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.FileChooser version; echo "exit $?"; } > "$LOG/portal.txt" 2>&1
   report INFO "$SCALE/portal" "$(tr '\n' ' ' < "$LOG/portal.txt" | cut -c1-240)"
   dbus-monitor --session "interface='org.freedesktop.portal.FileChooser'" "interface='org.freedesktop.Notifications'" > "$LOG/dbus.txt" 2>&1 &
   { echo "xrdb:"; xrdb -query; echo "X screen:"; xdpyinfo | grep -E 'dimensions|resolution'
+    xprop -root _NET_WORKAREA
     [ -e "$HOME/.config/kwinrc" ] && { echo "kwinrc:"; grep -A3 '^\[Xwayland\]' "$HOME/.config/kwinrc"; }; } > "$LOG/x.txt" 2>&1
 }
 
@@ -244,6 +274,9 @@ shot $CASE/09-settings.png
 settings Connectors
 wait 700
 shot $CASE/10-connectors.png
+settings Cloud
+wait 700
+shot $CASE/10b-cloud.png
 settings close
 page workplace
 wait 2500
@@ -371,6 +404,24 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
   [ -n "$UNSEEN" ] && report FAIL "$NAME/app-errors" "an exception nobody handled: $(echo "$UNSEEN" | cut -c1-240)"
 }
 
+no_keyring_run() { # A desktop whose keyring cannot be reached: Axiom has to say that the key was not kept.
+  NAME=$SCALE/x-no-keyring CASE=$OUT/$SCALE/x-no-keyring DATA=$HOME/data/$SCALE-no-keyring
+  mkdir -p "$CASE" "$DATA"
+  cat > "$CASE/script.txt" <<END
+wait 4000
+saveserver $MODEL llava-test $KEY
+wait 3000
+secrets
+settings Cloud
+wait 1000
+shot $CASE/cloud.png
+END
+  run_app 60 "$CASE/script.txt" AXIOM_WAYLAND=0 DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
+  check says-not-kept "secrets -> .*kept in memory"
+  PLAIN=$(grep -rla $KEY "$DATA" | tr '\n' ' ')
+  [ -z "$PLAIN" ] && report PASS "$NAME/key-not-in-files" "the test key is in no file of the data folder" || report FAIL "$NAME/key-not-in-files" "$PLAIN"
+}
+
 one_scale() {
   LOG=$OUT/$SCALE/desktop; mkdir -p "$LOG"
   case $PART in
@@ -389,7 +440,7 @@ one_scale() {
   # x = Avalonia on X11 (XWayland on a Wayland desktop), w = Avalonia's native Wayland backend.
   # gtk = WebKitGTK in a child window (what most computers get), gtkoffscreen = WebKitGTK drawn by Axiom, wpe = WPE WebKit.
   if [ "$PART" = x11 ]; then
-    if [ "$SCALE" = 100 ]; then case_run x-gtk full 0 gtk; case_run x-gtkoffscreen look 0 gtkoffscreen; case_run x-wpe look 0 wpe
+    if [ "$SCALE" = 100 ]; then case_run x-gtk full 0 gtk; case_run x-gtkoffscreen look 0 gtkoffscreen; case_run x-wpe look 0 wpe; no_keyring_run
     else case_run x-gtk look 0 gtk; case_run x-gtkoffscreen look 0 gtkoffscreen; fi
   elif [ "$SCALE" = 100 ]; then
     case_run x-gtk full 0 gtk

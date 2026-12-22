@@ -130,9 +130,11 @@ public sealed partial class CloudAiPage : UserControl
             SaveServerButton.IsEnabled = true;
         }
         Show();
+        // Said here too: the note about the key store stands by the other key, above.
+        string unkept = session.ServerKey.Length > 0 && !session.Platform.Secrets.IsPersistent ? " " + session.Platform.Secrets.Status : string.Empty;
         if (!works)
         {
-            SetStatus(ServerStatus, "Could not reach endpoint, check URL/key/model", "DangerBrush");
+            SetStatus(ServerStatus, "Could not reach endpoint, check URL/key/model." + unkept, "DangerBrush");
             return;
         }
         // Say whether the context window came from the server or from the fallback.
@@ -142,6 +144,8 @@ public sealed partial class CloudAiPage : UserControl
         SetStatus(ServerStatus, advertised
             ? $"Valid — {window:N0} token context reported by server, {vision}"
             : $"Valid — server did not report a context window; using {window:N0}, {vision}", advertised ? "SuccessBrush" : "WarningBrush");
+        if (unkept.Length > 0)
+            SetStatus(ServerStatus, ServerStatus.Text + "." + unkept, "WarningBrush");
     }
 
     private static void SetStatus(TextBlock status, string text, string brush)
