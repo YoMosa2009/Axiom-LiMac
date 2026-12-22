@@ -22,6 +22,9 @@ internal static class AgentCardMarkup
     public const string ActivityFence = "axiom-activity";
     public const string PlanFence = "axiom-plan";
 
+    /// <summary>Starts the name of a finished list, which opens closed.</summary>
+    public const string DonePrefix = "done-";
+
     /// <summary>
     /// The steps as one activity block. Empty when there are none. <paramref name="id"/> names
     /// the list, so whether it is open survives the card being redrawn.

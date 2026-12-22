@@ -120,7 +120,7 @@ namespace Malx_AI.Agent
         {
             var builder = new StringBuilder();
             builder.AppendLine("[AXIOM COMPUTER AGENT]");
-            builder.AppendLine("You are operating the user's Windows computer directly.");
+            builder.AppendLine(AgentShellHost.ForSystem("You are operating the user's Windows computer directly.", $"You are operating the user's {AgentShellHost.SystemName} computer directly."));
             builder.AppendLine(ConversationEvidence.Instructions);
             builder.AppendLine();
 

@@ -60,8 +60,8 @@ namespace System.Windows.Media
 
 namespace Malx_AI
 {
-    /// <summary>The one member of the Workplace message model that ChatMessage uses.</summary>
-    internal static class WorkplaceChatMessage
+    /// <summary>How the shared Workplace card loads its pictures here.</summary>
+    public sealed partial class WorkplaceChatMessage
     {
         internal static IReadOnlyList<System.Windows.Media.ImageSource> LoadImageSources(IEnumerable<string>? sources, int decodePixelWidth = 320)
         {

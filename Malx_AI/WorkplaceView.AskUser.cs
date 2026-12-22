@@ -76,33 +76,10 @@ namespace Malx_AI
             token.ThrowIfCancellationRequested();
             answers ??= request.Questions.Select(_ => AskAnswer.Skip).ToList();
             string result = session.RecordAnswers(request, answers);
-            await Dispatcher.InvokeAsync(() => AppendChat("user", DescribeAnswersForChat(request, answers)));
+            await Dispatcher.InvokeAsync(() => AppendChat("user", AgentRunText.DescribeAnswersForChat(request, answers)));
             LogActivity($"Agent question answered ({session.Asked}/{session.Budget}).");
             return result;
         }
-
-        private static string DescribeAnswersForChat(AskUserRequest request, IReadOnlyList<AskAnswer> answers)
-        {
-            var lines = new List<string>();
-            for (int i = 0; i < request.Questions.Count; i++)
-            {
-                AskAnswer answer = i < answers.Count ? answers[i] : AskAnswer.Skip;
-                string text = answer.Skipped
-                    ? "Left it to Axiom"
-                    : string.Join(", ", answer.Selected.Select(StripRecommended)
-                        .Concat(string.IsNullOrWhiteSpace(answer.FreeText) ? [] : [answer.FreeText.Trim()]));
-                if (text.Length == 0)
-                    text = "Left it to Axiom";
-                lines.Add(request.Questions.Count == 1 ? text : $"{request.Questions[i].Text} {text}");
-            }
-            return string.Join("\n", lines);
-        }
-
-        private static string StripRecommended(string label) =>
-            Regex.Replace(label ?? string.Empty, @"\s*\(recommended\)\s*$", string.Empty, RegexOptions.IgnoreCase);
-
-        private static bool IsRecommended(string label) =>
-            Regex.IsMatch(label ?? string.Empty, @"\(recommended\)\s*$", RegexOptions.IgnoreCase);
 
         /// <summary>Shows the card and waits. Null when the run was stopped.</summary>
         private Task<IReadOnlyList<AskAnswer>?> ShowAskUserAsync(AskUserRequest request, CancellationToken token)
@@ -375,10 +352,10 @@ namespace Malx_AI
 
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var labelRow = new StackPanel { Orientation = Orientation.Horizontal };
-            var label = Text(StripRecommended(option.Label), 12, "NotebookTextBrush");
+            var label = Text(AgentRunText.StripRecommended(option.Label), 12, "NotebookTextBrush");
             label.FontWeight = FontWeights.SemiBold;
             labelRow.Children.Add(label);
-            if (IsRecommended(option.Label))
+            if (AgentRunText.IsRecommended(option.Label))
             {
                 var recommended = Text("Recommended", 9.5, "PrimaryAccentBrush");
                 recommended.Margin = new Thickness(8, 1, 0, 0);
@@ -414,7 +391,7 @@ namespace Malx_AI
             button.SetResourceReference(BorderBrushProperty, selected ? "PrimaryAccentBrush" : "NotebookBorderBrush");
             if (selected)
                 button.SetResourceReference(BackgroundProperty, "AccentSoftBrush");
-            AutomationProperties.SetName(button, StripRecommended(option.Label));
+            AutomationProperties.SetName(button, AgentRunText.StripRecommended(option.Label));
             AutomationProperties.SetHelpText(button, option.Description ?? string.Empty);
             button.Click += (_, _) => ChooseAskOption(question, option.Label);
             return button;

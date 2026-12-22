@@ -157,7 +157,7 @@ namespace Malx_AI
 
             ReviveRunsSupersededBy(journal, result);
 
-            string message = DescribeAgentUndo(result, latest);
+            string message = AgentRunText.DescribeAgentUndo(result, latest);
             AppendVisibleNotice(message);
             LogActivity($"Agent Access: undo restored {result.Restored.Count}, removed {result.Removed.Count}, skipped {result.Skipped.Count}.");
 
@@ -199,31 +199,5 @@ namespace Malx_AI
             }
         }
 
-        private static string DescribeAgentUndo(AgentUndoResult result, bool latestRun = true)
-        {
-            var done = new List<string>();
-            if (result.Restored.Count > 0)
-                done.Add($"put back {result.Restored.Count} file{(result.Restored.Count == 1 ? string.Empty : "s")}");
-            if (result.Removed.Count > 0)
-                done.Add($"removed {result.Removed.Count} file{(result.Removed.Count == 1 ? string.Empty : "s")} it created");
-
-            var text = new StringBuilder();
-            text.Append(done.Count == 0
-                ? "Nothing was undone."
-                : (latestRun ? "Undid the agent's last run: " : "Undid that earlier run: ") + string.Join(" and ", done) + ".");
-
-            if (result.Skipped.Count > 0)
-            {
-                text.Append("\n\nLeft as they are:");
-                foreach (string skipped in result.Skipped.Take(8))
-                    text.Append("\n- ").Append(skipped);
-                if (result.Skipped.Count > 8)
-                    text.Append($"\n- and {result.Skipped.Count - 8} more");
-            }
-
-            if (result.Restored.Count + result.Removed.Count > 0)
-                text.Append($"\n\nThe versions the run wrote are kept in `{result.UndoneFolder}` if you want them back.");
-            return text.ToString();
-        }
     }
 }

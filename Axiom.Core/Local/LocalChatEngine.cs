@@ -18,7 +18,7 @@ public sealed record LocalChatSettings(string SystemPrompt, float Temperature, f
 /// SendUserMessageFromInputCoreAsync in the Windows app. Not here yet: tools, web search, Skills, Canvas, personas,
 /// pictures (PORTING.md), and keeping what the model already read for the next turn, so a long chat is read again each time.
 /// </summary>
-public sealed class LocalChatEngine
+public sealed partial class LocalChatEngine
 {
     private const int UiFlushTokens = 16;
     private const int UiFlushMs = 75;

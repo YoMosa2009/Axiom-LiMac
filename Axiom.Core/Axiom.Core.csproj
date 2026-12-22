@@ -183,6 +183,11 @@
     <Compile Include="..\Malx_AI\WorkplaceRunSteps.cs" Link="Shared\WorkplaceRunSteps.cs" />
     <Compile Include="..\Malx_AI\WorkplaceHistoryRestore.cs" Link="Shared\WorkplaceHistoryRestore.cs" />
     <Compile Include="..\Malx_AI\AgentCardMarkup.cs" Link="Shared\AgentCardMarkup.cs" />
+    <Compile Include="..\Malx_AI\AgentRunCard.cs" Link="Shared\AgentRunCard.cs" />
+    <Compile Include="..\Malx_AI\AgentSettings.cs" Link="Shared\AgentSettings.cs" />
+    <Compile Include="..\Malx_AI\ProjectKnowledgeStorage.cs" Link="Shared\ProjectKnowledgeStorage.cs" />
+    <Compile Include="..\Malx_AI\WorkplaceChatMessage.cs" Link="Shared\WorkplaceChatMessage.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentBackgroundBrowser.cs" Link="Shared\Agent\AgentBackgroundBrowser.cs" />
     <Compile Include="..\Malx_AI\AgentActivityRows.cs" Link="Shared\AgentActivityRows.cs" />
     <Compile Include="..\Malx_AI\OpenRouterChatService.cs" Link="Shared\OpenRouterChatService.cs" />
     <Compile Include="..\Malx_AI\OpenRouterModelHealth.cs" Link="Shared\OpenRouterModelHealth.cs" />

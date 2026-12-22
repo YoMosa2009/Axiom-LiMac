@@ -38,7 +38,7 @@ internal sealed class AgentActivityView : StackPanel
     private static ControlTemplate? _bareTemplate;
 
     /// <summary>Starts the name of a finished list, which opens closed.</summary>
-    public const string DonePrefix = "done-";
+    public const string DonePrefix = AgentCardMarkup.DonePrefix;
 
     private readonly string _key;
     private readonly StackPanel? _rows;
