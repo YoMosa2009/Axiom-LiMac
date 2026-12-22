@@ -115,7 +115,13 @@ jobs:
           # WebKit's and Axiom's own sandboxes need what a container normally forbids.
           # The computer is an Ubuntu with its own limit on sandboxes, which the other systems do not have (see the host part).
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          timeout -k 30 21m docker run --rm --name axiom-test --shm-size=8g --cap-add SYS_NICE \
+          # KWin takes pictures of the screen only when it draws with OpenGL, which needs a graphics device: a made-up one.
+          DRI=
+          if [ "$PART" = kde ]; then
+            sudo modprobe vgem || { sudo apt-get update -q && sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" && sudo modprobe vgem; } || true
+            if [ -d /dev/dri ]; then DRI="--device /dev/dri"; else echo "INFO graphics device: none on this computer"; fi
+          fi
+          timeout -k 30 21m docker run --rm --name axiom-test --shm-size=8g --cap-add SYS_NICE $DRI \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
             -v "$PWD:/repo" -v "$RUNNER_TEMP/results:/results" "$IMAGE" sh /repo/scripts/limac/linux-test.sh "$PART" /results ||
             { echo "FAIL harness: the container ended with $?" | tee -a "$RUNNER_TEMP/results/report.txt"; docker rm -f axiom-test || true; }
