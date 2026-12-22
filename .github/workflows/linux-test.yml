@@ -43,7 +43,7 @@ jobs:
           import json, os
           systems = {"ubuntu2404": "ubuntu:24.04", "ubuntu2604": "ubuntu:26.04", "fedora45": "fedora:45", "debian13": "debian:trixie"}
           parts = [("tests", s) for s in systems] + [("gnome", s) for s in systems]
-          parts += [("kde", s) for s in ("ubuntu2604", "fedora45", "debian13")] + [("x11", "ubuntu2404")]
+          parts += [("kde", s) for s in ("ubuntu2604", "fedora45", "debian13")] + [("x11", "ubuntu2404"), ("attack", "ubuntu2404"), ("attack", "fedora45")]
           words = os.environ["ONLY"].split()
           include = [{"name": f"{part}-{system}", "part": part, "image": systems[system]} for part, system in parts]
           include = [entry for entry in include if not words or any(word in entry["name"] for word in words)]
