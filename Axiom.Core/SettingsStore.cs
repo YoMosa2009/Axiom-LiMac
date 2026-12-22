@@ -37,7 +37,7 @@ public sealed class SettingsStore(string databaseFile, ISecretStore secrets)
 
     public void Set(string key, string value)
     {
-        if (key is OpenRouterKeyName or CustomEndpointKeyName)
+        if (key is OpenRouterKeyName or CustomEndpointKeyName or AxiomCloudAccount.SessionSecretName)
             throw new ArgumentException("API keys belong in the secret store, not in the settings file.", nameof(key));
         lock (_gate)
         {

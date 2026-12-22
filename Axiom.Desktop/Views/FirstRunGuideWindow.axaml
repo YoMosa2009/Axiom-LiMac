@@ -57,7 +57,7 @@
             <TextBlock Grid.Column="2" Classes="caption" Text="›" FontSize="18" VerticalAlignment="Center" />
           </Grid>
         </Button>
-        <Button x:Name="ChooseAxiomCloudButton" Classes="guideCard accented" IsEnabled="False" AutomationProperties.Name="Use Axiom Cloud">
+        <Button x:Name="ChooseAxiomCloudButton" Classes="guideCard accented" AutomationProperties.Name="Use Axiom Cloud">
           <Grid ColumnDefinitions="44,*,Auto">
             <Path Classes="cardIcon" Data="{StaticResource CloudIcon}" />
             <StackPanel Grid.Column="1">
@@ -67,7 +67,7 @@
                   <TextBlock Text="$9/mo" FontSize="10.5" FontWeight="SemiBold" />
                 </Border>
               </StackPanel>
-              <TextBlock Classes="cardText" Text="Fast managed cloud AI with vision and agent tools. No API keys or GPU setup — sign in with email in seconds. Sign-in is not in this build yet." />
+              <TextBlock Classes="cardText" Text="Fast managed cloud AI with vision and agent tools. No API keys or GPU setup — sign in with email in seconds." />
             </StackPanel>
           </Grid>
         </Button>

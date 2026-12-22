@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.AxiomCloudCard">
+  <Border Classes="card" BorderBrush="{DynamicResource PrimaryAccentBrush}" CornerRadius="12" Padding="16,14">
+    <StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,6">
+        <TextBlock Text="Axiom Cloud" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+          <TextBlock Text="DeepSeek 4.1F-1017 · $9/mo" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrightBrush}" />
+        </Border>
+      </StackPanel>
+      <TextBlock Classes="note" FontSize="11" Margin="0,0,0,10" Text="1M context · native vision · Workplace coding agent &amp; Computer Use · $5.25/mo paced inference credit · Cancel anytime." />
+      <TextBlock x:Name="Unconfigured" Classes="note" FontSize="11" Margin="0,0,0,8" Text="Axiom Cloud is unavailable in this build until a gateway is configured. Supported signed releases connect automatically." />
+
+      <StackPanel x:Name="AccountPanel" IsVisible="False">
+        <WrapPanel Margin="0,0,0,8">
+          <TextBlock x:Name="Message" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+          <StackPanel x:Name="SignOutPart" Orientation="Horizontal" Spacing="6" Margin="6,0,0,0">
+            <TextBlock Classes="note" FontSize="11" Text="·" VerticalAlignment="Center" />
+            <Button x:Name="SignOutButton" Classes="link" Theme="{StaticResource QuietButton}" Content="Sign out" />
+          </StackPanel>
+        </WrapPanel>
+        <StackPanel x:Name="SignInForm">
+          <TextBlock Classes="label" Text="Email" Margin="0,0,0,4" />
+          <DockPanel Margin="0,0,0,8">
+            <Button x:Name="SendCodeButton" DockPanel.Dock="Right" Height="32" Padding="12,0" Margin="8,0,0,0" Theme="{StaticResource SubtleButton}" Content="Send sign-in code" />
+            <TextBox x:Name="EmailBox" Classes="field" AutomationProperties.Name="Axiom account email" />
+          </DockPanel>
+          <TextBlock Classes="label" Text="Email verification code" Margin="0,0,0,4" />
+          <TextBox x:Name="CodeBox" Classes="field" PasswordChar="●" Margin="0,0,0,8" AutomationProperties.Name="Axiom email verification code" />
+          <StackPanel x:Name="RecoveryPart" IsVisible="False">
+            <TextBlock Classes="label" Text="Saved recovery key" Margin="0,0,0,4" />
+            <TextBox x:Name="RecoveryBox" Classes="field" PasswordChar="●" Margin="0,0,0,8" AutomationProperties.Name="Saved Axiom recovery key" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,4">
+            <Button x:Name="ConfirmButton" Classes="action" Padding="14,0" Theme="{StaticResource PremiumButton}" Content="Create account or sign in" />
+            <Button x:Name="RecoverButton" Classes="link" Theme="{StaticResource QuietButton}" Content="Recover with key" />
+          </StackPanel>
+        </StackPanel>
+
+        <Border x:Name="SubscriptionPanel" IsVisible="False" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource NotebookBorderBrush}" Margin="0,4,0,0" Padding="0,10,0,0">
+          <StackPanel>
+            <TextBlock x:Name="SandboxTitle" Text="Sandbox mode" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrightBrush}" Margin="0,0,0,4" />
+            <TextBlock x:Name="SubscriptionText" Classes="note" FontSize="11.5" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite" />
+            <WrapPanel ItemSpacing="8" LineSpacing="4">
+              <Button x:Name="TrialButton" Height="34" Padding="18,0" Theme="{StaticResource PremiumButton}" />
+              <Button x:Name="SubscribeButton" Height="34" Padding="18,0" Theme="{StaticResource PremiumButton}" />
+              <Button x:Name="UseButton" Height="32" Padding="14,0" Theme="{StaticResource SubtleButton}" />
+              <Button x:Name="ManageButton" Height="32" Padding="14,0" Theme="{StaticResource SubtleButton}" />
+              <Button x:Name="RefreshButton" Height="32" Padding="14,0" Theme="{StaticResource SubtleButton}" Content="Refresh billing" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <WrapPanel ItemSpacing="12" Margin="0,8,0,0">
+        <Button x:Name="ViewUsageButton" Classes="link" Theme="{StaticResource QuietButton}" Content="View Usage" IsVisible="False" />
+        <Button x:Name="RecoveryKeyButton" Classes="link" Theme="{StaticResource QuietButton}" Content="Recovery key" IsVisible="False" />
+        <Button x:Name="TermsButton" Classes="link" Theme="{StaticResource QuietButton}" Content="Terms of Service" />
+        <Button x:Name="PrivacyButton" Classes="link" Theme="{StaticResource QuietButton}" Content="Privacy Policy" />
+      </WrapPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

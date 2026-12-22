@@ -1,23 +1,6 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.CloudAiPage">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="using:Axiom.Desktop.Views" x:Class="Axiom.Desktop.Views.CloudAiPage">
   <StackPanel Spacing="16">
-    <!-- Axiom Cloud. The account sign-in is not ported yet, so this shows what an unconfigured Windows build shows. -->
-    <Border Classes="card" BorderBrush="{DynamicResource PrimaryAccentBrush}" CornerRadius="12" Padding="16,14">
-      <StackPanel>
-        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,6">
-          <TextBlock Text="Axiom Cloud" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
-            <TextBlock Text="DeepSeek 4.1F-1017 · $9/mo" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrightBrush}" />
-          </Border>
-        </StackPanel>
-        <TextBlock Classes="note" FontSize="11" Margin="0,0,0,10" Text="1M context · native vision · Workplace coding agent &amp; Computer Use · $5.25/mo paced inference credit · Cancel anytime." />
-        <TextBlock Classes="note" FontSize="11" Margin="0,0,0,8" Text="Axiom Cloud is unavailable in this build until a gateway is configured. Supported signed releases connect automatically." />
-        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
-          <Button x:Name="TermsButton" Classes="link" Theme="{StaticResource QuietButton}" Content="Terms of Service" />
-          <TextBlock Classes="note" FontSize="10.5" Text="·" VerticalAlignment="Center" />
-          <Button x:Name="PrivacyButton" Classes="link" Theme="{StaticResource QuietButton}" Content="Privacy Policy" />
-        </StackPanel>
-      </StackPanel>
-    </Border>
+    <v:AxiomCloudCard x:Name="AxiomCloud" />
 
     <Border Classes="card" CornerRadius="12" Padding="16,14">
       <StackPanel>

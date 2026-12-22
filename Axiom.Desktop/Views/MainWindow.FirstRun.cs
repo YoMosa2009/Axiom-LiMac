@@ -52,6 +52,10 @@ public sealed partial class MainWindow
             case FirstRunGuideOutcome.ImportExistingModel:
                 await PickModelAsync();
                 break;
+            case FirstRunGuideOutcome.SetUpAxiomCloud:
+                ShowSettings(true);
+                Settings.FocusAccountEmail();
+                break;
             case FirstRunGuideOutcome.SetUpCloud:
                 ShowSettings(true);
                 Settings.FocusOpenRouterKey();

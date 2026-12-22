@@ -66,13 +66,66 @@ def desktop_reply(system, last):
     return json.dumps({"safety": {"ok": True, "dangerous": False, "risk": "low", "causes": "c", "effects": "e", "reason": "r"}, "action": action})
 
 
+gateway = {"plan": "none", "used": 0}  # The Axiom Cloud gateway: plan is none, trial or paid.
+TOKEN = "f" * 64
+
+
+def gateway_reply(path, body, token):
+    """The account and subscription calls of Axiom Cloud. The code is always 123456; the address "paid@..." has a plan."""
+    if path == "accounts/request-code":
+        return (202, {}) if "@" in body.get("email", "") else (400, {})
+    if path == "accounts/sign-in":
+        if body.get("code") != "123456":
+            return 401, {}
+        gateway["plan"] = "paid" if body["email"].startswith("paid@") else "none"
+        return 200, {"token": TOKEN, "email": body["email"], "expiresAt": "2099-01-01T00:00:00Z"}
+    if token != "Bearer " + TOKEN:
+        return 401, {}
+    if path == "accounts/recovery-key":
+        return 200, {"recoveryKey": "axr_" + "0" * 64}
+    if path == "subscription/trial":
+        gateway["plan"] = "trial"
+    if path == "subscription/checkout":  # A test must never reach the real checkout.
+        return 409, {"error": {"code": "founding_seats_full", "message": "Test server."}}
+    if path != "subscription":
+        return 200, {}
+    plan, now = gateway["plan"], time.time()
+    stamp = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + seconds))
+    allowance = {"none": 0, "trial": 500000, "paid": 5250000}[plan]
+    window = lambda limit, ends: {"usedMicros": gateway["used"], "limitMicros": limit, "usedPercent": 100 * gateway["used"] / limit, "active": gateway["used"] > 0, "resetsAt": stamp(ends)}
+    return 200, {"service": "axiom-managed-inference", "sandbox": False, "monthlyUsd": 9, "billingStatus": {"paid": "active"}.get(plan, plan), "renewsAt": stamp(20 * 86400) if allowance else None,
+                 "balance": {"allowanceMicros": allowance, "spentMicros": gateway["used"], "reservedMicros": 0, "availableMicros": allowance - gateway["used"]},
+                 "usage": {"session": window(100000, 9000), "week": window(1000000, 5 * 86400)},
+                 "trial": {"offered": plan == "none", "eligible": plan == "none", "claimed": plan == "trial", "active": plan == "trial", "allowanceMicros": 500000, "endsAt": stamp(7 * 86400)}}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
     def log_message(self, *_):
         pass
 
+    def read_body(self):
+        if "chunked" not in self.headers.get("Transfer-Encoding", ""):
+            return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = b""
+        while size := int(self.rfile.readline().split(b";")[0], 16):
+            body += self.rfile.read(size)
+            self.rfile.readline()
+        self.rfile.readline()
+        return body
+
+    def answer_gateway(self, body):
+        status, answer = gateway_reply(self.path[4:], body, self.headers.get("Authorization"))
+        print("GATEWAY", self.path, status, sorted(body), flush=True)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(answer).encode())
+
     def do_GET(self):
+        if self.path == "/v1/subscription":
+            return self.answer_gateway({})
         print("GET", self.path, flush=True)
         body = json.dumps({"object": "list", "data": [{"id": "test-model", "object": "model", "context_length": 32768},
                                                         {"id": "test-vision", "object": "model", "context_length": 32768}]}).encode()
@@ -82,7 +135,12 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        request = json.loads(self.read_body() or b"{}")
+        if self.path.startswith(("/v1/accounts/", "/v1/subscription")):
+            return self.answer_gateway(request)
+        if self.headers.get("Authorization") == "Bearer " + TOKEN:
+            gateway["used"] += 42000
+            print("ON THE SUBSCRIPTION", request.get("model"), flush=True)
         messages = request.get("messages", [])
         print("POST", self.path, "stream", request.get("stream"), "messages", [m["role"] for m in messages],
               "authorized", self.headers.get("Authorization") == "Bearer test-key-not-real-123", flush=True)

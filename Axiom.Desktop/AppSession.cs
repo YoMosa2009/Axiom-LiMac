@@ -42,6 +42,7 @@ public sealed partial class AppSession
         void Follow() => workspace.FollowModel(LocalSelected ? Axiom.Core.Workplace.WorkplaceBackend.Local
             : Cloud.IsCustomEndpointModel(Engine.ModelId) ? Axiom.Core.Workplace.WorkplaceBackend.Hybrid : Axiom.Core.Workplace.WorkplaceBackend.Cloud, Engine.ModelId);
         ModelChanged += Follow;
+        WatchUsage(workspace);
         Follow();
         return workspace;
     }
@@ -63,12 +64,16 @@ public sealed partial class AppSession
             Cloud.SetApiKey(OpenRouterKey = key ?? string.Empty);
         if (ServerKey.Length == 0)
             ApplyCustomEndpoint(serverKey ?? string.Empty);
+        await Account.RestoreAsync();
         ModelChanged?.Invoke();
+        _ = Account.RefreshAsync();
     }
 
-    /// <summary>The Axiom subscription's model needs the account sign-in, which is not ported yet (PORTING.md).</summary>
-    public IEnumerable<(string Id, string Label)> Models => Cloud.SelectableModels
-        .Where(model => !Cloud.IsManagedEndpointModel(model.Id) && !Cloud.IsCustomEndpointModel(model.Id))
+    /// <summary>The subscription's model while it is in use, the models of the user's own key, and Hybrid Local.</summary>
+    public IEnumerable<(string Id, string Label)> Models =>
+        (Cloud.HasValidManagedEndpoint ? [(OpenRouterChatService.AxiomManagedModelId, Cloud.ResolveModelLabel(OpenRouterChatService.AxiomManagedModelId))] : Array.Empty<(string, string)>())
+        .Concat(Cloud.SelectableModels.Where(model => !Cloud.IsManagedEndpointModel(model.Id) && !Cloud.IsCustomEndpointModel(model.Id)
+            && (Cloud.HasValidKey || !Cloud.HasValidManagedEndpoint)))
         .Append((OpenRouterChatService.CustomEndpointModelId, "Hybrid Local"));
 
     public string ModelLabel => UsingLocal ? Local.ModelName : LocalSelected ? "Local" : Cloud.ResolveModelLabel(Engine.ModelId);
@@ -84,6 +89,8 @@ public sealed partial class AppSession
     public async Task<bool> SaveOpenRouterKeyAsync(string key)
     {
         Cloud.SetApiKey(OpenRouterKey = key.Trim());
+        if (OpenRouterKey.Length == 0 && Cloud.HasValidManagedEndpoint && !Cloud.HasCredentialForModel(Engine.ModelId))
+            Engine.ModelId = DefaultCloudModel;
         ModelChanged?.Invoke();
         await Task.Run(() => Platform.Secrets.Save(SettingsStore.OpenRouterKeyName, OpenRouterKey));
         return OpenRouterKey.Length > 0 && await Cloud.TestConnectionAsync();
@@ -96,12 +103,13 @@ public sealed partial class AppSession
         ApplyCustomEndpoint(key.Trim());
         await Task.Run(() => Platform.Secrets.Save(SettingsStore.CustomEndpointKeyName, ServerKey));
         bool works = Cloud.HasValidCustomEndpoint && await Cloud.TestCustomEndpointConnectionAsync();
-        if (works && !Cloud.HasValidKey)
+        if (works && !Cloud.HasValidCloudCredential)
             SelectModel(OpenRouterChatService.CustomEndpointModelId);
         else if (!Cloud.HasValidCustomEndpoint && Cloud.IsCustomEndpointModel(Engine.ModelId))
-            SelectModel(OpenRouterChatService.DefaultModelId);
+            SelectModel(DefaultCloudModel);
         else
             ModelChanged?.Invoke();
+        _ = Account.RefreshAsync();
         return works;
     }
 
@@ -110,7 +118,8 @@ public sealed partial class AppSession
     {
         ConnectorStore.Save(new Malx_AI.Mcp.McpConnectorStateFile());
         bool removed = await ConnectorStore.Pending;
-        foreach (string name in new[] { SettingsStore.OpenRouterKeyName, SettingsStore.CustomEndpointKeyName })
+        await Account.Saved;
+        foreach (string name in new[] { SettingsStore.OpenRouterKeyName, SettingsStore.CustomEndpointKeyName, AxiomCloudAccount.SessionSecretName })
             removed &= Platform.Secrets.Save(name, string.Empty) || Platform.Secrets.Load(name) == null;
         return removed;
     });

@@ -121,6 +121,7 @@ public sealed partial class MainWindow : Window
             Dispatcher.UIThread.Post(StartUpdates, DispatcherPriority.Background);
         });
         FitToScreen();
+        AttachAccount();
         _keysLoaded = session.LoadKeysAsync();
         _ = session.LoadConnectorsAsync();
         Settings.General.Attach(this);
@@ -807,7 +808,7 @@ public sealed partial class MainWindow : Window
         SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _session.Chats.HasPendingFiles;
         GreetingHint.Text = _session.UsingLocal || _session.Cloud.HasCredentialForModel(_session.Engine.ModelId)
             ? "Ask a question or attach files with +."
-            : "Add an OpenRouter key or your own server in Settings to start.";
+            : MissingModelText + "to start.";
     }
 
     internal static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
@@ -835,6 +836,7 @@ public sealed partial class MainWindow : Window
 
     private static readonly Dictionary<string, string> ModelTooltips = new()
     {
+        [OpenRouterChatService.AxiomManagedModelId] = "Axiom subscription · DeepSeek V4.1 Flash 1017",
         [OpenRouterChatService.Edios15ModelId] = "Use Google Gemma 4 26B A4B (free, reads images)",
         [OpenRouterChatService.Hepha25CoderModelId] = "Use NVIDIA Nemotron 3.5 Super VL (free, reads images)",
         [OpenRouterChatService.DeepSeekV4F1017ModelId] = "Your OpenRouter key · DeepSeek V4.1 Flash 1017",
@@ -885,6 +887,8 @@ public sealed partial class MainWindow : Window
         await SendTextAsync(text);
     }
 
+    private string MissingModelText => (_session.Account.IsAvailable ? "Sign in to Axiom Cloud, or add" : "Add") + " an OpenRouter key or your own server in Settings ";
+
     private bool CheckCanSend()
     {
         if (_session.Local.IsLoading)
@@ -895,7 +899,7 @@ public sealed partial class MainWindow : Window
         bool ready = _session.UsingLocal || (!_session.LocalSelected && _session.Cloud.HasCredentialForModel(_session.Engine.ModelId));
         ShowNotice(ready ? null
             : _session.LocalSelected ? "ERROR: No model loaded. Import a model first."
-            : "Add an OpenRouter key or your own server in Settings to start chatting.");
+            : MissingModelText + "to start chatting.");
         return ready;
     }
 
@@ -903,6 +907,7 @@ public sealed partial class MainWindow : Window
     {
         ShowNotice(null);
         ChatSession chat = _session.Chats.Current;
+        SuggestVision();
         _session.Chats.AddUserMessage(text);
         var reply = _reply = new CancellationTokenSource();
         UpdateComposer();
@@ -912,6 +917,7 @@ public sealed partial class MainWindow : Window
         DiagnosticsService.RecordFeature("Effort", EffortPreferenceStore.Current.ToString());
         // Every reply of this turn reports its speed here, a local one too.
         using IDisposable speed = GenerationTelemetry.Use(_session.Engine.Speed);
+        Exception? failure = null;
         try
         {
             await (_session.UsingLocal
@@ -920,6 +926,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            failure = ex;
             // The message stays in the chat, as on Windows; the notice says why there is no answer.
             if (chat == _session.Chats.Current)
                 ShowNotice(ex.Message);
@@ -934,6 +941,7 @@ public sealed partial class MainWindow : Window
             _session.Chats.Save(chat);
             UpdateComposer();
             UpdateContextMeter();
+            AfterReply(failure);
         }
     }
 }

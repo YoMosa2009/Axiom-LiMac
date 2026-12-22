@@ -171,6 +171,9 @@ internal static class DevScript
             case "stop":
                 window.StopReply();
                 return "stopped";
+            case "suggest": // What an OpenRouter key without quota makes the app say.
+                window.Suggest(CloudUpgradeSuggestionPolicy.TryEvaluateByokExhausted(false, false, false, true));
+                return "shown";
             case "idle":
                 return await UntilAsync(() => !window.IsReplying, 30);
             case "script":
@@ -455,7 +458,7 @@ internal static class DevScript
     }
 
     private static T OnPage<T>(MainWindow window, string page, string name) where T : Control =>
-        window.FindControl<SettingsPanel>("Settings")!.FindControl<UserControl>(page)!.FindControl<T>(name)!;
+        window.FindControl<SettingsPanel>("Settings")!.FindControl<UserControl>(page)!.GetVisualDescendants().OfType<T>().First(control => control.Name == name);
 
     private static string CanvasState(MainWindow window)
     {

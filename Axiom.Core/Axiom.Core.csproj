@@ -220,6 +220,7 @@
     <Compile Include="..\Malx_AI\AgentActivityRows.cs" Link="Shared\AgentActivityRows.cs" />
     <Compile Include="..\Malx_AI\OpenRouterChatService.cs" Link="Shared\OpenRouterChatService.cs" />
     <Compile Include="..\Malx_AI\OpenRouterModelHealth.cs" Link="Shared\OpenRouterModelHealth.cs" />
+    <Compile Include="..\Malx_AI\AxiomAccountBuiltIns.Generated.cs" Link="Shared\AxiomAccountBuiltIns.Generated.cs" Condition="Exists('..\Malx_AI\AxiomAccountBuiltIns.Generated.cs')" />
     <Compile Include="..\Malx_AI\CloudUpgradeSuggestionPolicy.cs" Link="Shared\CloudUpgradeSuggestionPolicy.cs" />
     <Compile Include="..\Malx_AI\AgentCardLabels.cs" Link="Shared\AgentCardLabels.cs" />
     <Compile Include="..\Malx_AI\KeyboardShortcutCatalog.cs" Link="Shared\KeyboardShortcutCatalog.cs" />

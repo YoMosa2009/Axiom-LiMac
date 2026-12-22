@@ -193,6 +193,24 @@ public static class HardwareProbes
         return int.TryParse(text.StartsWith("0x", StringComparison.Ordinal) ? text[2..] : text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
     }
 
+    /// <summary>The system's own ID for this computer. Only a one-way hash of it may leave the computer (AxiomTrialDevice).</summary>
+    public static string? MachineId()
+    {
+        if (OperatingSystem.IsMacOS())
+            return System.Text.RegularExpressions.Regex.Match(Run("/usr/sbin/ioreg", "-rd1 -c IOPlatformExpertDevice"), "\"IOPlatformUUID\" = \"([^\"]+)\"") is { Success: true } id
+                ? id.Groups[1].Value : null;
+        foreach (string file in new[] { "/etc/machine-id", "/var/lib/dbus/machine-id" })
+        {
+            try
+            {
+                if (File.Exists(file) && File.ReadAllText(file).Trim() is { Length: 32 } value)
+                    return value;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+
     /// <summary>A tool's output, or nothing when it is missing, fails or takes more than three seconds.</summary>
     internal static string Run(string file, string arguments)
     {

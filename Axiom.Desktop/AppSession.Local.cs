@@ -22,7 +22,7 @@ public sealed partial class AppSession
 
     /// <summary>The Cloud source. Hybrid Local's model, or one without a key, gives way to the default cloud model.</summary>
     public void SelectCloud() => SelectModel(Cloud.IsCustomEndpointModel(Engine.ModelId) || !Cloud.HasCredentialForModel(Engine.ModelId)
-        ? OpenRouterChatService.DefaultModelId : Engine.ModelId);
+        ? DefaultCloudModel : Engine.ModelId);
 
     internal void RaiseModelChanged() => ModelChanged?.Invoke();
 

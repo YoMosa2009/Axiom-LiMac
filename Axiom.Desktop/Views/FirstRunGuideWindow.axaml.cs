@@ -7,11 +7,11 @@ using Malx_AI;
 
 namespace Axiom.Desktop.Views;
 
-internal enum FirstRunGuideOutcome { Skipped, ModelDownloaded, ImportExistingModel, SetUpCloud, SetUpServer }
+internal enum FirstRunGuideOutcome { Skipped, ModelDownloaded, ImportExistingModel, SetUpAxiomCloud, SetUpCloud, SetUpServer }
 
 /// <summary>
 /// The Windows first-run guide: how to run AI and, for this computer, its hardware, which models fit it, and the
-/// download. The sidebar's "Download a model" opens it on the model page. Axiom Cloud waits for the account sign-in.
+/// download. The sidebar's "Download a model" opens it on the model page.
 /// </summary>
 internal sealed partial class FirstRunGuideWindow : Window
 {
@@ -41,6 +41,7 @@ internal sealed partial class FirstRunGuideWindow : Window
     {
         InitializeComponent();
         ChooseLocalButton.Click += (_, _) => ShowLocalPage();
+        ChooseAxiomCloudButton.Click += (_, _) => Finish(FirstRunGuideOutcome.SetUpAxiomCloud);
         ChooseCloudButton.Click += (_, _) => Finish(FirstRunGuideOutcome.SetUpCloud);
         ChooseServerButton.Click += (_, _) => Finish(FirstRunGuideOutcome.SetUpServer);
         SkipButton.Click += (_, _) => Close();

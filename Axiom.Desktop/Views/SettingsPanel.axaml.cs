@@ -24,7 +24,9 @@ public sealed partial class SettingsPanel : UserControl
         General.Attach(session, updates);
         General.ProfileRequested += () => ShowPage("Profile");
         Profile.BackRequested += () => ShowPage("General");
+        Usage.Attach(session);
         Usage.CloudRequested += () => ShowPage("Cloud");
+        Cloud.UsageRequested += () => ShowPage("Usage");
         VersionLabel.Text = "Version " + updates.VersionText;
         CloseButton.Click += (_, _) => Closed?.Invoke();
     }
@@ -56,8 +58,11 @@ public sealed partial class SettingsPanel : UserControl
             General.Load();
         else if (page == "Profile")
             Profile.Load();
+        else if (page == "Usage")
+            Usage.Load();
     }
 
+    internal void FocusAccountEmail() => BringTo(Cloud.EmailInput);
     internal void FocusOpenRouterKey() => BringTo(Cloud.KeyInput);
     internal void FocusServerAddress() => BringTo(Cloud.AddressInput);
 

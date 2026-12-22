@@ -90,10 +90,12 @@ internal sealed partial class AgentWorkspace
         Changed?.Invoke();
     }
 
-    /// <summary>Takes over the model selected in Chat, as long as none was chosen here.</summary>
+    /// <summary>Takes over the model selected in Chat, as long as none was chosen here or the chosen cloud model has no key any more while that one does.</summary>
     public void FollowModel(WorkplaceBackend backend, string cloudModelId)
     {
-        if (HasChosenModel || IsRunning)
+        bool lost = Backend == WorkplaceBackend.Cloud && !_cloud.HasCredentialForModel(CloudModelId)
+            && backend == WorkplaceBackend.Cloud && _cloud.HasCredentialForModel(cloudModelId);
+        if (HasChosenModel && !lost || IsRunning)
             return;
         Backend = backend;
         if (backend == WorkplaceBackend.Cloud)
@@ -114,6 +116,8 @@ internal sealed partial class AgentWorkspace
     {
         WorkplaceBackend.Local when !_local.IsLoaded => "Choose a model first: pick a cloud, Hybrid Local or local model in the model menu.",
         WorkplaceBackend.Hybrid when !_cloud.HasValidCustomEndpoint => "Hybrid Local needs a custom endpoint configured in Settings.",
+        WorkplaceBackend.Cloud when !_cloud.HasCredentialForModel(CloudModelId) && _cloud.IsManagedEndpointModel(CloudModelId)
+            => "That model needs an Axiom subscription. Sign in under Settings → Cloud AI.",
         WorkplaceBackend.Cloud when !_cloud.HasCredentialForModel(CloudModelId) => "Workplace cloud mode needs a valid OpenRouter API key in Settings.",
         _ => null
     };

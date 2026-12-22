@@ -9,12 +9,9 @@ using Malx_AI;
 
 namespace Axiom.Desktop.Views;
 
-/// <summary>Settings › Cloud AI: the OpenRouter key with its daily usage, and the user's own server.</summary>
+/// <summary>Settings › Cloud AI: the Axiom Cloud account, the OpenRouter key with its daily usage, and the user's own server.</summary>
 public sealed partial class CloudAiPage : UserControl
 {
-    private const string Terms = "https://github.com/YoMosa2009/Axiom/blob/main/TERMS.md";
-    private const string Privacy = "https://github.com/YoMosa2009/Axiom/blob/main/PRIVACY.md";
-
     private readonly OpenRouterUsageRefreshThrottle _throttle = new(TimeSpan.FromSeconds(60));
     private AppSession? _session;
     private DateTimeOffset? _fetchedAt;
@@ -23,14 +20,17 @@ public sealed partial class CloudAiPage : UserControl
 
     public CloudAiPage() => InitializeComponent();
 
+    public event Action? UsageRequested;
+
+    internal Control EmailInput => AxiomCloud.EmailBox;
     internal Control KeyInput => KeyBox;
     internal Control AddressInput => UrlBox;
 
     internal void Attach(AppSession session)
     {
         _session = session;
-        TermsButton.Click += (_, _) => session.Platform.Links.Open(Terms);
-        PrivacyButton.Click += (_, _) => session.Platform.Links.Open(Privacy);
+        AxiomCloud.Attach(session);
+        AxiomCloud.UsageRequested += () => UsageRequested?.Invoke();
         SaveKeyButton.Click += (_, _) => _ = SaveKeyAsync();
         ClearKeyButton.Click += async (_, _) =>
         {
