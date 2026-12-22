@@ -1,6 +1,7 @@
 """What the Linux desktop test does from outside the app (linux-session.sh):
   shot gnome|kde|x11 FILE    a picture of the whole screen, taken by the compositor (on X11 by the X server)
   scale FACTOR               GNOME: the scale of its monitor
+  keyboard                   GNOME: gives the seat a keyboard and holds it until stopped (a screenless seat has none)
   drop X Y FILE              drags FILE from this X11 program onto the window at screen point X, Y (the XDND protocol,
                              with no mouse or keyboard input)
   pixels FILE R G B          how much of a picture has this colour, and where
@@ -60,6 +61,22 @@ def scale(wanted):
     bus.call_sync(name, path, name, "ApplyMonitorsConfig", GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (serial, 1, logical, {})),
                   None, Gio.DBusCallFlags.NONE, 30000, None)
     print(f"scale asked {wanted}, set {chosen}, offered {[round(s, 3) for s in mode[5]]}")
+
+
+def keyboard():
+    from gi.repository import Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    name, path = "org.gnome.Mutter.RemoteDesktop", "/org/gnome/Mutter/RemoteDesktop"
+
+    def call(at, interface, method, values=None):
+        return bus.call_sync(name, at, interface, method, values, None, Gio.DBusCallFlags.NONE, 30000, None)
+
+    session = call(path, name, "CreateSession").unpack()[0]
+    call(session, name + ".Session", "Start")
+    for down in (True, False):  # Mutter makes the device at the first key: Shift, which types nothing.
+        call(session, name + ".Session", "NotifyKeyboardKeycode", GLib.Variant("(ub)", (42, down)))
+    print("the seat has a keyboard", flush=True)
+    GLib.MainLoop().run()  # The keyboard goes when this connection does.
 
 
 def drop(x, y, file):
@@ -159,6 +176,8 @@ if what == "shot":
     shot(*args)
 elif what == "scale":
     scale(float(args[0]))
+elif what == "keyboard":
+    keyboard()
 elif what == "drop":
     drop(int(args[0]), int(args[1]), args[2])
 elif what == "pixels":

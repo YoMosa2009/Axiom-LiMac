@@ -58,8 +58,13 @@ public sealed partial class MainWindow
         bool wanted = KeepsInTray && HasTray;
         if (wanted == (_tray != null))
             return;
+        // Avalonia only puts an icon on screen once it is in the application's list.
+        TrayIcons? icons = TrayIcon.GetIcons(Application.Current!);
+        if (icons == null)
+            TrayIcon.SetIcons(Application.Current!, icons = []);
         if (!wanted)
         {
+            icons.Remove(_tray!);
             _tray!.Dispose();
             _tray = null;
             return;
@@ -74,6 +79,7 @@ public sealed partial class MainWindow
             ToolTipText = "Axiom", Menu = new NativeMenu { open, new NativeMenuItemSeparator(), exit }
         };
         _tray.Clicked += (_, _) => BringBack();
+        icons.Add(_tray);
     }
 
     /// <summary>At the start only: a window that comes back from the tray opens again.</summary>
@@ -102,15 +108,23 @@ public sealed partial class MainWindow
         return true;
     }
 
+    /// <summary>Hides the window only while its icon really is in the tray: the icon is the way back.</summary>
+    internal async Task<bool> HideIfInTrayAsync()
+    {
+        if (_tray == null || !await Task.Run(() => TrayHost.HasIconOf(Environment.ProcessId)))
+            return false;
+        HideWindow();
+        return true;
+    }
+
     private async Task HideInTrayAsync()
     {
-        // The desktop's tray may have gone since the start.
-        if (!await Task.Run(TrayHost.IsThere))
+        // The desktop may never have taken the icon, or its tray may have gone since. Then this is a desktop without one.
+        if (!await HideIfInTrayAsync())
         {
             ExitCompletely();
             return;
         }
-        HideWindow();
         if (!_trayHintShown)
         {
             _trayHintShown = true;
@@ -118,7 +132,7 @@ public sealed partial class MainWindow
         }
     }
 
-    internal void HideWindow()
+    private void HideWindow()
     {
         _hidden = true;
         Hide();

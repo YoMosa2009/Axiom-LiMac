@@ -34,7 +34,11 @@ start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
   gnome)
     gsettings set org.gnome.shell welcome-dialog-last-shown-version '9999'
     gsettings set org.gnome.desktop.notifications show-banners true
-    [ "$SCALE" = 125 ] && gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffer']"
+    # Fractional scaling only for the fractional scale: the setting stays from one start to the next.
+    if [ "$SCALE" = 125 ]; then gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffer']"
+    else gsettings reset org.gnome.mutter experimental-features; fi
+    # There is no display manager here, and GNOME's one-time note about that would stand in front of Axiom's notification.
+    mkdir -p "$HOME/.local/share/gnome-shell"; : > "$HOME/.local/share/gnome-shell/lock-warning-shown"
     EXTENSIONS=$(ls /usr/share/gnome-shell/extensions 2> /dev/null | grep -i appindicator | head -1)
     [ -n "$EXTENSIONS" ] && gsettings set org.gnome.shell enabled-extensions "['$EXTENSIONS']"
     report INFO "$SCALE/tray-extension" "${EXTENSIONS:-none}"
@@ -50,6 +54,8 @@ start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
     export DISPLAY=":$(ls /tmp/.X11-unix | sed -n 's/^X//p' | head -1)"
     export XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2> /dev/null | head -1)"
     sleep 3
+    # A seat without a screen has no keyboard, and without one no program may use the Wayland clipboard.
+    python3 "$HERE/linux-desktop.py" keyboard > "$LOG/keyboard.txt" 2>&1 &
     [ "$SCALE" = 100 ] || python3 "$HERE/linux-desktop.py" scale "$FACTOR" > "$LOG/scale.txt" 2>&1
     for DAEMON in /usr/libexec/gsd-xsettings /usr/lib/gnome-settings-daemon/gsd-xsettings; do # Tells X11 programs the scale.
       [ -x $DAEMON ] && { $DAEMON > "$LOG/gsd-xsettings.txt" 2>&1 & break; }
@@ -60,15 +66,16 @@ start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
     printf '[Wallet]\nEnabled=true\nFirst Use=false\n[org.freedesktop.secrets]\napiEnabled=true\n' > "$HOME/.config/kwalletrc"
     printf '#!/bin/sh\nenv | grep -E "^(DISPLAY|XAUTHORITY)=" > %s\nsleep 100000\n' "$LOG/xenv" > "$HOME/xenv.sh"; chmod +x "$HOME/xenv.sh"
     export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
-    kwin_wayland --virtual --socket wayland-test --width 1920 --height 1080 --scale "$FACTOR" --xwayland --no-lockscreen "$HOME/xenv.sh" \
+    kwin_wayland --virtual --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
       > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
     wait_for "[ -s $LOG/xenv ]" 40
     export WAYLAND_DISPLAY=wayland-test
     # shellcheck disable=SC2046
     [ -s "$LOG/xenv" ] && export $(cat "$LOG/xenv") ;;
   x11)
-    Xvfb :99 -screen 0 1920x1080x24 > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+    Xvfb :99 -screen 0 1920x1080x24 -noreset > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
     export DISPLAY=:99; wait_for "xdpyinfo" 20
+    # -noreset above: without it the server forgets the scale again when xrdb, its only program, leaves.
     echo "Xft.dpi: $((96 * SCALE / 100))" | xrdb -nocpp -merge # no C preprocessor here
     openbox > "$LOG/openbox.txt" 2>&1 & ;;
   esac
@@ -89,7 +96,13 @@ services() {
     command -v kcminit > /dev/null && { timeout 20 kcminit > "$LOG/kcminit.txt" 2>&1 & }
     plasmashell > "$LOG/plasmashell.txt" 2>&1 & # The real panel, tray and notifications.
     for D in kwalletd6 kwalletd5; do command -v $D > /dev/null && { $D > "$LOG/kwallet.txt" 2>&1 & report INFO "$SCALE/keyring" "$D"; break; }; done
-    sleep 8 ;;
+    sleep 8
+    open_wallet $D
+    # As the user would in System Settings; KWin then tells X11 programs.
+    OUTPUT=$(timeout 20 kscreen-doctor -o 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | awk '$1 == "Output:" { print $3; exit }')
+    timeout 20 kscreen-doctor "output.$OUTPUT.scale.$FACTOR" > "$LOG/scale.txt" 2>&1
+    echo "scale asked $FACTOR for output $OUTPUT: $?" >> "$LOG/scale.txt"
+    sleep 3 ;;
   *)
     printf '\n' | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1; report INFO "$SCALE/keyring" "gnome-keyring, unlocked" ;;
   esac
@@ -103,8 +116,30 @@ services() {
   pactl load-module module-remap-source source_name=virtmic master=speak.monitor > /dev/null 2>&1
   pactl set-default-source virtmic > /dev/null 2>&1
   { pactl info; pactl list short sources; } > "$LOG/sound.txt" 2>&1
+  # A signed-in desktop has its file portal running before any app asks for it.
+  { echo "portal FileChooser version:"; timeout 40 gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
+      --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.FileChooser version; echo "exit $?"; } > "$LOG/portal.txt" 2>&1
+  report INFO "$SCALE/portal" "$(tr '\n' ' ' < "$LOG/portal.txt" | cut -c1-240)"
   dbus-monitor --session "interface='org.freedesktop.portal.FileChooser'" "interface='org.freedesktop.Notifications'" > "$LOG/dbus.txt" 2>&1 &
-  { echo "xrdb:"; xrdb -query; echo "X screen:"; xdpyinfo | grep -E 'dimensions|resolution'; } > "$LOG/x.txt" 2>&1
+  { echo "xrdb:"; xrdb -query; echo "X screen:"; xdpyinfo | grep -E 'dimensions|resolution'
+    [ -e "$HOME/.config/kwinrc" ] && { echo "kwinrc:"; grep -A3 '^\[Xwayland\]' "$HOME/.config/kwinrc"; }; } > "$LOG/x.txt" 2>&1
+}
+
+open_wallet() { # kwalletd5|kwalletd6: what KDE's login module does, with a made-up password hash of the length it asks for.
+  gdbus wait --session --timeout 15 "org.kde.$1" 2> /dev/null
+  dbus-send --session --dest="org.kde.$1" "/modules/$1" org.kde.KWallet.pamOpen string:kdewallet "array:byte:$(seq -s, 1 56)" int32:0
+  sleep 3
+  { echo "secrets service: $(secrets_owner)"
+    printf probe | timeout 20 secret-tool store --label=probe axiom-probe 1; echo "store $?"
+    echo "lookup [$(timeout 20 secret-tool lookup axiom-probe 1)] $?"; } >> "$LOG/kwallet.txt" 2>&1
+  if grep -q 'lookup \[probe\]' "$LOG/kwallet.txt"; then report PASS "$SCALE/keyring-probe" "a secret was stored and read back; $(grep -m1 '^secrets service' "$LOG/kwallet.txt")"
+  else report FAIL "$SCALE/keyring-probe" "$(grep -E '^(secrets|store|lookup)' "$LOG/kwallet.txt" | tr '\n' ' ' | cut -c1-240)"; fi
+}
+
+secrets_owner() { # Which program answers to the Secret Service.
+  PID_OF=$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+    --method org.freedesktop.DBus.GetConnectionUnixProcessID org.freedesktop.secrets 2> /dev/null | sed 's/[^ ]* //; s/[^0-9]//g')
+  cat "/proc/$PID_OF/comm" 2> /dev/null || echo none
 }
 
 # ── One start of the app ───────────────────────────────────────────────
@@ -228,6 +263,7 @@ host clip-text
 paste
 wait 1500
 input
+files
 compose 
 host clip-image $APP/Axiom.png
 paste
@@ -278,6 +314,13 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
   run_app $LIMIT "$CASE/script.txt" AXIOM_WAYLAND="$WL" AXIOM_DEV_ENGINE="$ENGINE" "$@"
   check started "wait -> 4000"
   report INFO "$NAME/backend" "$(grep -m2 ' env -> ' "$CASE/dev.log" | tail -1 | cut -c14-400)"
+  # Whether Axiom follows the desktop's scale. GNOME may instead enlarge X11 windows itself, so there the pictures decide.
+  SAYS=$(grep -m1 ' env -> ' "$CASE/dev.log" | grep -o 'scaling=[^ ]*')
+  if [ "$SCALE" != 100 ]; then
+    if [ "$PART" = gnome ]; then report INFO "$NAME/scale" "asked $FACTOR, Axiom says $SAYS"
+    elif [ "$SAYS" = "scaling=$FACTOR" ]; then report PASS "$NAME/scale" "$SAYS"
+    else report FAIL "$NAME/scale" "asked $FACTOR, Axiom says ${SAYS:-nothing}"; fi
+  fi
   check chat "last -> assistant.*short answer"
   drawn webview-on-screen 03-webview-marked.png 255 0 255
   check canvas-open "canvas -> open=True.*refusal=none"
@@ -291,17 +334,27 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
     if grep -q 'clip-read \[Text from Axiom\]' "$CASE/host.txt"; then report PASS "$NAME/clipboard-out" "another program read what Axiom copied"
     else report FAIL "$NAME/clipboard-out" "$(grep -m1 clip-read "$CASE/host.txt" | cut -c1-200)"; fi
     check clipboard-in "input -> Text from outside"
-    if grep -m1 ' files -> ' "$CASE/dev.log" | grep -q 'files -> [1-9]'; then report PASS "$NAME/paste-picture" "$(grep -m1 ' files -> ' "$CASE/dev.log" | cut -c14-200)"
-    else report FAIL "$NAME/paste-picture" "$(grep -m1 ' files -> ' "$CASE/dev.log" | cut -c14-200)"; fi
+    # The first two "files" lines: before and after the picture was pasted.
+    COUNTS=$(sed -n 's/.* files -> \([0-9]*\) files.*/\1/p' "$CASE/dev.log" | head -2 | tr '\n' ' ')
+    if echo "$COUNTS" | awk '{ exit !(NF == 2 && $2 == $1 + 1) }'; then report PASS "$NAME/paste-picture" "attachments before and after: $COUNTS"
+    else report FAIL "$NAME/paste-picture" "attachments before and after: $COUNTS"; fi
     if [ "$WL" = 1 ]; then report SKIP "$NAME/drag-and-drop" "a script cannot drag onto a native Wayland window without moving a pointer"
     else check drag-and-drop "files -> .*dropped"; report INFO "$NAME/drag-and-drop" "$(grep -m1 '^xdnd' "$CASE/host.txt")"; fi
     # Without a tray on the desktop, the right answer is that there is none.
     TRAY=False; { [ "$PART" = kde ] || { [ "$PART" = gnome ] && [ -n "$EXTENSIONS" ]; }; } && TRAY=True
     check tray "background -> .*tray=$TRAY"
+    # The window goes only where Axiom's own icon is in the tray.
+    check tray-hide "background -> hid=$TRAY "
+    if [ $TRAY = True ]; then
+      if grep -q 'tray items:.*org\.kde\.StatusNotifierItem-' "$CASE/host.txt"
+      then report PASS "$NAME/tray-icon" "the tray lists Axiom's icon"
+      else report FAIL "$NAME/tray-icon" "the tray does not list Axiom's icon"; fi
+    fi
     report INFO "$NAME/tray" "$(grep -m1 '^tray items' "$CASE/host.txt" | cut -c1-240)"
     if awk -v since="$SINCE" '/member=Notify$/ { split($0, p, /time=/); split(p[2], t, " "); if (t[1] >= since) found = 1 } END { exit !found }' "$LOG/dbus.txt" &&
       grep -q 'notification service: (true' "$CASE/host.txt"
     then report PASS "$NAME/notification" "handed to the desktop's notification service (the picture shows whether it came up)"
+    elif [ "$PART" = x11 ]; then report SKIP "$NAME/notification" "openbox alone has no notification service"
     else report FAIL "$NAME/notification" "$(grep -m1 ' notify -> ' "$CASE/dev.log" | cut -c14-); $(grep -m1 '^notification service' "$CASE/host.txt")"; fi
     check voice "input -> .*\(weather\|sunny\|warm\)"
     if awk -v since="$SINCE" '/member=OpenFile/ { split($0, p, /time=/); split(p[2], t, " "); if (t[1] >= since) found = 1 } END { exit !found }' "$LOG/dbus.txt"
@@ -314,6 +367,8 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
     [ -z "$PLAIN" ] && report PASS "$NAME/key-not-in-files" "the test key is in no file of the data folder" || report FAIL "$NAME/key-not-in-files" "$PLAIN"
   fi
   cp -r "$DATA/logs" "$CASE/app-logs" 2> /dev/null
+  UNSEEN=$(grep -rh -A4 'UnobservedTaskException' "$CASE/app-logs" 2> /dev/null | grep -m1 -- '--->')
+  [ -n "$UNSEEN" ] && report FAIL "$NAME/app-errors" "an exception nobody handled: $(echo "$UNSEEN" | cut -c1-240)"
 }
 
 one_scale() {
@@ -373,8 +428,8 @@ export DEADLINE="${DEADLINE:-$(($(date +%s) + 840))}"
 for SCALE in 100 125 200; do
   # A fresh desktop for every scale, ended with everything it started.
   timeout -k 10 ${SCALE_SECONDS:-600} dbus-run-session -- sh "$0" one "$PART" "$OUT" $SCALE || report FAIL "$SCALE/session" "ended with $?"
-  pkill -u "$(id -u)" -f 'gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom' 2> /dev/null
-  sleep 2; rm -f "$XDG_RUNTIME_DIR"/wayland-test* /tmp/.X*-lock /tmp/.X11-unix/X* 2> /dev/null
+  pkill -u "$(id -u)" -f 'linux-desktop.py|gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom' 2> /dev/null
+  sleep 2; rm -f "$XDG_RUNTIME_DIR"/wayland-test* "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* /tmp/.X*-lock /tmp/.X11-unix/X* 2> /dev/null
 done
 
 if [ "$PART" = x11 ]; then # Real updates between real packages; the script makes its own virtual screens.

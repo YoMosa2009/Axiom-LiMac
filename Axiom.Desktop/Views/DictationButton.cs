@@ -87,7 +87,8 @@ internal static class DictationButton
         {
             var animation = new Animation
             {
-                Duration = TimeSpan.FromSeconds(0.42), Delay = TimeSpan.FromSeconds(0.18 * i), IterationCount = IterationCount.Infinite,
+                Duration = TimeSpan.FromSeconds(0.42), Delay = TimeSpan.FromSeconds(0.18 * i), // Not Infinite: Avalonia 12 reports that as an error from RunAsync. The token ends it long before this does.
+                IterationCount = new IterationCount(1_000_000),
                 PlaybackDirection = PlaybackDirection.Alternate,
                 Children =
                 {

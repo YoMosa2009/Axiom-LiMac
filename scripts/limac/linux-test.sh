@@ -47,9 +47,9 @@ fedora)
     wl-clipboard xclip xauth x11-utils x11-xserver-utils libnotify-bin pipewire pipewire-pulse wireplumber pulseaudio-utils
     libpulse0 libasound2t64 espeak-ng gnome-keyring libsecret-tools xdg-desktop-portal bubblewrap fonts-noto-core"
   case $PART in
-    gnome) LIST="$LIST gnome-shell mutter-common python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
+    gnome) LIST="$LIST gnome-shell gjs mutter-common python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
       [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
-    kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen" ;;
+    kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen libkscreen-bin" ;;
     tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
       [ "$ID" = debian ] && LIST="$LIST chromium" ;; # Ubuntu's is only a pointer to a snap.
     x11 | attack) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
@@ -68,6 +68,7 @@ id tester > /dev/null 2>&1 || useradd -m tester
 TESTER=$(id -u tester)
 mkdir -p /tmp/.X11-unix /run/dbus "/run/user/$TESTER"; chmod 1777 /tmp/.X11-unix
 chown tester "/run/user/$TESTER"; chmod 700 "/run/user/$TESTER"
+[ -d /dev/dri ] && chmod 666 /dev/dri/* # The graphics device of the computer, where one was handed in.
 dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork || echo "INFO setup: no system message bus" >> "$OUT/report.txt"
 # GNOME Shell does not start without the login service, and there is no systemd in a container.
 [ "$PART" = gnome ] && { python3 -m dbusmock --system --template logind > "$OUT/logind.txt" 2>&1 & sleep 2; }

@@ -304,13 +304,14 @@ internal static class DevScript
                 await Task.Delay(600);
                 return argument;
             case "background": // on | off for both switches | look | hide | back
+                string hid = "";
                 if (argument is "on" or "off")
                     window.SetBackground(argument == "on", argument == "on");
-                else if (argument == "hide")
-                    window.HideWindow();
+                else if (argument == "hide") // As closing the window does, except that it never exits.
+                    hid = $"hid={await window.HideIfInTrayAsync()} ";
                 else if (argument == "back")
                     window.BringBack();
-                return $"runs={window.RunsInBackground} keeps={window.KeepsInTray} tray={window.HasTray} visible={window.IsVisible}";
+                return $"{hid}runs={window.RunsInBackground} keeps={window.KeepsInTray} tray={window.HasTray} visible={window.IsVisible}";
             case "attachskill": // name: as its Attach button.
                 AxiomSkillDefinition skill = window.Session.Engine.Skills!.Skills.First(found => found.Name == argument);
                 window.Session.Engine.Skills.SetSkillAttached(skill.Id, true);
