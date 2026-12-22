@@ -301,7 +301,7 @@ internal sealed partial class AgentWorkspace
         {
             policy = policy with
             {
-                ProjectCheck = async (changed, ct) => check.Covers(changed) ? await ProjectChecks.RunAsync(check, ProjectChecks.DefaultTimeout, ct).ConfigureAwait(false) : null
+                ProjectCheck = async (changed, ct) => check.Covers(changed) ? await ProjectChecks.RunAsync(check, ProjectChecks.DefaultTimeout, ct, scope).ConfigureAwait(false) : null
             };
         }
 
