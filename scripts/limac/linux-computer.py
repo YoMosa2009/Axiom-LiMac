@@ -174,7 +174,7 @@ def dialog(what, folder):
     skip = {"Window", "Display", "Cancel", "Share", "Allow Remote Interaction", "Remember This Selection", "Remember this selection"}
     chosen = None
     for node, _, (role, name, flags, actions) in nodes():
-        if role == "toggle button" and "showing" in flags and "sensitive" in flags and actions and name.replace("_", "") not in skip:
+        if role == "toggle button" and "showing" in flags and "sensitive" in flags and actions and name and name.replace("_", "") not in skip:
             chosen = name if "pressed" in flags or "checked" in flags or act(node) else None
             if chosen is not None:
                 break
