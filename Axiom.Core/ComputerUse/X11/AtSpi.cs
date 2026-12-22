@@ -12,7 +12,23 @@ internal sealed class AtSpi : IDisposable
 
     private sealed record Node(string Bus, string Path);
 
+    private readonly string? _session;
     private DBusConnection? _bus;
+
+    /// <param name="session">The address of the session bus, when not the usual one.</param>
+    public AtSpi(string? session = null) => _session = session ?? DBusAddress.Session;
+
+    /// <summary>For tests, whose stand-in programs all live in one process.</summary>
+    internal Func<string, int>? ProcessOf { get; init; }
+
+    /// <summary>One window of one program, and whether it says it is the active one.</summary>
+    internal sealed record TopLevel(string Id, string App, string Title, int ProcessId, bool Active, bool Showing);
+
+    /// <summary>
+    /// Where the window coordinates of controls begin on the screen. Null: the screen position of a window is not known
+    /// (Wayland), so controls get no bounds. Not set: AT-SPI's own screen coordinates (X11).
+    /// </summary>
+    internal readonly record struct Origin((int X, int Y)? At);
 
     public void Dispose() => _bus?.Dispose();
 
@@ -25,7 +41,7 @@ internal sealed class AtSpi : IDisposable
     {
         if (_bus != null)
             return _bus;
-        if (DBusAddress.Session is not { } session)
+        if (_session is not { } session)
             return null;
         string address;
         using (var sessionBus = new DBusConnection(session))
@@ -90,12 +106,12 @@ internal sealed class AtSpi : IDisposable
             w.WriteString("Name");
         });
 
-    private Task<Area> ExtentsAsync(Node node) => OnAsync(node, "org.a11y.atspi.Component", "GetExtents", static (Message m, object? _) =>
+    private Task<Area> ExtentsAsync(Node node, uint coordinates = 0) => OnAsync(node, "org.a11y.atspi.Component", "GetExtents", static (Message m, object? _) =>
     {
         Reader reader = m.GetBodyReader();
         reader.AlignStruct();
         return new Area(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
-    }, "u", (ref MessageWriter w) => w.WriteUInt32(0)); // screen coordinates
+    }, "u", (ref MessageWriter w) => w.WriteUInt32(coordinates)); // 0 screen, 1 window
 
     private static async Task<T> OrAsync<T>(Task<T> call, T otherwise)
     {
@@ -112,8 +128,7 @@ internal sealed class AtSpi : IDisposable
             return null;
         foreach (Node app in await ChildrenAsync(new Node(Registry, RootPath)).ConfigureAwait(false))
         {
-            uint process = await OrAsync(CallAsync(_bus!, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
-                "s", (ref MessageWriter w) => w.WriteString(app.Bus), static (Message m, object? _) => m.GetBodyReader().ReadUInt32()), 0u).ConfigureAwait(false);
+            int process = await ProcessAsync(app.Bus).ConfigureAwait(false);
             if (process != window.ProcessId)
                 continue;
             List<Node> frames = await OrAsync(ChildrenAsync(app), []).ConfigureAwait(false);
@@ -130,11 +145,86 @@ internal sealed class AtSpi : IDisposable
         return null;
     }
 
+    private async Task<int> ProcessAsync(string name)
+        => ProcessOf?.Invoke(name) ?? (int)await OrAsync(CallAsync(_bus!, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+            "s", (ref MessageWriter w) => w.WriteString(name), static (Message m, object? _) => m.GetBodyReader().ReadUInt32()), 0u).ConfigureAwait(false);
+
+    /// <summary>Every window of every program that answers, asked at once. Null when there is no accessibility bus.</summary>
+    public IReadOnlyList<TopLevel>? TopLevels()
+    {
+        try
+        {
+            return Wait(async () =>
+            {
+                if (await ConnectAsync().ConfigureAwait(false) == null)
+                    return null;
+                List<Node> apps = await ChildrenAsync(new Node(Registry, RootPath)).ConfigureAwait(false);
+                IEnumerable<Task<IEnumerable<TopLevel>>> each = apps.Select(async app =>
+                {
+                    int process = await ProcessAsync(app.Bus).ConfigureAwait(false);
+                    string name = await OrAsync(NameAsync(app), "").ConfigureAwait(false);
+                    var frames = (await OrAsync(ChildrenAsync(app), []).ConfigureAwait(false)).Select(async frame =>
+                    {
+                        ulong states = await OrAsync(StatesAsync(frame), 0UL).ConfigureAwait(false);
+                        return new TopLevel(frame.Bus + frame.Path, name, await OrAsync(NameAsync(frame), "").ConfigureAwait(false), process,
+                            (states & 1UL << 1) != 0, (states & 1UL << 25) != 0);
+                    });
+                    return (IEnumerable<TopLevel>)await Task.WhenAll(frames).ConfigureAwait(false);
+                });
+                return (IReadOnlyList<TopLevel>?)(await Task.WhenAll(each).ConfigureAwait(false)).SelectMany(found => found).ToList();
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
+    /// <summary>
+    /// Whether anything showing inside this program has the keyboard. Null when that could not be found out in time,
+    /// which the caller must not read as no.
+    /// </summary>
+    public bool? HasFocusInside(int process)
+    {
+        try
+        {
+            return Wait<bool?>(async () =>
+            {
+                if (await ConnectAsync().ConfigureAwait(false) == null)
+                    return null;
+                var level = new List<Node>();
+                foreach (Node app in await ChildrenAsync(new Node(Registry, RootPath)).ConfigureAwait(false))
+                {
+                    if (await ProcessAsync(app.Bus).ConfigureAwait(false) == process)
+                        level.Add(app);
+                }
+                var clock = Stopwatch.StartNew();
+                for (int visited = 0; level.Count > 0; )
+                {
+                    if (visited > MaxNodes || clock.Elapsed > Budget)
+                        return null;
+                    var next = await Task.WhenAll(level.Select(async node =>
+                    {
+                        ulong states = await OrAsync(StatesAsync(node), 0UL).ConfigureAwait(false);
+                        bool showing = (states & 1UL << 25) != 0;
+                        // Applications say nothing about showing; their windows do.
+                        bool descend = showing || node.Path == RootPath;
+                        return (Focused: showing && (states & 1UL << 12) != 0,
+                            Children: descend ? await OrAsync(ChildrenAsync(node), []).ConfigureAwait(false) : []);
+                    })).ConfigureAwait(false);
+                    if (next.Any(found => found.Focused))
+                        return true;
+                    visited += level.Count;
+                    level = next.SelectMany(found => found.Children).ToList();
+                }
+                return false;
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
     // ── What the desktop asks for ──────────────────────────────────────
 
-    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window)
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window, Origin? origin = null)
     {
-        try { return Wait(() => WalkAsync(window)); }
+        try { return Wait(() => WalkAsync(window, origin)); }
         // Accessibility is optional: a screenshot-only turn must stay usable.
         catch (Exception ex) when (ex is not OutOfMemoryException) { return []; }
     }
@@ -197,14 +287,14 @@ internal sealed class AtSpi : IDisposable
         _ => null,
     };
 
-    private async Task<IReadOnlyList<ScreenControl>> WalkAsync(DesktopWindow window)
+    private async Task<IReadOnlyList<ScreenControl>> WalkAsync(DesktopWindow window, Origin? origin)
     {
         if (await WindowNodeAsync(window).ConfigureAwait(false) is not { } root)
             return [];
         var controls = new List<ScreenControl>();
         // Some toolkits (GTK 4) answer screen coordinates relative to their window.
-        Area frame = await OrAsync(ExtentsAsync(root), default).ConfigureAwait(false);
-        (int shiftX, int shiftY) = frame is { X: 0, Y: 0, Width: > 0 } ? (window.Bounds.X, window.Bounds.Y) : (0, 0);
+        Area frame = origin == null ? await OrAsync(ExtentsAsync(root), default).ConfigureAwait(false) : default;
+        (int shiftX, int shiftY) = origin?.At ?? (frame is { X: 0, Y: 0, Width: > 0 } ? (window.Bounds.X, window.Bounds.Y) : (0, 0));
         var queue = new Queue<(Node Node, bool InDocument)>([(root, false)]);
         var clock = Stopwatch.StartNew();
         for (int visited = 0; queue.Count > 0 && visited < MaxNodes && clock.Elapsed < Budget; visited++)
@@ -232,8 +322,8 @@ internal sealed class AtSpi : IDisposable
                 address = await OrAsync(OnAsync(node, "org.a11y.atspi.Document", "GetAttributeValue", static (Message m, object? _) => m.GetBodyReader().ReadString(), "s",
                     (ref MessageWriter w) => w.WriteString("DocURL")), "").ConfigureAwait(false);
             }
-            Area bounds = await OrAsync(ExtentsAsync(node), default).ConfigureAwait(false);
-            controls.Add(new ScreenControl(name, await OrAsync(NameAsync(node), "").ConfigureAwait(false), bounds with { X = bounds.X + shiftX, Y = bounds.Y + shiftY })
+            Area bounds = origin is { At: null } ? default : await OrAsync(ExtentsAsync(node, origin == null ? 0u : 1u), default).ConfigureAwait(false);
+            controls.Add(new ScreenControl(name, await OrAsync(NameAsync(node), "").ConfigureAwait(false), origin is { At: null } ? default : bounds with { X = bounds.X + shiftX, Y = bounds.Y + shiftY })
             {
                 Value = value,
                 Address = address,

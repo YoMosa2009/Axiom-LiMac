@@ -39,7 +39,7 @@ internal sealed class DesktopCamera(IDesktop desktop, ICaptureEncoder encoder)
         }
         else if (wanted)
             (target, note) = (null, $"Previous work application '{application}' is not available. Restore/open the intended application before sending input.");
-        else if (hostInFront || front == null || IsShell(front))
+        else if (desktop.GrabsWindows && (hostInFront || front == null || IsShell(front)))
         {
             if (windows.FirstOrDefault(w => !w.Minimized && w.Switchable && w.ProcessId != Environment.ProcessId && !IsShell(w)) is { } top)
                 target = top;
@@ -52,7 +52,8 @@ internal sealed class DesktopCamera(IDesktop desktop, ICaptureEncoder encoder)
             throw new InvalidOperationException("The screen could not be read.");
 
         Picture source;
-        if (hostInFront || note != null)
+        // Where no window can be pictured alone, the screen as it is (Axiom's windows are hidden by then) is the picture.
+        if (desktop.GrabsWindows && (hostInFront || note != null))
         {
             source = new Picture(screen.Width, screen.Height, new byte[screen.Width * screen.Height * 4]);
             if (target != null)

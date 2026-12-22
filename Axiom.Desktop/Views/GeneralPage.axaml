@@ -64,6 +64,15 @@
       </StackPanel>
     </Border>
 
+    <Border x:Name="ScreenSharingSection" Classes="section" Padding="0,16,0,0" Margin="0,8,0,0" IsVisible="False">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Screen sharing (Computer Use)" Margin="0,0,0,8" />
+        <CheckBox x:Name="RememberSharingBox" Content="Remember my screen sharing and remote control permission" />
+        <TextBlock x:Name="SharingNote" Classes="note" Margin="0,6,0,8" />
+        <Button x:Name="ForgetSharingButton" Height="32" MinWidth="150" HorizontalAlignment="Left" Theme="{StaticResource SubtleButton}" Content="Forget the permission" />
+      </StackPanel>
+    </Border>
+
     <Border Classes="section" Padding="0,16,0,0" Margin="0,8,0,0">
       <StackPanel>
         <TextBlock Classes="label" Text="Diagnostics" Margin="0,0,0,8" />

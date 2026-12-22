@@ -122,11 +122,27 @@ internal sealed class ComputerUseAgent(IDesktop desktop, IComputerUseViews views
                 return;
             }
         }
-        if (desktop.Prepare() is { } missing)
+        // On Wayland this is where the desktop's own dialog appears; nothing is captured or sent before it is accepted.
+        if (await desktop.PrepareAsync(token) is { } missing)
         {
             context.Notice(missing);
             return;
         }
+        try
+        {
+            await RunPreparedAsync(context, goal, continuation, capability, evidence, stop, token);
+        }
+        finally
+        {
+            desktop.Finish();
+        }
+    }
+
+    private async Task RunPreparedAsync(ComputerUseRequestContext context, string goal, string continuation, ComputerUseCapabilityResult capability,
+        ConversationEvidence evidence, Action stop, CancellationToken token)
+    {
+        // The user ending the sharing from the desktop stops the run like Stop does. Not on the thread that reports it.
+        using CancellationTokenRegistration lost = desktop.Lost.Register(() => _ = Task.Run(() => Platform.UiThread.Invoke(stop)));
 
         string navigation = await NavigationAsync(context, goal, token);
         _navigation = navigation = continuation + "\n[RECENT CHAT]\n"
@@ -174,23 +190,23 @@ internal sealed class ComputerUseAgent(IDesktop desktop, IComputerUseViews views
                 OnStop = stop,
             }, token);
 
-            Summary = result.Summary;
-            evidence.Record("Computer Use result", result.Summary);
-            context.Finished(result.Summary);
+            Summary = desktop.LostReason ?? result.Summary;
+            evidence.Record("Computer Use result", Summary);
+            context.Finished(Summary);
             Log($"Computer Use {(result.Completed ? "completed" : "stopped unfinished")} after {result.Steps} step(s). {result.Summary}");
             if (!token.IsCancellationRequested)
                 context.Attention?.Invoke(result.Completed ? "Computer Use finished." : "Computer Use stopped before completion. Open Axiom to review.");
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested || desktop.LostReason != null)
         {
-            Summary = "Computer Use stopped by the user; the requested change was not verified complete.";
+            Summary = (desktop.LostReason ?? "Computer Use stopped by the user") + "; the requested change was not verified complete.";
             evidence.Record("Computer Use stopped", Summary);
-            context.Finished("Computer Use stopped by the user.");
+            context.Finished(desktop.LostReason ?? "Computer Use stopped by the user.");
         }
         catch (Exception ex)
         {
             _ = BackendLogService.LogErrorAsync("Workplace.ComputerUse", ex);
-            context.Finished("Computer Use failed: " + ex.Message);
+            context.Finished(desktop.LostReason ?? "Computer Use failed: " + ex.Message);
             if (!token.IsCancellationRequested)
                 context.Attention?.Invoke("Computer Use stopped with an error.");
         }

@@ -23,6 +23,8 @@ public class DesktopSafetyTests
     [InlineData("Spotlight")]
     [InlineData("Script Editor")]
     [InlineData("gcr-prompter")]
+    [InlineData("xdg-desktop-portal-gnome")]
+    [InlineData("org.freedesktop.impl.portal.desktop.kde")]
     [InlineData("polkit-gnome-authentication-agent-1")]
     [InlineData("lxqt-policykit-agent")]
     [InlineData("pinentry-gnome3")]
@@ -219,11 +221,13 @@ public class DesktopSafetyTests
     }
 
     [Fact]
-    public void WaylandIsSaidToBeUnavailable()
+    public void WaylandIsRecognisedAndGetsItsOwnDesktop()
     {
         static Func<string, string?> Variables(params (string Name, string Value)[] set) => name => set.FirstOrDefault(v => v.Name == name).Value;
-        Assert.Equal(SystemDesktop.WaylandMessage, SystemDesktop.LinuxRefusal(Variables(("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0"))));
-        Assert.Equal(SystemDesktop.WaylandMessage, SystemDesktop.LinuxRefusal(Variables(("XDG_SESSION_TYPE", "wayland"), ("DISPLAY", ":0"))));
+        // XWayland sets DISPLAY too, so Wayland must win.
+        Assert.True(SystemDesktop.IsWayland(Variables(("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0"))));
+        Assert.True(SystemDesktop.IsWayland(Variables(("XDG_SESSION_TYPE", "wayland"), ("DISPLAY", ":0"))));
+        Assert.False(SystemDesktop.IsWayland(Variables(("DISPLAY", ":0"), ("XDG_SESSION_TYPE", "x11"))));
         Assert.NotNull(SystemDesktop.LinuxRefusal(Variables()));
         Assert.Null(SystemDesktop.LinuxRefusal(Variables(("DISPLAY", ":0"), ("XDG_SESSION_TYPE", "x11"))));
     }

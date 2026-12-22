@@ -215,12 +215,14 @@ public sealed class AgentBrowserTests
         Assert.Equal(2, none.OpenWindows.Count);
     }
 
+    private const string NoScreen = "No screen here.";
+
     [Fact]
     public async Task AWindowScreenshotSaysWhyItCannotBeTaken()
     {
-        AgentScreenshot wayland = await Capture(new UnavailableDesktop(SystemDesktop.WaylandMessage), "");
+        AgentScreenshot wayland = await Capture(new UnavailableDesktop(NoScreen), "");
         Assert.Empty(wayland.PngBytes);
-        Assert.Equal(SystemDesktop.WaylandMessage, wayland.Description);
+        Assert.Equal(NoScreen, wayland.Description);
 
         var mac = new FakeDesktop { Missing = "@ComputerUse needs Screen Recording." };
         mac.Open.Add(FakeDesktop.Editor);

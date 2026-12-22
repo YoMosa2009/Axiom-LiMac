@@ -61,6 +61,22 @@ public interface IDesktop : IScreenAndInput
     /// <summary>Asks the system for what is missing (macOS permissions). Returns null when ready, otherwise what to do.</summary>
     string? Prepare();
 
+    /// <summary>
+    /// Before a session: asks the user for whatever is granted per session (the Wayland portal dialog). Returns null when
+    /// ready, otherwise why not. <see cref="Finish"/> ends what it opened.
+    /// </summary>
+    Task<string?> PrepareAsync(CancellationToken token) => Task.FromResult(Prepare());
+    /// <summary>The session is over: gives back what <see cref="PrepareAsync"/> was granted.</summary>
+    void Finish() { }
+    /// <summary>Cancelled when the system takes the grant back during a session; <see cref="LostReason"/> says why.</summary>
+    CancellationToken Lost => CancellationToken.None;
+    string? LostReason => null;
+
+    /// <summary>Why no click, drag or scroll can be checked and sent here (<paramref name="pointer"/>) or no key, or null.</summary>
+    string? Refusal(bool pointer) => null;
+    /// <summary>False when one window cannot be pictured on its own, so only the screen as it is can be.</summary>
+    bool GrabsWindows => true;
+
     /// <summary>Application windows, front to back.</summary>
     IReadOnlyList<DesktopWindow> Windows();
     DesktopWindow? FrontWindow();
@@ -106,7 +122,7 @@ public interface IDesktop : IScreenAndInput
     bool ExcludeFromCapture(nint ownWindow);
 }
 
-/// <summary>Where Computer Use cannot work, such as Wayland. It says why and does nothing.</summary>
+/// <summary>Where Computer Use cannot work, such as a session without a display. It says why and does nothing.</summary>
 public sealed class UnavailableDesktop(string why, bool isMac = false) : IDesktop
 {
     public bool IsAvailable => false;
@@ -139,8 +155,6 @@ public sealed class UnavailableDesktop(string why, bool isMac = false) : IDeskto
 
 public static class SystemDesktop
 {
-    public const string WaylandMessage = "@ComputerUse is not available on Wayland yet. Log in with an X11 (Xorg) session to use it.";
-
     /// <summary>The desktop of this computer. Never pretends: whatever cannot work says so.</summary>
     public static IDesktop Create()
     {
@@ -148,6 +162,9 @@ public static class SystemDesktop
             return new Mac.MacDesktop();
         if (!OperatingSystem.IsLinux())
             return new UnavailableDesktop("This build is for Linux and macOS.");
+        // XWayland also sets DISPLAY, but it only sees X programs and its input does not reach the others.
+        if (IsWayland(Environment.GetEnvironmentVariable))
+            return Wayland.WaylandDesktop.Open();
         if (LinuxRefusal(Environment.GetEnvironmentVariable) is { } why)
             return new UnavailableDesktop(why);
         try
@@ -160,11 +177,9 @@ public static class SystemDesktop
         }
     }
 
+    internal static bool IsWayland(Func<string, string?> variable)
+        => string.Equals(variable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(variable("WAYLAND_DISPLAY"));
+
     internal static string? LinuxRefusal(Func<string, string?> variable)
-    {
-        // XWayland also sets DISPLAY, but it only sees X programs and its input does not reach the others.
-        if (string.Equals(variable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(variable("WAYLAND_DISPLAY")))
-            return WaylandMessage;
-        return string.IsNullOrEmpty(variable("DISPLAY")) ? "@ComputerUse needs a graphical X11 session; none was found." : null;
-    }
+        => IsWayland(variable) || !string.IsNullOrEmpty(variable("DISPLAY")) ? null : "@ComputerUse needs a graphical session; none was found.";
 }
