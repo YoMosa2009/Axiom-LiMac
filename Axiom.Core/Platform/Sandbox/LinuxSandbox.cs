@@ -41,6 +41,9 @@ internal static unsafe class LinuxSandbox
 
         Mounts(write, read, app, home, data);
 
+        // Nothing left to regain: without this the shell of a root user would get every capability back on exec,
+        // enough to make the read-only mounts writable again.
+        for (int capability = 0; capability < 64 && Libc.Prctl(24, capability) == 0; capability++) { } // PR_CAPBSET_DROP
         Span<byte> header = stackalloc byte[8], none = stackalloc byte[24];
         none.Clear();
         MemoryMarshal.Write(header, 0x20080522u);
@@ -67,7 +70,7 @@ internal static unsafe class LinuxSandbox
         // and everything private in the home and data folders. Shortest path first, so that what is allowed back
         // inside an emptied folder comes after it, and a private folder inside an allowed one is emptied again.
         var empty = new[] { "/run", "/var/run", "/tmp", "/var/tmp", "/dev/shm", home, data }.Select(AgentScope.RealPath).Distinct().ToList();
-        foreach (var (path, item) in empty.Select(p => (Path: p, Item: (int?)null)).Concat(keep.Select((k, n) => (k.Path, (int?)n)))
+        foreach (var (path, item) in empty.Select(p => (Path: p, Item: (int?)null)).Concat(keep.Select((k, n) => (Path: k.Path, Item: (int?)n)))
             .OrderBy(step => step.Path.Length).ThenBy(step => step.Item.HasValue))
         {
             if (item is { } index)
@@ -75,6 +78,7 @@ internal static unsafe class LinuxSandbox
             else if (Directory.Exists(path))
                 Libc.Mount("tmpfs", path, "tmpfs", NoSuid | NoDev, "mode=0755");
         }
+        CoverSockets();
         foreach (string path in write)
             SetReadOnly(path, false, recursive: false);
 
@@ -98,6 +102,23 @@ internal static unsafe class LinuxSandbox
             else if (!write.Contains(item.Path))
                 return;
             Libc.Mount(source, item.Path, null, Bind | Recurse);
+        }
+    }
+
+    /// <summary>
+    /// Puts /dev/null over every socket file some program is listening on, wherever it is. Docker, LXD, a database or an
+    /// agent may keep theirs outside the emptied folders, and before Landlock version 9 nothing else stops a connect.
+    /// </summary>
+    private static void CoverSockets()
+    {
+        // Columns: Num RefCount Protocol Flags Type St Inode Path. A path may contain spaces.
+        foreach (string path in File.ReadLines("/proc/net/unix").Skip(1)
+            .Select(line => line.Split(' ', 8, StringSplitOptions.RemoveEmptyEntries))
+            .Where(columns => columns.Length == 8 && columns[7].StartsWith('/'))
+            .Select(columns => columns[7]).Distinct().Where(File.Exists).ToList())
+        {
+            try { Libc.Mount("/dev/null", path, null, Bind); }
+            catch (InvalidOperationException) when (!File.Exists(path)) { } // gone meanwhile
         }
     }
 

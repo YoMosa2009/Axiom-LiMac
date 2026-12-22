@@ -136,6 +136,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         environment["GRADLE_USER_HOME"] = Path.Combine(cache, "gradle");
         environment["MAVEN_ARGS"] = $"-Dmaven.repo.local={Path.Combine(cache, "maven")}";
         environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        environment["GIT_TERMINAL_PROMPT"] = "0"; // a sign-in that cannot be read fails at once
         // Packages the user already has are used from where they are, without write access.
         string packages = Path.Combine(policy.Home, ".nuget/packages");
         if (Directory.Exists(packages))

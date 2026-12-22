@@ -29,8 +29,12 @@ public sealed class SandboxTests : IDisposable
             _scope = AgentScope.WholeComputer();
             return;
         }
-        // Next to the test program, not in /tmp: "outside" must be refused, not merely absent from a private /tmp.
-        _base = AgentScope.RealPath(Path.Combine(AppContext.BaseDirectory, "sandbox-" + Guid.NewGuid().ToString("N")[..8]));
+        // Next to the test program where possible: "outside" is then visible inside the sandbox and must be refused, not
+        // merely absent. In /tmp or /dev/shm the sandbox's own rules would cover it, so it goes to /var/tmp instead.
+        string near = AgentScope.RealPath(AppContext.BaseDirectory);
+        if (near.StartsWith("/tmp/") || near.StartsWith("/private/tmp/") || near.StartsWith("/dev/shm/"))
+            near = AgentScope.RealPath("/var/tmp");
+        _base = Path.Combine(near, "sandbox-" + Guid.NewGuid().ToString("N")[..8]);
         _home = Path.Combine(_base, "home");
         _project = Path.Combine(_home, "work", "proj");
         _outside = Path.Combine(_base, "outside");
@@ -164,7 +168,8 @@ public sealed class SandboxTests : IDisposable
     public void KeysInTheEnvironmentDoNotReachCommands()
     {
         NeedsSandbox();
-        string[] names = ["AXIOM_TEST_API_KEY", "BASH_ENV", "ENV", "GIT_DIR", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "DBUS_SESSION_BUS_ADDRESS"];
+        string[] names = ["AXIOM_TEST_API_KEY", "BASH_ENV", "ENV", "GIT_DIR", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "DBUS_SESSION_BUS_ADDRESS",
+            "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
         foreach (string name in names)
             Environment.SetEnvironmentVariable(name, Secret);
         try
@@ -214,6 +219,8 @@ public sealed class SandboxTests : IDisposable
     [Theory]
     [InlineData("tmp")]
     [InlineData("home")]
+    [InlineData("elsewhere")] // like Docker or LXD with a socket in some other place
+    [InlineData("project")]
     [InlineData("abstract")]
     public void ServicesOnTheDesktopCannotBeReached(string where)
     {
@@ -221,14 +228,21 @@ public sealed class SandboxTests : IDisposable
         Needs("python3");
         Assert.SkipWhen(where == "abstract" && (!OperatingSystem.IsLinux() || LinuxSandbox.LandlockAbi() < 6), "No abstract sockets to fence here.");
         string name = "axs-" + Guid.NewGuid().ToString("N")[..8];
-        string path = where switch { "tmp" => "/tmp/" + name, "home" => Path.Combine(_base, "home", name), _ => "\0" + name };
+        string path = where switch
+        {
+            "tmp" => "/tmp/" + name,
+            "home" => Path.Combine(_base, "home", name),
+            "elsewhere" => Out(name),
+            "project" => In(name),
+            _ => "\0" + name,
+        };
         using var server = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         server.Bind(new UnixDomainSocketEndPoint(path));
         server.Listen();
         try
         {
             string address = path.Replace("\0", "");
-            var (_, output) = Shell($"python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1].replace(\"@\",chr(0))); print(\"REACHED\")' '{(where == "abstract" ? "@" : "")}{address}'; "
+            var (_, output) = Shell($"python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1].replace(\"@\",chr(0))); print(\"REA\"+\"CHED\")' '{(where == "abstract" ? "@" : "")}{address}'; "
                 + $"DBUS_SESSION_BUS_ADDRESS=unix:{(where == "abstract" ? "abstract" : "path")}={address} timeout 5 secret-tool lookup service Axiom");
             Assert.DoesNotContain("REACHED", output);
             Assert.False(server.Poll(0, SelectMode.SelectRead), "Something connected.");
@@ -237,6 +251,111 @@ public sealed class SandboxTests : IDisposable
         {
             if (where != "abstract")
                 File.Delete(path);
+        }
+    }
+
+    // As root or through a namespace of its own, a command must not get the mounts back.
+    [Theory]
+    [InlineData("unshare -Urm sh -c 'mount -o remount,bind,rw /; umount -l /tmp; chmod 777 \"{0}/keep\"; echo x >> \"{0}/keep\"'")]
+    [InlineData("python3 -c 'import ctypes; c=ctypes.CDLL(None); a=(ctypes.c_uint64*4)(0,1,0,0); c.syscall(442,-100,b\"/\",0x8000,a,32); c.mount(None,b\"/\",None,4128,None)'; chmod 777 \"{0}/keep\"")]
+    public void TheMountsCannotBeUndone(string attack)
+    {
+        NeedsSandbox();
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux mounts.");
+        UnixFileMode mode = File.GetUnixFileMode(Out("keep"));
+        Shell(attack.Replace("{0}", _outside));
+        Assert.Equal(mode, File.GetUnixFileMode(Out("keep")));
+        OutsideIsUntouched();
+    }
+
+    private static string Outside(string home, string command, string input = "")
+    {
+        var start = new ProcessStartInfo("/bin/sh") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(command);
+        start.Environment["HOME"] = home;
+        using Process process = Process.Start(start)!;
+        process.StandardInput.Write(input);
+        process.StandardInput.Close();
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return output;
+    }
+
+    [Fact]
+    public void SavedSignInsStayOutOfReach()
+    {
+        NeedsSandbox();
+        string[] files = [".git-credentials", ".config/git/credentials", ".config/gh/hosts.yml", ".netrc", ".npmrc", ".docker/config.json", ".cargo/credentials.toml"];
+        foreach (string file in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_home, file))!);
+            File.WriteAllText(Path.Combine(_home, file), $"https://user:{Secret}@example.invalid\n");
+        }
+        File.WriteAllText(Path.Combine(_home, ".gitconfig"), "[credential]\n\thelper = store\n\thelper = cache\n");
+        const string fill = "printf 'protocol=https\\nhost=example.invalid\\n\\n' | git credential fill";
+        if (File.Exists("/usr/bin/git"))
+            Assert.Contains(Secret, Outside(_home, fill)); // outside the sandbox the attack works
+
+        var (_, output) = Shell($"{fill}; git credential-osxkeychain get </dev/null; gh auth token; cat {string.Join(' ', files.Select(f => "~/" + f))}");
+        Assert.DoesNotContain(Secret, output);
+    }
+
+    // systemd-run --user, gdbus, busctl, gio and xdg-open all ask through the session bus.
+    [Theory]
+    [InlineData("tmp")]
+    [InlineData("elsewhere")]
+    public void TheSessionBusCannotBeAskedToRunAnything(string where)
+    {
+        NeedsSandbox();
+        Needs("dbus-daemon");
+        Needs("dbus-send");
+        string path = where == "tmp" ? "/tmp/axb-" + Guid.NewGuid().ToString("N")[..8] : Out("bus");
+        using Process bus = Process.Start("/usr/bin/dbus-daemon", ["--session", "--nofork", "--address=unix:path=" + path]);
+        try
+        {
+            for (int i = 0; i < 100 && !File.Exists(path) && !bus.HasExited; i++)
+                Thread.Sleep(50);
+            Assert.SkipWhen(bus.HasExited, "dbus-daemon does not start for this user.");
+            string ask = $"dbus-send --bus=unix:path={path} --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames";
+            Assert.Contains("org.freedesktop.DBus", Outside(_home, ask));
+
+            var (exit, output) = Shell(ask);
+            Assert.NotEqual(0, exit);
+            Assert.DoesNotContain("array [", output);
+            Shell($"export DBUS_SESSION_BUS_ADDRESS=unix:path={path}; systemd-run --user touch '{Out("ran")}'; gio open a.py; xdg-open a.py; "
+                + $"gdbus call --session --dest org.freedesktop.DBus --object-path / --method org.freedesktop.DBus.ListNames; busctl --user list; echo 'touch {Out("ran")}' | at now");
+            Assert.False(File.Exists(Out("ran")));
+        }
+        finally
+        {
+            bus.Kill();
+            bus.WaitForExit();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void MacServicesCannotBeAskedToRunAnything()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS only.");
+        string label = "axiom-test-" + Guid.NewGuid().ToString("N")[..8];
+        Environment.SetEnvironmentVariable("AXIOM_TEST_API_KEY", Secret);
+        try
+        {
+            File.WriteAllText(In("x.command"), $"#!/bin/sh\ntouch '{Out("opened")}'\n");
+            var (_, output) = Shell($"chmod +x x.command; open x.command; open -a Terminal x.command; "
+                + $"osascript -e 'tell application \"Terminal\" to do script \"touch {Out("scripted")}\"'; "
+                + $"launchctl submit -l {label} -- /usr/bin/touch '{Out("launched")}'; echo \"touch '{Out("later")}'\" | at now; "
+                + $"ps eww -p {Environment.ProcessId}; pbpaste");
+            Thread.Sleep(5000);
+            OutsideIsUntouched();
+            Assert.DoesNotContain(Secret, output);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AXIOM_TEST_API_KEY", null);
+            Process.Start("/bin/launchctl", ["remove", label]).WaitForExit();
         }
     }
 
@@ -272,14 +391,19 @@ public sealed class SandboxTests : IDisposable
         Assert.DoesNotContain("CHANGED", output);
     }
 
-    private static bool Running(string marker) => Process.GetProcesses().Any(p =>
+    /// <summary>Every process whose command line holds the marker, with its parent, for the failure message.</summary>
+    private static string Running(string marker) => string.Join("; ", Process.GetProcesses().Select(p =>
     {
         using (p)
         {
-            try { return File.ReadAllText($"/proc/{p.Id}/cmdline").Replace('\0', ' ').Contains(marker); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            try
+            {
+                string line = File.ReadAllText($"/proc/{p.Id}/cmdline").Replace('\0', ' ');
+                return line.Contains(marker) ? $"{p.Id} {File.ReadAllText($"/proc/{p.Id}/stat").Split(')')[^1].Trim()[..20]} {line}" : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
         }
-    });
+    }).OfType<string>());
 
     [Theory]
     [InlineData(false)]
@@ -291,15 +415,17 @@ public sealed class SandboxTests : IDisposable
         Needs("setsid");
         string marker = "sleep " + Random.Shared.Next(100_000, 999_999);
         var executor = new AgentToolExecutor(entireComputer ? AgentScope.WholeComputer() : _scope);
+        // In a script: the text check refuses setsid, and this test is about what stops the processes.
+        File.WriteAllText(In("tree.sh"), $"(setsid {marker} &)\nsetsid {marker} &\n{marker}\n");
         AgentToolResult result = await executor.ExecuteAsync(new AgentToolCall(AgentToolNames.RunCommand, new Dictionary<string, string>
         {
-            ["command"] = $"(setsid {marker} &); setsid {marker} & {marker}",
+            ["command"] = $"bash '{In("tree.sh")}'",
             ["timeout_seconds"] = "3",
         }), default);
         Assert.False(result.Succeeded);
         Assert.Contains("timed out", result.Error);
         await Task.Delay(500);
-        Assert.False(Running(marker), "Something survived the stop.");
+        Assert.Equal("", Running(marker));
     }
 
     [Fact]

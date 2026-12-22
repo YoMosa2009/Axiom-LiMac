@@ -21,6 +21,7 @@ internal static unsafe class MacSandbox
             (allow signal (target same-sandbox))
             (allow process-info* (target same-sandbox))
             (allow sysctl-read ipc-posix-sem ipc-posix-shm* system-socket)
+            (deny sysctl-read (sysctl-name-prefix "kern.procargs2"))
             (allow file-read-metadata)
             (allow file-read* (literal "/") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System") (subpath "/Library")
               (subpath "/Applications") (subpath "/opt") (subpath "/dev") (subpath "/private/etc") (subpath "/private/var/db") (subpath "/private/var/select"))

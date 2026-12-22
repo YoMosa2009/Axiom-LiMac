@@ -11,11 +11,12 @@ namespace Axiom.Core.Platform.Sandbox;
 internal sealed record SandboxPolicy(IReadOnlyList<string> Write, IReadOnlyList<string> Read, string Home, string Data)
 {
     // Read only, never written: each holds programs, packages or settings that later run outside the sandbox.
-    // Left out on purpose: files with passwords (.npmrc, .cargo/credentials, NuGet.Config, settings.xml,
-    // gradle.properties, .dotnet/corefx certificates) and ~/.cache and ~/Library/Caches (browser data).
+    // Left out on purpose: saved sign-ins (.git-credentials, .config/git/credentials, .config/gh, .netrc, .npmrc,
+    // .docker/config.json, .cargo/credentials, NuGet.Config, settings.xml, gradle.properties, .dotnet/corefx
+    // certificates) and ~/.cache and ~/Library/Caches (browser data).
     private static readonly string[] ToolFolders =
     [
-        ".gitconfig", ".config/git", ".nuget/packages", ".npm/_cacache", ".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup",
+        ".gitconfig", ".config/git/config", ".config/git/ignore", ".config/git/attributes", ".nuget/packages", ".npm/_cacache", ".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup",
         ".dotnet/dotnet", ".dotnet/host", ".dotnet/shared", ".dotnet/sdk", ".dotnet/sdk-manifests", ".dotnet/packs",
         ".dotnet/templates", ".dotnet/metadata", ".dotnet/tools", "go/bin", "go/pkg/mod", ".gradle/caches", ".gradle/wrapper",
         ".m2/repository", ".local/bin", ".local/lib", ".nvm/versions", ".pyenv/shims", ".pyenv/versions", ".volta", ".bun/bin", ".deno/bin",
