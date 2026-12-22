@@ -125,18 +125,22 @@ public sealed partial class MainWindow
     {
         string name = WorkplaceSessionTitleGenerator.ShortProjectLabel(folder);
         Button more = null!;
-        more = SmallButton("M1,6 H1.2 M6,6 H6.2 M11,6 H11.2", "Project options", () => OpenMenu(more, PlacementMode.BottomEdgeAlignedLeft,
+        more = SmallButton("M1,1.5 H1.2 M6,1.5 H6.2 M11,1.5 H11.2", "Project options", () => OpenMenu(more, PlacementMode.BottomEdgeAlignedLeft,
             ("New session in project", false, () => NewWorkplace(folder)),
             ("Remove project folder", false, () => _workplace!.Workspace.Sessions.RemoveFolder(folder))));
+        if (more.Content is Avalonia.Controls.Shapes.Path dots)
+            (dots.Width, dots.Height, dots.StrokeThickness, dots.Stretch) = (13, 3, 2, Stretch.None);
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Children = { more, SmallButton("M7,1 V13 M1,7 H13", $"New session in {name}", () => NewWorkplace(folder)) } };
         DockPanel.SetDock(tools, Dock.Right);
+        var icon = new Avalonia.Controls.Shapes.Path { Classes = { "icon" }, Width = 13, Height = 10, Margin = new Thickness(0, 0, 8, 0), Data = Geometry.Parse("M1,2 L1,11 L14,11 L14,3.5 L7,3.5 L5.5,2 Z") };
+        icon[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = this.GetResourceObservable("PrimaryAccentBrush").ToBinding();
         var row = new DockPanel
         {
             Height = 28, Margin = new Thickness(12, 2, 0, 0), Background = Brushes.Transparent,
             Children =
             {
                 tools,
-                new Avalonia.Controls.Shapes.Path { Classes = { "icon" }, Width = 13, Height = 10, Margin = new Thickness(0, 0, 8, 0), Data = Geometry.Parse("M1,2 L1,11 L14,11 L14,3.5 L7,3.5 L5.5,2 Z") },
+                icon,
                 new TextBlock { Text = name, FontSize = 12, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center },
             },
         };
@@ -147,7 +151,7 @@ public sealed partial class MainWindow
     private Button SessionRow(WorkplaceChatStateEntry entry, double indent)
     {
         AgentWorkspace workspace = _workplace!.Workspace;
-        var more = new Button { Classes = { "more" }, Theme = Quiet, Content = new Avalonia.Controls.Shapes.Path { Classes = { "icon" }, Height = 3, StrokeThickness = 2, Data = (Geometry)this.FindResource("MoreIcon")! } };
+        var more = new Button { Classes = { "more" }, Theme = Quiet, Content = new Avalonia.Controls.Shapes.Path { Classes = { "icon" }, Height = 3, StrokeThickness = 2, Stretch = Stretch.None, Data = (Geometry)this.FindResource("MoreIcon")! } };
         ToolTip.SetTip(more, "More: rename or delete");
         AutomationProperties.SetName(more, "More options for " + entry.Name);
         var age = new TextBlock { Text = SidebarHistoryGroups.FormatRelativeAge(entry.UpdatedAt, DateTime.Now), Classes = { "muted" }, FontSize = 10, Margin = new Thickness(8, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };

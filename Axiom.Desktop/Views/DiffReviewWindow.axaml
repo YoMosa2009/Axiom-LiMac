@@ -4,6 +4,10 @@
         Background="{DynamicResource NotebookBackgroundBrush}" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="{DynamicResource AppUiFont}">
   <Window.Styles>
     <Style Selector="ListBox ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" /></Style>
+    <Style Selector="ListBox ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="FontWeight" Value="Normal" /></Style>
+    <Style Selector="ListBox ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style>
+    <Style Selector="ListBox ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /></Style>
+    <Style Selector="Border.line"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="ListBox#FileList ListBoxItem"><Setter Property="Padding" Value="10,6" /><Setter Property="CornerRadius" Value="6" /></Style>
     <Style Selector="Border.line.Added"><Setter Property="Background" Value="#2E3FAE6A" /></Style>
     <Style Selector="Border.line.Removed"><Setter Property="Background" Value="#2ED0605A" /></Style>
@@ -34,7 +38,7 @@
         <ListBox x:Name="DiffList" SelectionMode="Multiple" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Diff">
           <ListBox.DataTemplates>
             <DataTemplate DataType="m:DiffReviewRow">
-              <Border Classes="line" Classes.Added="{Binding Marker, Converter={x:Static v:DiffReviewWindow.IsAdded}}" Classes.Removed="{Binding IsOldSide}" Classes.Gap="{Binding !CanComment}" MinHeight="20" Background="Transparent">
+              <Border Classes="line" Classes.Added="{Binding Marker, Converter={x:Static v:DiffReviewWindow.IsAdded}}" Classes.Removed="{Binding IsOldSide}" Classes.Gap="{Binding !CanComment}" MinHeight="20">
                 <Grid ColumnDefinitions="46,46,18,*">
                   <TextBlock Text="{Binding OldNumber}" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
                   <TextBlock Grid.Column="1" Text="{Binding NewNumber}" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />

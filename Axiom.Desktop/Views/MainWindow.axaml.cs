@@ -412,7 +412,7 @@ public sealed partial class MainWindow : Window
 
     private Button ChatRow(ChatIndexEntry entry)
     {
-        var more = new Button { Classes = { "more" }, Theme = Quiet, Content = new Avalonia.Controls.Shapes.Path { Classes = { "icon" }, Height = 3, StrokeThickness = 2, Data = (Geometry)this.FindResource("MoreIcon")! } };
+        var more = new Button { Classes = { "more" }, Theme = Quiet, Content = new Avalonia.Controls.Shapes.Path { Classes = { "icon" }, Height = 3, StrokeThickness = 2, Stretch = Stretch.None, Data = (Geometry)this.FindResource("MoreIcon")! } };
         ToolTip.SetTip(more, "More actions");
         Avalonia.Automation.AutomationProperties.SetName(more, "More actions");
         DockPanel.SetDock(more, Dock.Right);

@@ -276,6 +276,8 @@ internal static class DevScript
                     Directory.CreateDirectory(rest);
                 page.SetProject(rest);
                 return agent.WholeComputer ? "whole computer" : agent.ProjectFolder;
+            case "new": // An empty session in the same folder.
+                return agent.StartNew(agent.ProjectFolder).ToString();
             case "send":
                 page.FindControl<TextBox>("Input")!.Text = rest.Replace("\\n", "\n");
                 _ = page.SendAsync();

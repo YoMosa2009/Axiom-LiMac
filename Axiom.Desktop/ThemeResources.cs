@@ -65,6 +65,8 @@ internal static class ThemeResources
         ("CheckBoxCheckGlyphForegroundCheckedPressed", p => p.OnAccent),
         ("MenuFlyoutPresenterBackground", p => p.Surface),
         ("MenuFlyoutPresenterBorderBrush", p => p.BorderStrong),
+        ("FlyoutPresenterBackground", p => p.Surface),
+        ("FlyoutBorderThemeBrush", p => p.BorderStrong),
         ("MenuFlyoutItemBackgroundPointerOver", p => p.SurfaceHover),
         ("MenuFlyoutItemForeground", p => p.Text),
     ];

@@ -249,4 +249,51 @@ public sealed class WorkplaceTests
 
         Assert.False(File.Exists(Path.Combine(_folder, "made.txt")));
     }
+
+    [Fact]
+    public async Task ReviewCommentsReachTheModelInFullAndTheChatInShort()
+    {
+        using var server = new FakeChatServer(new Reply(["Fixed."]), new Reply(["Fixed."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        await workplace.SendAsync("2 review comments", "FULL PROMPT with the lines");
+
+        Assert.Equal("2 review comments", workplace.Cards[0].Content);
+        Assert.Contains("FULL PROMPT with the lines", Sent(server, 0));
+    }
+
+    [Fact]
+    public async Task TheMessageIsSavedBeforeTheRunEnds()
+    {
+        using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Done."]), new Reply(["Done."]));
+        AgentWorkspace workplace = WorkplaceFor(server, CommandReviewMode.ManualReview);
+        Task<bool> run = workplace.SendAsync("Write x to a.txt");
+        await Until(() => workplace.Approval != null);
+
+        WorkplaceChatStateEntry saved = new WorkplaceSessions().List().First(entry => entry.Id == workplace.Sessions.Current.Id);
+        workplace.Approval!.Resolve(AgentApprovalOutcome.Deny);
+        await run;
+
+        Assert.Equal(workplace.Title, saved.Name);
+        Assert.Contains(saved.Snapshot.ChatCards, message => message.Content == "Write x to a.txt");
+    }
+
+    [Fact]
+    public void ProjectFoldersAreKeptApartFromTheirSessions()
+    {
+        var sessions = new WorkplaceSessions();
+        string empty = Path.Combine(_folder, "empty"), used = Path.Combine(_folder, "used");
+        sessions.AddFolder(empty);
+        sessions.AddFolder(empty);
+        WorkplaceChatStateEntry session = sessions.StartNew(string.Empty);
+        sessions.AssignFolder(session.Id, used);
+        Assert.Equal([empty, used], new WorkplaceSessions().Folders().Where(folder => folder.StartsWith(_folder)));
+
+        sessions.RemoveFolder(empty);
+        sessions.RemoveFolder(used); // Its session still names it.
+
+        Assert.Equal([used], new WorkplaceSessions().Folders().Where(folder => folder.StartsWith(_folder)));
+        sessions.Delete(session.Id);
+        Assert.DoesNotContain(used, sessions.Folders());
+    }
 }

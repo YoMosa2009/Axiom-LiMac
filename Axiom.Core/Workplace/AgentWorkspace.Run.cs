@@ -77,6 +77,7 @@ internal sealed partial class AgentWorkspace
         AddCard("user", text, pictures);
         text = forModel ?? text;
         _history.Add(("user", text));
+        Save(); // The question outlives a crash, and the list shows the new title.
         Changed?.Invoke();
         using var evidence = new ConversationEvidence(AppDataPaths.Root, "workplace-" + _knowledgeBaseId,
             string.Join("\n\n", Cards.Select(card => card.Role + ":\n" + card.Content)) + "\nCurrent user request:\n" + text);

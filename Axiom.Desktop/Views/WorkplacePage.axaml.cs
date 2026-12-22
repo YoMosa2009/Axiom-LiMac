@@ -229,16 +229,42 @@ public sealed partial class WorkplacePage : UserControl
         {
             AskOption option = current.Options[i];
             bool picked = question.IsPicked(option.Label);
-            var words = new StackPanel { Spacing = 1, Children = { new TextBlock { Text = $"{i + 1}. {option.Label}", FontSize = 12.5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap } } };
+            string name = AgentRunText.StripRecommended(option.Label);
+            TextBlock Words(string text, double size, string brush) => new() { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, [!TextBlock.ForegroundProperty] = Brush(brush) };
+            var number = Words((i + 1).ToString(), 10.5, picked ? "OnAccentBrush" : "DarkSecondaryBrush");
+            number.HorizontalAlignment = HorizontalAlignment.Center;
+            var badge = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(current.MultiSelect ? 5 : 10), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top, Child = number };
+            badge[!Border.BorderBrushProperty] = Brush(picked ? "PrimaryAccentBrush" : "NotebookBorderBrush");
+            if (picked)
+                badge[!Border.BackgroundProperty] = Brush("PrimaryAccentBrush");
+            var label = Words(name, 12, "NotebookTextBrush");
+            label.FontWeight = FontWeight.SemiBold;
+            var title = new WrapPanel { Children = { label } };
+            if (AgentRunText.IsRecommended(option.Label))
+            {
+                var recommended = Words("Recommended", 9.5, "PrimaryAccentBrush");
+                recommended.Margin = new Thickness(8, 1, 0, 0);
+                title.Children.Add(recommended);
+            }
+            var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { title } };
             if (!string.IsNullOrWhiteSpace(option.Description))
-                words.Children.Add(new TextBlock { Text = option.Description, Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap });
-            var button = new Button { Content = words, Theme = Look("SubtleButton"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(11, 7) };
+                words.Children.Add(Words(option.Description, 11, "DarkSecondaryBrush"));
+            var check = Words("✓", 12, "PrimaryAccentBrush");
+            check.Margin = new Thickness(8, 0, 0, 0);
+            check.Opacity = picked ? 1 : 0;
+            DockPanel.SetDock(check, Dock.Right);
+            var button = new Button
+            {
+                Content = new DockPanel { Children = { badge, check, words } }, Theme = Look("SubtleButton"), HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 8), BorderThickness = new Thickness(picked ? 1.5 : 1),
+            };
             if (picked)
             {
                 button[!BackgroundProperty] = Brush("AccentSoftBrush");
                 button[!BorderBrushProperty] = Brush("PrimaryAccentBrush");
             }
-            AutomationProperties.SetName(button, option.Label + (picked ? ", chosen" : string.Empty));
+            AutomationProperties.SetName(button, name + (picked ? ", chosen" : string.Empty));
+            AutomationProperties.SetHelpText(button, option.Description ?? string.Empty);
             button.Click += (_, _) => Pick(question, option.Label);
             QuestionOptions.Children.Add(button);
         }
