@@ -10,7 +10,7 @@ sw_vers; uname -m
 
 MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; } # SECONDS COMMAND: macOS has no timeout command
-case $PART in sandbox | tests* | app) # tests-Name: only that class; tests-not-Name: all but that one
+case $PART in sandbox | tests* | app) # tests-Class or tests-Class.Method: only that; tests-not-Name: all but that one
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
 TESTS=$(ls Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
 # First only the question whether the clean-up after a command would find the right process. When it would not, the tests
@@ -21,6 +21,7 @@ case $PART in
 sandbox) WHICH="-class Axiom.Core.Tests.SandboxTests"; [ $PROBE = 0 ] || { echo "== PROBE FAILED: sandbox tests left out"; exit 1; } ;;
 tests) WHICH="-class- Axiom.Core.Tests.SandboxTests" ;;
 tests-not-*) WHICH="-class- Axiom.Core.Tests.SandboxTests -class- Axiom.Core.Tests.${PART#tests-not-}" ;;
+tests-*.*) WHICH="-method Axiom.Core.Tests.${PART#tests-}" ;;
 tests-*) WHICH="-class Axiom.Core.Tests.${PART#tests-}" ;;
 app) WHICH="-method *.WriteModelsForUiRuns" ;;
 esac
