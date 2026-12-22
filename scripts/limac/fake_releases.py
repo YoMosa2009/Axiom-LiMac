@@ -43,4 +43,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body[:len(body) // 2] if "cut" in faults and self.path != "/releases" else body)
 
 
-ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+for package in FOLDER.glob("Axiom-v*"):
+    digest(package)  # Before the first request, which the app gives only a few seconds.
+server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+print("ready", flush=True)
+server.serve_forever()

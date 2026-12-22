@@ -26,15 +26,22 @@ internal static class DevScript
                 try
                 {
                     string? result = await RunAsync(window, parts[0], argument);
-                    Console.WriteLine($"DEV {DateTime.Now:HH:mm:ss.fff} {parts[0]} -> {result}");
+                    Say($"{DateTime.Now:HH:mm:ss.fff} {parts[0]} -> {result}");
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"DEV {parts[0]} FAILED {ex}");
+                    Say($"{parts[0]} FAILED {ex}");
                 }
             }
             app.Shutdown();
         };
+    }
+
+    /// <summary>Also into a file: a Mac app that the system starts has no output to read.</summary>
+    private static void Say(string line)
+    {
+        Console.WriteLine("DEV " + line);
+        File.AppendAllText(Path.Combine(AppDataPaths.Root, "dev.log"), line + "\n");
     }
 
     private static async Task<string?> RunAsync(MainWindow window, string command, string argument)
@@ -107,7 +114,7 @@ internal static class DevScript
                 return window.AppUpdates.VersionText;
             case "update": // Waits for the offer, takes it, and waits for the end: closing, or a message.
                 await UntilAsync(() => window.AppUpdates.IsBannerOpen, 15);
-                Console.WriteLine($"DEV offer: {window.AppUpdates.Title} | {window.AppUpdates.Detail.ReplaceLineEndings(" / ")} | {window.AppUpdates.Action}");
+                Say($"offer: {window.AppUpdates.Title} | {window.AppUpdates.Detail.ReplaceLineEndings(" / ")} | {window.AppUpdates.Action}");
                 if (argument == "look")
                     return "looked";
                 window.RunUpdateAction();

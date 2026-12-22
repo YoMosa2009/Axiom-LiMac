@@ -175,35 +175,41 @@ internal static class PortUpdater
         trap '' HUP
         pid=$1 target=$2 staged=$3 program=$4 state=$5 system=$6
         exec < /dev/null >> "$state/log" 2>&1
+        say() { echo "$(date +%T) $1"; }
+        # "open -W" ends when the app it opened ends, so a new version that crashes is noticed on a Mac too.
         start() {
           if [ "$system" = mac ]; then
-            if [ -n "$AXIOM_DATA_DIR" ]; then /usr/bin/open -n --env "AXIOM_DATA_DIR=$AXIOM_DATA_DIR" "$target"; else /usr/bin/open -n "$target"; fi
+            if [ -n "$AXIOM_DATA_DIR" ]; then /usr/bin/open -n $1 --env "AXIOM_DATA_DIR=$AXIOM_DATA_DIR" "$target" &
+            else /usr/bin/open -n $1 "$target" & fi
           else
             "$target/$program" > "$state/output" 2>&1 &
-            started=$!
           fi
+          started=$!
         }
+        works() { [ -e "$state/started" ] && { say "the new version works"; [ "$system" = mac ] && kill "$started" 2> /dev/null; exit 0; }; }
         n=0
         while kill -0 "$pid" 2> /dev/null; do
           n=$((n + 1))
           [ $n = 20 ] && kill "$pid"
           [ $n = 25 ] && kill -9 "$pid"
-          [ $n = 35 ] && { echo "Axiom did not close"; echo failed > "$state/result"; exit 1; }
+          [ $n = 35 ] && { say "Axiom did not close"; echo failed > "$state/result"; exit 1; }
           sleep 1
         done
         if ! "$target/$program" --axiom-exchange "$target" "$staged"; then
-          echo "the folders could not be swapped"; echo failed > "$state/result"; start; exit 1
+          say "the folders could not be swapped"; echo failed > "$state/result"; start; exit 1
         fi
-        echo "swapped"
-        start
+        say "swapped"
+        start -W
+        # A slow disk can need a minute to load the new files, so a program that has begun gets longer.
         n=0
-        while [ $n -lt 90 ]; do
-          [ -e "$state/started" ] && { echo "the new version works"; exit 0; }
-          [ -n "$started" ] && ! kill -0 "$started" 2> /dev/null && break
+        while [ $n -lt 240 ]; do
+          works
+          kill -0 "$started" 2> /dev/null || break
+          [ $n -ge 90 ] && [ ! -s "$state/starting" ] && break
           n=$((n + 1)); sleep 1
         done
-        [ -e "$state/started" ] && exit 0
-        echo "the new version did not start, going back"
+        works
+        say "the new version did not start, going back"
         [ -s "$state/starting" ] && kill -9 "$(cat "$state/starting")" 2> /dev/null
         [ -n "$started" ] && kill -9 "$started" 2> /dev/null
         "$staged/$program" --axiom-exchange "$target" "$staged" && echo failed > "$state/result"
