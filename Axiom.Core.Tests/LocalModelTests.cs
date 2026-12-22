@@ -9,6 +9,8 @@ public sealed class LocalModelTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "axiom-model-tests-" + Guid.NewGuid().ToString("N"));
 
+    static LocalModelTests() => NativeBackendInit.Configure(); // as the app does before its first model
+
     public void Dispose()
     {
         try { Directory.Delete(_folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }

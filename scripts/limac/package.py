@@ -5,7 +5,7 @@ updates among the development repo's builds. The Mac app is a plain folder in Ap
 too, so no Mac is needed to make it."""
 import argparse, hashlib, io, json, os, re, shutil, struct, subprocess, tarfile, zipfile
 from pathlib import Path
-import macsign
+import macsign, musl_libs
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / ".out"
@@ -46,6 +46,8 @@ def publish(runtime):
     subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none", f"-p:Version={VERSION}",
                     f"-p:TestBuild={str(OPTIONS.test).lower()}", f"-p:DevScript={str(OPTIONS.dev_script).lower()}",
                     "-o", str(folder), "-v", "q", "-clp:NoSummary;ErrorsOnly"], check=True)
+    if "musl" in runtime:
+        assert musl_libs.fix(folder), "the llama.cpp libraries are missing"
     return folder
 
 

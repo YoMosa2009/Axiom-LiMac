@@ -98,6 +98,9 @@ public sealed class LocalChatEngine
                 return;
             }
 
+            if (!VulkanLibraries.ProcessorCanRunModels)
+                throw new InvalidOperationException("Models on this computer need a processor with AVX, which most made since 2011 have. This one does not. Use a cloud model or your own server instead.");
+
             if (IsQwen3Model(modelPath))
                 name = ModelInferenceProfiles.GetQwen3DisplayName(modelPath);
             Say($"Loading: {Path.GetFileName(modelPath)}...");
