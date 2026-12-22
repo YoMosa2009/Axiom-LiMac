@@ -540,6 +540,24 @@ public sealed class SandboxTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => MacSandbox.Quote("/a\nb"));
     }
 
+    // A project check builds the project, and a build runs the project's own code.
+    [Fact]
+    public async Task ProjectChecksRunInTheSandboxToo()
+    {
+        NeedsSandbox();
+        var check = new ProjectCheckCommand("attack", default, "/bin/sh", ["-c", "echo ran > ran; echo x > \"$0\"", Out("written")], _project, []);
+        ProjectCheckResult result = await ProjectChecks.RunAsync(check, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.NotEqual(ProjectCheckOutcome.Passed, result.Outcome); // the write was refused
+        Assert.True(File.Exists(In("ran")));
+        OutsideIsUntouched();
+
+        AgentShellHost.PosixCommandsEnabled = false;
+        File.Delete(In("ran"));
+        result = await ProjectChecks.RunAsync(check, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(ProjectCheckOutcome.Unavailable, result.Outcome);
+        Assert.False(File.Exists(In("ran")));
+    }
+
     [Fact]
     public void TheMacKeychainIsOutOfReach()
     {
