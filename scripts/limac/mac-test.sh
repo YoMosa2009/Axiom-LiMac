@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the Mac app and tries it on a Mac that belongs to nobody, such as GitHub's: tests, signature, chat with the fake
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
-# PART app: the tests and the app itself; install: the Canvas attack and updates; download: a downloaded copy.
+# PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
+# app: the app itself; install: the Canvas attack and updates; download: a downloaded copy.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
@@ -9,16 +10,21 @@ sw_vers; uname -m
 
 MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; } # SECONDS COMMAND: macOS has no timeout command
-if [ "$PART" = app ]; then
+if [ "$PART" = sandbox ] || [ "$PART" = tests ] || [ "$PART" = app ]; then
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
 TESTS=$(ls Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
 # First only the question whether the clean-up after a command would find the right process. When it would not, the tests
 # that really kill stay out: they could end every program of the user, this script's parents included.
 limit 60 dotnet "$TESTS" -class Axiom.Core.Tests.MacSandboxProbeTests -showLiveOutput > "$OUT/probe.txt" 2>&1; PROBE=$?
-cat "$OUT/probe.txt"; SKIP=""
-[ $PROBE = 0 ] || { SKIP="-class- Axiom.Core.Tests.SandboxTests"; echo "== PROBE FAILED: sandbox tests left out"; }
-echo "== core tests"; limit 270 dotnet "$TESTS" $SKIP > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"
+cat "$OUT/probe.txt"
+case $PART in
+sandbox) WHICH="-class Axiom.Core.Tests.SandboxTests"; [ $PROBE = 0 ] || { echo "== PROBE FAILED: sandbox tests left out"; exit 1; } ;;
+tests) WHICH="-class- Axiom.Core.Tests.SandboxTests" ;;
+app) WHICH="-method *.WriteModelsForUiRuns" ;;
+esac
+set -f; echo "== core tests"; limit 270 dotnet "$TESTS" $WHICH > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"; set +f
 grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
+[ "$PART" = app ] || exit 0
 fi
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
 [ "$PART" = download ] || python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script osx-arm64 >> "$OUT/packages.txt" 2>&1

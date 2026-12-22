@@ -19,6 +19,7 @@ public sealed class MacSandboxProbeTests
         string inside = Path.Combine(folder, "in"), outside = Path.Combine(folder, "out"), missing = Path.Combine(folder, "missing");
         Directory.CreateDirectory(inside);
         File.WriteAllText(outside, "");
+        DateTime since = DateTime.UtcNow;
         using Process free = Process.Start("/bin/sleep", "60");
         using Process confined = Process.Start(MacSandbox.Tool,
             ["-p", $"(version 1)(allow default)(deny file-write*)(allow file-write* (subpath {MacSandbox.Quote(inside)}))", "/bin/sleep", "60"]);
@@ -34,8 +35,11 @@ public sealed class MacSandboxProbeTests
                 + $"processes: {all.Length}; the earlier rule, with a missing file, picks {before}";
             Console.WriteLine("PROBE " + report.Replace("\n", "\nPROBE "));
 
-            Assert.True(MacSandbox.Carrying(inside, outside) is [int only] && only == confined.Id, report);
-            Assert.Empty(MacSandbox.Carrying(inside, missing));
+            Assert.True(MacSandbox.Carrying(inside, outside, since) is [int only] && only == confined.Id, report);
+            Assert.Empty(MacSandbox.Carrying(inside, missing, since));
+            // One that ran before the sandbox was made is never picked, whatever the system says about it.
+            Assert.Empty(MacSandbox.Carrying(inside, outside, DateTime.UtcNow.AddSeconds(3)));
+            MacSandbox.Spared = 0;
         }
         finally
         {

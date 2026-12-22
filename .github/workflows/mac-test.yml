@@ -19,7 +19,7 @@ on:
         type: string
         default: mac
       only:
-        description: With linux, only the parts whose name holds one of these words (kde fedora)
+        description: With linux, only the parts whose name holds one of these words (kde fedora). With mac, a list such as ["sandbox", "app"]
         type: string
 permissions:
   contents: read
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.version == '' && '["app", "install", "download"]' || '["release"]') }}
+        part: ${{ fromJSON(inputs.version != '' && '["release"]' || startsWith(inputs.only, '[') && inputs.only || '["sandbox", "tests", "app", "install", "download"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
