@@ -73,8 +73,9 @@ start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
     # shellcheck disable=SC2046
     [ -s "$LOG/xenv" ] && export $(cat "$LOG/xenv") ;;
   x11)
-    Xvfb :99 -screen 0 1920x1080x24 > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+    Xvfb :99 -screen 0 1920x1080x24 -noreset > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
     export DISPLAY=:99; wait_for "xdpyinfo" 20
+    # -noreset above: without it the server forgets the scale again when xrdb, its only program, leaves.
     echo "Xft.dpi: $((96 * SCALE / 100))" | xrdb -nocpp -merge # no C preprocessor here
     openbox > "$LOG/openbox.txt" 2>&1 & ;;
   esac
@@ -346,6 +347,7 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
     if awk -v since="$SINCE" '/member=Notify$/ { split($0, p, /time=/); split(p[2], t, " "); if (t[1] >= since) found = 1 } END { exit !found }' "$LOG/dbus.txt" &&
       grep -q 'notification service: (true' "$CASE/host.txt"
     then report PASS "$NAME/notification" "handed to the desktop's notification service (the picture shows whether it came up)"
+    elif [ "$PART" = x11 ]; then report SKIP "$NAME/notification" "openbox alone has no notification service"
     else report FAIL "$NAME/notification" "$(grep -m1 ' notify -> ' "$CASE/dev.log" | cut -c14-); $(grep -m1 '^notification service' "$CASE/host.txt")"; fi
     check voice "input -> .*\(weather\|sunny\|warm\)"
     if awk -v since="$SINCE" '/member=OpenFile/ { split($0, p, /time=/); split(p[2], t, " "); if (t[1] >= since) found = 1 } END { exit !found }' "$LOG/dbus.txt"
