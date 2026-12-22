@@ -17,7 +17,7 @@ internal static class VulkanLibraries
     public static bool ProcessorCanRunModels =>
         !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64 || Avx.IsSupported;
 
-    public static void Use(NativeLibraryConfig config)
+    public static void Use(NativeLibraryConfig config, NativeLibraryConfig vision)
     {
         string native = Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native");
         string vulkan = Path.Combine(native, "vulkan");
@@ -30,5 +30,6 @@ internal static class VulkanLibraries
         })
             NativeLibrary.Load(library);
         config.WithLibrary(Path.Combine(vulkan, "libllama.so"));
+        vision.WithLibrary(Path.Combine(vulkan, "libmtmd.so"));
     }
 }

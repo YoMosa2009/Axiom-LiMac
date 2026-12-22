@@ -738,10 +738,17 @@ public sealed partial class MainWindow : Window
         _session.Chats.Attach(added);
         ShowStatus($"Attached: {string.Join(", ", added.Select(file => file.Name))} ({ChatDocumentContext.BuildAttachmentKindSummary(chat.AttachedDocuments)} total)."
             + (!chat.AttachedDocuments.Any(file => file.IsImage) ? string.Empty
-                : !_session.UsingLocal && _session.Engine.SupportsImages ? " The selected model can look at images."
-                : " The selected model cannot look at images, so it only gets their names."));
+                : ImageHint()));
         Input.Focus();
     }
+
+    /// <summary>What happens to an attached picture with the selected model, in the words of the Windows app.</summary>
+    private string ImageHint() => _session.UsingLocal
+        ? _session.Local.HasVision
+            ? " Images can be analyzed by the loaded local vision model."
+            : " Images need a vision model: place the matching mmproj .gguf next to the model file and re-import, or switch to cloud mode."
+        : _session.Engine.SupportsImages ? " The selected model can look at images."
+        : " The selected model cannot look at images, so it only gets their names.";
 
     private bool _pastingText;
 

@@ -25,16 +25,23 @@ internal sealed record GpuBackend(bool Usable, string Name, string Message, bool
             : new(false, "Vulkan", "No NVIDIA or AMD graphics card with 2 GB or more was found — using CPU", false);
     }
 
-    public void Apply(NativeLibraryConfig config)
+    public void Apply(NativeLibraryConfig config, NativeLibraryConfig vision)
     {
         // LLamaSharp only looks for its Vulkan build when the "vulkaninfo" tool is installed. The card and the
         // loader are checked above instead, and the libraries are loaded from their folder in VulkanLibraries.
         if (Vulkan)
-            VulkanLibraries.Use(config);
+            VulkanLibraries.Use(config, vision);
         else if (OperatingSystem.IsLinux() && RuntimeInformation.RuntimeIdentifier.Contains("musl", StringComparison.Ordinal))
+        {
             // LLamaSharp only takes its musl build when the system calls itself "alpine"; a packaged app says "linux-musl-x64".
-            config.WithLibrary(Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-musl-x64", "native", VulkanLibraries.ProcessorLevel, "libllama.so"));
+            string native = Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-musl-x64", "native", VulkanLibraries.ProcessorLevel);
+            config.WithLibrary(Path.Combine(native, "libllama.so"));
+            vision.WithLibrary(Path.Combine(native, "libmtmd.so"));
+        }
         else
+        {
             config.WithVulkan(false);
+            vision.WithVulkan(false);
+        }
     }
 }

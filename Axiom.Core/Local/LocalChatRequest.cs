@@ -27,6 +27,8 @@ internal sealed record LocalRequestInput(
     public AxiomCapabilityRegistry? Skills { get; init; }
     public LocalCanvas? Canvas { get; init; }
     public SandboxPreparation? Sandbox { get; init; }
+    /// <summary>A vision projector is loaded with the model.</summary>
+    public bool SeesPictures { get; init; }
 }
 
 /// <summary>What the model is given for one turn, and what the turn needs once it has answered.</summary>
@@ -38,6 +40,11 @@ internal sealed record LocalRequest(
     public string CalculatorContext { get; init; } = string.Empty;
     public bool HasWebContext { get; init; }
     public bool DocumentAttached { get; init; }
+    /// <summary>The pictures the model is shown: every one attached to the chat, in attach order.</summary>
+    public IReadOnlyList<ChatDocumentAttachment> Images { get; init; } = [];
+    public bool HasImageFiles { get; init; }
+    /// <summary>Tells the model about a picture it could not be given.</summary>
+    public bool NoteUnseenImages { get; init; }
     public SmallModelCanvasPlan? CanvasPlan { get; init; }
     /// <summary>The message asked for the Canvas itself, by @ProjectCanvas, by name, or by changing what is open there.</summary>
     public bool GenericCanvasTurn { get; init; }
@@ -110,7 +117,7 @@ internal sealed record LocalRequest(
         else if (wantsCanvas)
             Add(ProjectCanvasRules.BuildInstruction(skillDirective, generic, CanvasContext(canvas!, followUp), capability));
         if (files.Count > 0)
-            Add(BuildAttachedDocumentMemoryBlock(files, userText, imagesAreVisible: false));
+            Add(BuildAttachedDocumentMemoryBlock(files, userText, imagesAreVisible: input.SeesPictures));
         // Tool instructions are copy-bait on a small model's canvas turn.
         if (plan == null && sandbox.IsEligible)
             Add(sandbox.SystemPromptInjection);
@@ -197,6 +204,9 @@ internal sealed record LocalRequest(
             CalculatorContext = calculator,
             HasWebContext = hasWeb,
             DocumentAttached = documentAttached,
+            // A turn with web sources is shown no pictures, as on Windows.
+            Images = input.SeesPictures && !hasWeb ? files.Where(file => file.IsImage && !string.IsNullOrWhiteSpace(file.Base64Data)).ToList() : [],
+            HasImageFiles = files.Any(file => file.IsImage),
             CanvasPlan = plan,
             GenericCanvasTurn = generic,
             CanvasDirective = plan?.Directive ?? skillDirective,

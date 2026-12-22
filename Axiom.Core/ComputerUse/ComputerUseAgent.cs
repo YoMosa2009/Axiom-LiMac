@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Axiom.Core.Local;
 using Axiom.Core.Workplace;
 using Malx_AI;
 using Malx_AI.ComputerUse;
@@ -20,6 +21,8 @@ internal sealed class ComputerUseRequestContext
     public IReadOnlyList<(string Role, string Content)> Chat { get; init; } = [];
     /// <summary>The folder of this session's evidence, the same key an agent run uses.</summary>
     public required string EvidenceKey { get; init; }
+    /// <summary>The model on this computer, which answers when <see cref="Backend"/> is Local.</summary>
+    public LocalChatEngine? Local { get; init; }
     public McpConnectorService? Connectors { get; init; }
     public string RepositoryUrl { get; init; } = "";
 
@@ -64,10 +67,9 @@ internal sealed class ComputerUseAgent(IDesktop desktop, IComputerUseViews views
     private static ComputerUseCapabilityResult Probe(ComputerUseRequestContext context)
     {
         bool cloud = context.Backend != WorkplaceBackend.Local, hybrid = context.Backend == WorkplaceBackend.Hybrid;
-        string id = !cloud ? "" : hybrid ? context.Cloud.CustomEndpointConfiguredModelId ?? context.ModelId : context.ModelId;
-        // Local models cannot read pictures in this build, so they are refused like a model without a projector.
+        string id = !cloud ? context.Local?.ModelPath ?? "" : hybrid ? context.Cloud.CustomEndpointConfiguredModelId ?? context.ModelId : context.ModelId;
         return ComputerUseCapability.Evaluate(cloud, hybrid, cloud && context.Cloud.SupportsImageInput(context.ModelId),
-            !cloud || context.Cloud.HasImageInputCatalog, context.ModelLabel, id, localProjectorAvailable: false);
+            !cloud || context.Cloud.HasImageInputCatalog, context.ModelLabel, id, localProjectorAvailable: !cloud && context.Local?.HasVision == true);
     }
 
     /// <summary>Runs one message. <paramref name="token"/> is the Workplace's Stop; <paramref name="stop"/> cancels it.</summary>
@@ -274,7 +276,7 @@ internal sealed class ComputerUseAgent(IDesktop desktop, IComputerUseViews views
 
         async Task<string> Ask(string prompt, string text)
         {
-            (string answer, string reasoning) = await (Complete ?? ((p, t, image, ct) => AskCloudAsync(context, p, t, image, ct)))(prompt, text, picture, token);
+            (string answer, string reasoning) = await (Complete ?? ((p, t, image, ct) => AskModelAsync(context, p, t, image, ct)))(prompt, text, picture, token);
             return string.IsNullOrWhiteSpace(answer) ? reasoning ?? "" : answer;
         }
 
@@ -290,10 +292,12 @@ internal sealed class ComputerUseAgent(IDesktop desktop, IComputerUseViews views
         return result;
     }
 
-    private static async Task<(string, string)> AskCloudAsync(ComputerUseRequestContext context, string system, string payload, string? picture, CancellationToken token)
+    private static async Task<(string, string)> AskModelAsync(ComputerUseRequestContext context, string system, string payload, string? picture, CancellationToken token)
     {
         if (context.Backend == WorkplaceBackend.Local)
-            throw new InvalidOperationException("Computer Use needs a model that reads pictures.");
+            return context.Local is { HasVision: true } local
+                ? await local.AskWithPictureAsync(system, payload, picture, token)
+                : throw new InvalidOperationException("Computer Use needs a model that reads pictures.");
         var message = new OpenRouterMessage("user", payload, PreserveFullText: true, ImageDataUrls: picture == null ? null : [picture]);
         var response = await context.Cloud.SendConversationStreamAsync([message], context.Cloud.BuildSystemPromptForModel(context.ModelId, system),
             thinkingEnabled: false, modelId: context.ModelId, tools: null, cancellationToken: token, maxTokensOverride: 2048,

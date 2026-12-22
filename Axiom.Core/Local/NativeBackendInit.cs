@@ -28,9 +28,14 @@ public static class NativeBackendInit
             try
             {
                 NativeLibraryConfig config = NativeLibraryConfig.LLama;
-                // The natives lie next to the app; on macOS that is Contents/Resources/app, not the start program's folder.
-                config.WithSearchDirectory(AppContext.BaseDirectory);
-                config.WithAutoFallback();
+                // Pictures are read by a library of its own (mtmd), which is chosen the same way.
+                NativeLibraryConfig vision = NativeLibraryConfig.Mtmd;
+                foreach (NativeLibraryConfig each in new[] { config, vision })
+                {
+                    // The natives lie next to the app; on macOS that is Contents/Resources/app, not the start program's folder.
+                    each.WithSearchDirectory(AppContext.BaseDirectory);
+                    each.WithAutoFallback();
+                }
                 try
                 {
                     if (NativeLlamaLogCapture.TryCreateCallback(AppDataPaths.Logs) is { } log)
@@ -42,7 +47,7 @@ public static class NativeBackendInit
                 }
 
                 GpuBackend backend = GpuBackend.Detect();
-                backend.Apply(config);
+                backend.Apply(config, vision);
                 GpuConfigured = backend.Usable;
                 GpuBackendName = backend.Name;
                 DiagnosticMessage = backend.Message;
