@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Axiom.Core.Platform;
@@ -75,11 +76,20 @@ public sealed partial class MainWindow
         exit.Click += (_, _) => ExitCompletely();
         _tray = new TrayIcon
         {
-            Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Axiom/Assets/AxiomLogo.png"))),
+            Icon = TrayPicture(),
             ToolTipText = "Axiom", Menu = new NativeMenu { open, new NativeMenuItemSeparator(), exit }
         };
+        MacOSProperties.SetIsTemplateIcon(_tray, true); // The menu bar draws the black star in its own colour.
         _tray.Clicked += (_, _) => BringBack();
         icons.Add(_tray);
+    }
+
+    /// <summary>The plain star is black and could not be seen on Linux's dark panels; the app's icon has its own background.</summary>
+    private static WindowIcon TrayPicture()
+    {
+        using Stream file = AssetLoader.Open(new Uri($"avares://Axiom/Assets/{(OperatingSystem.IsMacOS() ? "AxiomLogo" : "AxiomAppIcon")}.png"));
+        using Bitmap small = Bitmap.DecodeToWidth(file, 64); // Linux sends every pixel over the message bus.
+        return new WindowIcon(small);
     }
 
     /// <summary>At the start only: a window that comes back from the tray opens again.</summary>

@@ -35,6 +35,7 @@
     <InternalsVisibleTo Include="Axiom.Core.Tests" />
     <AvaloniaResource Include="..\Malx_AI\Assets\Fonts\Geist-*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\Malx_AI\Assets\AxiomLogo.png" Link="Assets\AxiomLogo.png" />
+    <AvaloniaResource Include="..\Malx_AI\Assets\AxiomAppIcon.png" Link="Assets\AxiomAppIcon.png" />
     <Content Include="..\Malx_AI\Assets\Fonts\*.woff2;..\Malx_AI\Assets\Fonts\OFL.txt" Link="Assets\Fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Malx_AI\KaTeX\*.*" Link="KaTeX\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- three.js (MIT, its licence beside it) for 3D artifacts in the offline Canvas. -->
