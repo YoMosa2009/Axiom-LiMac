@@ -61,6 +61,7 @@ public sealed partial class SandboxTests : IDisposable
         AgentShellHost.PosixCommandsEnabled = false;
         SandboxedShell.HomeOverride = null;
         Directory.Delete(_base, recursive: true);
+        Assert.Equal(0, MacSandbox.Spared); // On a Mac, ending a command never even considered a program that is not its own.
     }
 
     private static void NeedsSandbox()

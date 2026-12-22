@@ -288,6 +288,8 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
 
     private sealed class Run(ProcessStartInfo start, string? temp, string? never, string[] own) : PosixRun(start)
     {
+        private readonly DateTime _made = DateTime.UtcNow;
+
         public override void Kill(Process process)
         {
             Sweep(); // first, while nothing has been told that a child ended
@@ -310,7 +312,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         private void Sweep()
         {
             if (temp != null && OperatingSystem.IsMacOS())
-                MacSandbox.KillAll(temp, never!);
+                MacSandbox.KillAll(temp, never!, _made);
         }
 
         public override void Dispose()

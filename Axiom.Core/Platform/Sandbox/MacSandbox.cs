@@ -85,9 +85,10 @@ internal static unsafe class MacSandbox
 
     /// <summary>
     /// Kills every process in one command's sandbox, also those that left its process group. Only that sandbox may write
-    /// <paramref name="inside"/> and may not write <paramref name="outside"/>. Both must exist.
+    /// <paramref name="inside"/> and may not write <paramref name="outside"/>. Both must exist. Whatever ran before
+    /// <paramref name="since"/>, when the sandbox was made, is never touched.
     /// </summary>
-    public static void KillAll(string inside, string outside)
+    public static void KillAll(string inside, string outside, DateTime since)
     {
         const int stop = 17, kill = 9;
         for (int round = 0; round < 5; round++)
@@ -96,7 +97,7 @@ internal static unsafe class MacSandbox
             var halted = new HashSet<int>();
             for (int look = 0; look < 20; look++)
             {
-                List<int> more = Carrying(inside, outside).Where(process => !halted.Contains(process)).ToList();
+                List<int> more = Carrying(inside, outside, since).Where(process => !halted.Contains(process)).ToList();
                 if (more.Count == 0)
                     break;
                 foreach (int process in more)
@@ -116,7 +117,7 @@ internal static unsafe class MacSandbox
     /// The processes in that sandbox. None at all when the system's answers about Axiom itself, which has no sandbox, are
     /// not what they must be: a wrong answer here would otherwise pick every process of the user.
     /// </summary>
-    internal static List<int> Carrying(string inside, string outside)
+    internal static List<int> Carrying(string inside, string outside, DateTime since)
     {
         int self = Environment.ProcessId;
         if (!Path.Exists(inside) || !Path.Exists(outside) || IsConfined(self) || !MayWrite(self, inside) || !MayWrite(self, outside))
@@ -125,8 +126,23 @@ internal static unsafe class MacSandbox
         foreach (Process process in Process.GetProcesses())
             using (process)
                 if (process.Id > 1 && process.Id != self && IsConfined(process.Id) && MayWrite(process.Id, inside) && !MayWrite(process.Id, outside))
-                    found.Add(process.Id);
+                {
+                    if (StartedSince(process, since))
+                        found.Add(process.Id);
+                    else
+                        Interlocked.Increment(ref Spared);
+                }
         return found;
+    }
+
+    /// <summary>How often the system named a process that is older than the sandbox. For the tests: it must stay 0.</summary>
+    internal static int Spared;
+
+    private static bool StartedSince(Process process, DateTime since)
+    {
+        // The system counts in its own clock, hence the two seconds. No answer: gone, or not the user's.
+        try { return process.StartTime.ToUniversalTime() >= since.AddSeconds(-2); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return false; }
     }
 
     /// <summary>Whether the process has any sandbox. 1 is yes; 0 is no and -1 an error, such as a process that has gone.</summary>
