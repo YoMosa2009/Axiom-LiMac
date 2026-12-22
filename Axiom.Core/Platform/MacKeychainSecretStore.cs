@@ -1,99 +1,87 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics;
 using System.Text;
 
 namespace Axiom.Core.Platform;
 
 /// <summary>
-/// Secrets in the user's login keychain. Uses the file keychain calls, which work for an app without a paid
-/// developer certificate; the newer data-protection keychain does not. Not yet run on a Mac.
+/// Secrets in the user's login keychain, through macOS's own "security" tool. A keychain item belongs to the program that
+/// made it, down to the exact build when that build has no paid Apple certificate. If Axiom made the items itself, macOS
+/// would ask for the user's password after every update. Any program of this user can read them, as with DPAPI on Windows
+/// and the keyring on Linux.
 /// </summary>
-internal sealed partial class MacKeychainSecretStore : SystemSecretStore
+internal sealed class MacKeychainSecretStore : SystemSecretStore
 {
-    private const string Security = "/System/Library/Frameworks/Security.framework/Security";
-    private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
-    private const int ItemNotFound = -25300;
-    private static readonly byte[] Service = Encoding.UTF8.GetBytes("Axiom");
+    private const string Tool = "/usr/bin/security", Service = "Axiom", Mark = "axiom1:";
+    private const int NotFound = 44;
+    /// <summary>The tool cuts longer lines without a word.</summary>
+    private const int LongestLine = 4000;
 
     protected override string StoreName => "your Mac's keychain";
 
     protected override void SaveCore(string name, string value)
     {
-        byte[] account = Encoding.UTF8.GetBytes(name), secret = Encoding.UTF8.GetBytes(value);
-        int status = Find(account, out _, out IntPtr item);
-        if (status == 0)
-        {
-            try
-            {
-                Check(SecKeychainItemModifyAttributesAndData(item, IntPtr.Zero, (uint)secret.Length, secret));
-            }
-            finally
-            {
-                CFRelease(item);
-            }
-            return;
-        }
-        if (status != ItemNotFound)
-            Check(status);
-        Check(SecKeychainAddGenericPassword(IntPtr.Zero, (uint)Service.Length, Service, (uint)account.Length, account, (uint)secret.Length, secret, IntPtr.Zero));
+        // Through the input, because every program can see another one's arguments. As base64, because the tool prints
+        // anything but plain letters in a different form.
+        string line = $"add-generic-password -U -s {Service} -a {Checked(name)} -w {Mark}{Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}\n";
+        if (line.Length > LongestLine)
+            throw new SecretStoreException("The value is too long for the Mac keychain.");
+        Run(line, "-i");
+        // In this mode the tool reports success even when the command failed.
+        if (LoadCore(name) != value)
+            throw new SecretStoreException("The Mac keychain did not keep the value.");
     }
 
     protected override string? LoadCore(string name)
     {
-        int status = Find(Encoding.UTF8.GetBytes(name), out string? value, out IntPtr item);
-        if (status == ItemNotFound)
+        (int code, string output) = Run(null, "find-generic-password", "-s", Service, "-a", Checked(name), "-w");
+        if (code == NotFound)
             return null;
-        Check(status);
-        CFRelease(item);
-        return value;
+        if (code != 0)
+            throw new SecretStoreException($"The Mac keychain refused the request (code {code}).");
+        try
+        {
+            return output.StartsWith(Mark, StringComparison.Ordinal) ? Encoding.UTF8.GetString(Convert.FromBase64String(output[Mark.Length..].Trim())) : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
     }
 
     protected override void DeleteCore(string name)
     {
-        int status = Find(Encoding.UTF8.GetBytes(name), out _, out IntPtr item);
-        if (status == ItemNotFound)
-            return;
-        Check(status);
-        try
-        {
-            Check(SecKeychainItemDelete(item));
-        }
-        finally
-        {
-            CFRelease(item);
-        }
+        int code = Run(null, "delete-generic-password", "-s", Service, "-a", Checked(name)).Code;
+        if (code is not (0 or NotFound))
+            throw new SecretStoreException($"The Mac keychain refused the request (code {code}).");
     }
 
-    private static int Find(byte[] account, out string? value, out IntPtr item)
+    /// <summary>The name becomes part of a command line.</summary>
+    private static string Checked(string name) =>
+        name.Length > 0 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.') ? name : throw new ArgumentException("Not a valid secret name.", nameof(name));
+
+    private static (int Code, string Output) Run(string? input, params string[] arguments)
     {
-        value = null;
-        item = IntPtr.Zero;
+        var start = new ProcessStartInfo(Tool) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
         try
         {
-            int status = SecKeychainFindGenericPassword(IntPtr.Zero, (uint)Service.Length, Service, (uint)account.Length, account, out uint length, out IntPtr data, out item);
-            if (status != 0)
-                return status;
-            value = Marshal.PtrToStringUTF8(data, (int)length);
-            SecKeychainItemFreeContent(IntPtr.Zero, data);
-            return 0;
+            using Process process = Process.Start(start)!;
+            Task<string> output = process.StandardOutput.ReadToEndAsync(), errors = process.StandardError.ReadToEndAsync();
+            process.StandardInput.Write(input);
+            process.StandardInput.Close();
+            // Long, because macOS may be asking the user to unlock the keychain.
+            if (!process.WaitForExit(TimeSpan.FromMinutes(2)))
+            {
+                process.Kill();
+                throw new SecretStoreException("The Mac keychain did not answer.");
+            }
+            _ = errors.Result;
+            return (process.ExitCode, output.Result);
         }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or AggregateException)
         {
             throw new SecretStoreException("The Mac keychain is not available.");
         }
     }
-
-    private static void Check(int status)
-    {
-        if (status != 0)
-            throw new SecretStoreException($"The Mac keychain refused the request (code {status}).");
-    }
-
-    [LibraryImport(Security)]
-    private static partial int SecKeychainAddGenericPassword(IntPtr keychain, uint serviceLength, byte[] service, uint accountLength, byte[] account, uint passwordLength, byte[] password, IntPtr item);
-    [LibraryImport(Security)]
-    private static partial int SecKeychainFindGenericPassword(IntPtr keychain, uint serviceLength, byte[] service, uint accountLength, byte[] account, out uint passwordLength, out IntPtr password, out IntPtr item);
-    [LibraryImport(Security)] private static partial int SecKeychainItemModifyAttributesAndData(IntPtr item, IntPtr attributes, uint length, byte[] data);
-    [LibraryImport(Security)] private static partial int SecKeychainItemDelete(IntPtr item);
-    [LibraryImport(Security)] private static partial int SecKeychainItemFreeContent(IntPtr attributes, IntPtr data);
-    [LibraryImport(CoreFoundation)] private static partial void CFRelease(IntPtr reference);
 }

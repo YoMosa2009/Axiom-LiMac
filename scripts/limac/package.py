@@ -48,13 +48,16 @@ def publish(runtime):
     return folder
 
 
-def icon():
+def picture(size):
     from PIL import Image
-    source = Image.open(ROOT / "Malx_AI" / "Assets" / "AxiomAppIcon.png").convert("RGBA")
+    return Image.open(ROOT / "Malx_AI" / "Assets" / "AxiomAppIcon.png").convert("RGBA").resize((size, size), Image.LANCZOS)
+
+
+def icon():
     parts = b""
     for kind, size in ((b"icp5", 32), (b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic10", 1024)):
         data = io.BytesIO()
-        source.resize((size, size), Image.LANCZOS).save(data, "PNG")
+        picture(size).save(data, "PNG")
         parts += kind + struct.pack(">I", len(data.getvalue()) + 8) + data.getvalue()
     return b"icns" + struct.pack(">I", len(parts) + 8) + parts
 
@@ -146,6 +149,20 @@ def payload_folder(version, runtime):
     return OUT / "payload" / version / runtime / ("Axiom.app" if runtime.startswith("osx") else "Axiom")
 
 
+def add_licenses(folder):
+    """Axiom's own licence and the notices that the shipped libraries ask for, copied from their packages."""
+    folder.mkdir()
+    shutil.copy(ROOT / "LICENSE", folder / "Axiom.txt")
+    shutil.copy(ROOT / "THIRD-PARTY-NOTICES.md", folder)
+    packages = Path(os.environ["NUGET_PACKAGES"])
+    used = json.loads(next(folder.parent.rglob("Axiom.deps.json")).read_text(encoding="utf-8"))["libraries"]
+    for name in used:
+        package = packages / name.lower()
+        for notice in ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
+            if (package / notice).is_file():
+                shutil.copy(package / notice, folder / f"{name.split('/')[0]}-{notice}")
+
+
 def build_payload(runtime):
     files, payload = publish(runtime), payload_folder(VERSION, runtime)
     shutil.rmtree(payload.parent, ignore_errors=True)
@@ -158,12 +175,14 @@ def build_payload(runtime):
         (contents / "Info.plist").write_text(PLIST, encoding="utf-8", newline="\n")
         (contents / "PkgInfo").write_text("APPL????")
         (contents / "Resources" / "Axiom.icns").write_bytes(icon())
+        add_licenses(contents / "Resources" / "licenses")
         # The signature comes last and seals the list, so the list has to name it in advance.
         write_manifest(payload, "Contents/Resources/" + MANIFEST, runtime, ["Contents/_CodeSignature/CodeResources"])
         macsign.sign(payload)
     else:
         shutil.copytree(files, payload)
-        shutil.copy(ROOT / "Malx_AI" / "Assets" / "AxiomAppIcon.png", payload / "Axiom.png")
+        picture(512).save(payload / "Axiom.png")
+        add_licenses(payload / "licenses")
         (payload / "install.sh").write_bytes((ROOT / "scripts" / "limac" / "install.sh").read_bytes().replace(b"\r", b""))
         write_manifest(payload, MANIFEST, runtime)
     return payload

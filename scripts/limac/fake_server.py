@@ -39,7 +39,9 @@ class Handler(BaseHTTPRequestHandler):
         messages = request.get("messages", [])
         print("POST", self.path, "stream", request.get("stream"), "messages", [m["role"] for m in messages],
               "authorized", self.headers.get("Authorization") == "Bearer test-key-not-real-123", flush=True)
-        last = str(messages[-1]["content"]) if messages else ""
+        last = messages[-1]["content"] if messages else ""
+        if isinstance(last, list):  # Only the text: a picture's data can hold any letters.
+            last = " ".join(part.get("text", "") for part in last)
         self.send_response(500 if "FAIL" in last else 200)
         self.send_header("Content-Type", "text/event-stream" if request.get("stream") else "application/json")
         self.end_headers()

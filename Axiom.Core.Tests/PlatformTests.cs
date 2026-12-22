@@ -25,6 +25,30 @@ public sealed class PlatformTests
         Assert.Null(new BrokenStore().Load(SettingsStore.OpenRouterKeyName));
     }
 
+    [Fact]
+    public void TheMacKeychainKeepsReplacesAndForgets()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "Needs a Mac.");
+        ISecretStore store = new MacKeychainSecretStore();
+        const string name = "axiom_unit_test";
+        try
+        {
+            foreach (string value in new[] { "first", "with \"quotes\", spaces and é漢", new string('x', 2000) })
+            {
+                Assert.True(store.Save(name, value), store.Status);
+                Assert.Equal(value, new MacKeychainSecretStore().Load(name));
+            }
+            Assert.False(store.Save(name, new string('x', 5000))); // Too long: in memory only, never cut.
+            Assert.Equal(5000, store.Load(name)!.Length);
+        }
+        finally
+        {
+            Assert.True(store.Save(name, ""));
+        }
+        Assert.Null(new MacKeychainSecretStore().Load(name));
+        Assert.Throws<ArgumentException>(() => store.Load("a -w b"));
+    }
+
     [Theory]
     [InlineData(SettingsStore.OpenRouterKeyName)]
     [InlineData(SettingsStore.CustomEndpointKeyName)]
