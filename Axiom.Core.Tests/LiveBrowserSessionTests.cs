@@ -1,4 +1,5 @@
 using Axiom.Core.ComputerUse;
+using Axiom.Core.Tests;
 using Xunit;
 
 public class LiveBrowserSessionTests
@@ -12,16 +13,96 @@ public class LiveBrowserSessionTests
         desktop.Open.Add(FakeDesktop.Window(1, "firefox", "Shop - Mozilla Firefox", 100));
         desktop.ControlsNow.AddRange(
         [
+            Control("Edit", "Address and search bar", "bar", inPage: false) with { Value = "https://shop.example/" },
             Control("Document", "Shop", "doc", inPage: false),
             Control("Button", "Next page", "next"),
             Control("Edit", "Search", "search"),
-            Control("Edit", "Password", "secret") with { Password = true },
             Control("Button", "Reload", "reload", inPage: false),
         ]);
         return desktop;
     }
 
     private static Func<string, CancellationToken, Task<bool>> Says(bool yes) => (_, _) => Task.FromResult(yes);
+
+    private static ScreenControl PasswordField => Control("Edit", "Password", "secret") with { Password = true };
+
+    private static async Task<string> Look(FakeDesktop desktop)
+        => (await new LiveBrowserSession(desktop).InspectAsync(TestContext.Current.CancellationToken)).ToObservation();
+
+    [Theory]
+    [InlineData("nothing", "could not be told")]
+    [InlineData("polkit-gnome-authentication-agent-1", "system window")]
+    [InlineData("gnome-shell", "system window")]
+    [InlineData("i3lock", "system window")]
+    [InlineData("", "could not be identified")]
+    public async Task NothingIsReadBehindASystemWindowOrWhereTheFrontIsUnknown(string front, string why)
+    {
+        FakeDesktop desktop = Page();
+        desktop.Front = () => front == "nothing" ? null : FakeDesktop.Window(9, front, "", 900);
+        string output = await Look(desktop);
+        Assert.Contains(why, output);
+        Assert.DoesNotContain("Next page", output);
+    }
+
+    [Fact]
+    public async Task ASignInPageIsNeitherReadNorUsed()
+    {
+        FakeDesktop withField = Page();
+        withField.ControlsNow.Add(PasswordField);
+        Assert.Contains("sign-in page", await Look(withField));
+
+        FakeDesktop ownBox = Page(); // The browser's own box for a protected site, outside the page.
+        ownBox.ControlsNow.Add(PasswordField with { InDocument = false });
+        Assert.Contains("sign-in page", await Look(ownBox));
+
+        FakeDesktop firstStep = Page();
+        firstStep.Open[0] = FakeDesktop.Window(1, "firefox", "Sign in - Accounts - Mozilla Firefox", 100);
+        Assert.Contains("sign-in page", await Look(firstStep));
+    }
+
+    [Fact]
+    public async Task APageWhoseAddressCannotBeReadIsLeftAlone()
+    {
+        FakeDesktop desktop = Page();
+        desktop.ControlsNow.RemoveAll(control => control.Id == "bar");
+        Assert.Contains("address of the page could not be read", await Look(desktop));
+    }
+
+    [Theory]
+    [InlineData("password")]
+    [InlineData("front")]
+    [InlineData("address")]
+    public async Task WhatChangesWhileTheUserIsAskedStopsTheAction(string change)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        FakeDesktop desktop = Page();
+        var session = new LiveBrowserSession(desktop);
+        await session.InspectAsync(token);
+
+        var result = await session.ActAsync("click", "b1", "", (_, _) =>
+        {
+            if (change == "password")
+                desktop.ControlsNow.Add(PasswordField);
+            else if (change == "front")
+                desktop.Front = () => null;
+            else
+                desktop.ControlsNow[0] = desktop.ControlsNow[0] with { Value = "https://elsewhere.example/" };
+            return Task.FromResult(true);
+        }, token);
+
+        Assert.False(result.Succeeded);
+        Assert.Empty(desktop.Sent);
+    }
+
+    [Fact]
+    public async Task OnWaylandTheBrowserIsOutOfReachWithoutAGrantedSession()
+    {
+        var desktop = new Axiom.Core.ComputerUse.Wayland.WaylandDesktop("unix:path=/nonexistent", TestSetup.NewFolder(), "GNOME", new Axiom.Core.Platform.MemorySecretStore("test"),
+            (_, _) => throw new InvalidOperationException());
+        var seen = await new LiveBrowserSession(desktop).InspectAsync(TestContext.Current.CancellationToken);
+        Assert.False(seen.Succeeded);
+        Assert.Contains("@ComputerUse session", seen.Error);
+    }
 
     [Fact]
     public async Task OnlyControlsOfThePageAreOfferedAndNeverAPasswordField()
@@ -50,7 +131,7 @@ public class LiveBrowserSessionTests
         await session.ActAsync("click", "b9", "", Says(true), token);
         Assert.Empty(desktop.Sent);
 
-        desktop.ControlsNow[0] = desktop.ControlsNow[0] with { Id = "another page" };
+        desktop.ControlsNow[1] = desktop.ControlsNow[1] with { Id = "another page" };
         await session.ActAsync("click", "b1", "", Says(true), token);
         Assert.Empty(desktop.Sent);
     }

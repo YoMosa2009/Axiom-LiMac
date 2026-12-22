@@ -9,22 +9,20 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Axiom.Core.ComputerUse;
+using Axiom.Desktop.Views;
 using Malx_AI.ComputerUse;
 
 namespace Axiom.Desktop.ComputerUse;
 
 /// <summary>
 /// The session panel of the Windows app: status, Ask first or Autopilot, the transcript, permission questions, an
-/// instruction box and Stop. Stop, Escape and closing it all end the session.
+/// instruction box, the microphone and Stop. Stop, Escape and closing it all end the session.
 /// </summary>
 internal sealed class SessionPanel : Window, IComputerUsePanel
 {
     private const int MaxEntries = 120;
-    // Turned on once, the next session speaks too.
-    private static bool s_voiceOn;
-
     private readonly IDesktop _desktop;
-    private readonly SpokenReplies _speech;
+    private readonly PanelVoice _voice;
     private readonly TextBlock _status = Text("Starting…", 10.5, "MutedTextBrush");
     private readonly TextBlock _hint = Text("Taking the first screenshot…", 11.5, "MutedTextBrush");
     private readonly StackPanel _log = new() { Spacing = 7 };
@@ -36,7 +34,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
     private readonly TextBlock _pending = Text("", 11.5, "NotebookTextBrush");
     private readonly Button _allow, _deny;
     private readonly TextBox _input = new() { PlaceholderText = "Add an instruction…", FontSize = 12, MaxHeight = 72, TextWrapping = TextWrapping.Wrap };
-    private readonly ToggleButton _voice = new() { Content = "Voice", FontSize = 11, Height = 30 };
+    private readonly ToggleButton _mic = new();
     private readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromSeconds(1) };
     private TaskCompletionSource<bool>? _answer;
     private DateTime _waitStarted;
@@ -50,7 +48,6 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
     public SessionPanel(IDesktop desktop, SpokenReplies speech)
     {
         _desktop = desktop;
-        _speech = speech;
         Title = "Computer Use";
         Width = 372;
         Height = 520;
@@ -92,16 +89,12 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
         Paint(stop, BackgroundProperty, "DangerBrush");
         stop.Foreground = Brushes.White;
         stop.Click += (_, _) => Stop();
-        _voice.IsChecked = s_voiceOn && speech.IsAvailable;
-        _voice.IsEnabled = speech.IsAvailable;
-        ToolTip.SetTip(_voice, speech.IsAvailable ? "Voice replies: read the model's replies aloud" : "No speech program was found (spd-say, espeak-ng or say)");
-        ToolTip.SetShowOnDisabled(_voice, true);
-        _voice.IsCheckedChanged += (_, _) =>
-        {
-            s_voiceOn = _voice.IsChecked == true;
-            if (!s_voiceOn)
-                _speech.Cancel();
-        };
+        // Each pause sends what was said, as in the Windows app, so the pause is longer than for typing.
+        _mic.Theme = Look("QuietToggle");
+        _voice = new PanelVoice(
+            DictationButton.Attach(_mic, () => _input.Text, text => { _input.Text = text; _input.CaretIndex = text.Length; },
+                problem => AppendLog("[VOICE] " + problem), endSilenceMs: 1100, named: ("Voice mode", "Voice mode: talk to Computer Use while it works")),
+            speech, AppendUserMessage, Stop, text => UserMessageSubmitted?.Invoke(text), AppendLog);
         // Enter sends; the handler runs before the box would take the key.
         _input.AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -112,7 +105,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
             }
         }, RoutingStrategies.Tunnel);
         var composer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 6, Margin = new Thickness(10, 0, 10, 10) };
-        foreach ((Control control, int column) in new (Control, int)[] { (_input, 0), (_voice, 1), (stop, 2), (send, 3) })
+        foreach ((Control control, int column) in new (Control, int)[] { (_input, 0), (_mic, 1), (stop, 2), (send, 3) })
         {
             Grid.SetColumn(control, column);
             control.VerticalAlignment = VerticalAlignment.Bottom;
@@ -172,6 +165,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
         {
             _desktop.ExcludeFromCapture(OwnWindow.Handle(this));
             MoveToCorner();
+            _ = _voice.OpenAsync();
         };
     }
 
@@ -199,21 +193,17 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
     public event Action? StopRequested;
 
     nint IComputerUsePanel.Handle => OwnWindow.Handle(this);
-    public bool VoiceMode => _voice.IsChecked == true;
+    public bool VoiceMode => _voice.IsOn;
 
     void IComputerUsePanel.Close()
     {
         _ending = true;
         _wait.Stop();
-        _speech.Cancel();
+        _voice.Close();
         Close();
     }
 
-    public void Say(string text)
-    {
-        if (VoiceMode)
-            _speech.Speak(text);
-    }
+    public void Say(string text) => _voice.Say(text);
 
     public void SetStatus(string status) => _status.Text = string.IsNullOrWhiteSpace(status) ? "Idle" : status.Trim();
 
@@ -342,7 +332,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
     private void Stop()
     {
         _answer?.TrySetResult(false);
-        _speech.Cancel();
+        _voice.Hush();
         SetStatus("Stopping…");
         StopRequested?.Invoke();
     }
