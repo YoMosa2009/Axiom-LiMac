@@ -1,0 +1,130 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.FirstRunGuideWindow"
+        Title="Welcome to Axiom" Width="720" Height="650" CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        FontFamily="{DynamicResource AppUiFont}" Background="{DynamicResource NotebookBackgroundBrush}" Foreground="{DynamicResource NotebookTextBrush}">
+  <Window.Styles>
+    <!-- A large clickable card: the ways to run AI, and the model list. -->
+    <Style Selector="Button.guideCard">
+      <Setter Property="Background" Value="{DynamicResource NotebookSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="16,14" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="card" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}" HorizontalContentAlignment="Stretch" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.guideCard:pointerover /template/ Border#card"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style>
+    <Style Selector="Button.guideCard:focus-visible /template/ Border#card"><Setter Property="BorderBrush" Value="{DynamicResource PrimaryAccentBrush}" /></Style>
+    <Style Selector="Button.guideCard:disabled"><Setter Property="Opacity" Value="0.55" /></Style>
+    <Style Selector="Button.accented"><Setter Property="BorderBrush" Value="{DynamicResource PrimaryAccentBrush}" /></Style>
+    <Style Selector="TextBlock.cardTitle"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="TextBlock.cardText"><Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Margin" Value="0,4,12,0" /><Setter Property="Foreground" Value="{DynamicResource DarkSecondaryBrush}" /></Style>
+    <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="11" /><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /></Style>
+    <Style Selector="TextBlock.fact"><Setter Property="FontSize" Value="13" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Margin" Value="0,2,0,0" /><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style>
+    <Style Selector="Path.cardIcon"><Setter Property="Width" Value="22" /><Setter Property="Height" Value="22" /><Setter Property="Stretch" Value="Uniform" /><Setter Property="Stroke" Value="{DynamicResource PrimaryAccentBrush}" /><Setter Property="StrokeThickness" Value="1.6" /><Setter Property="HorizontalAlignment" Value="Left" /></Style>
+    <Style Selector="Button.guide"><Setter Property="Height" Value="38" /><Setter Property="Padding" Value="16,6" /><Setter Property="VerticalContentAlignment" Value="Center" /><Setter Property="HorizontalContentAlignment" Value="Center" /></Style>
+  </Window.Styles>
+  <Window.Resources>
+    <StreamGeometry x:Key="ComputerIcon">M2,4 H22 V17 H2 Z M8,21 H16 M12,17 V21</StreamGeometry>
+    <StreamGeometry x:Key="CloudIcon">M7,18 C1,18 1,10 7,10 C8,4 17,4 18,10 C24,10 23,18 18,18 Z</StreamGeometry>
+    <StreamGeometry x:Key="ServerIcon">M3,4 H21 V10 H3 Z M3,14 H21 V20 H3 Z M7,7 H7.5 M7,17 H7.5</StreamGeometry>
+  </Window.Resources>
+
+  <Panel Margin="32,24,32,22">
+    <!-- How do you want to run AI -->
+    <Grid x:Name="WelcomePage" RowDefinitions="Auto,*,Auto">
+      <StackPanel>
+        <TextBlock Text="Welcome to Axiom" FontSize="26" FontWeight="SemiBold" />
+        <TextBlock Text="Choose how Axiom runs AI. You can switch any time in Settings." FontSize="13" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,8,0,22" TextWrapping="Wrap" />
+      </StackPanel>
+      <StackPanel Grid.Row="1">
+        <Button x:Name="ChooseLocalButton" Classes="guideCard" AutomationProperties.Name="Run AI on this computer">
+          <Grid ColumnDefinitions="44,*,Auto">
+            <Path Classes="cardIcon" Data="{StaticResource ComputerIcon}" />
+            <StackPanel Grid.Column="1">
+              <TextBlock Classes="cardTitle" Text="On this computer" />
+              <TextBlock Classes="cardText" Text="Private and free. Works offline after a one-time model download. Axiom checks your hardware and suggests a model that fits." />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Classes="caption" Text="›" FontSize="18" VerticalAlignment="Center" />
+          </Grid>
+        </Button>
+        <Button x:Name="ChooseAxiomCloudButton" Classes="guideCard accented" IsEnabled="False" AutomationProperties.Name="Use Axiom Cloud">
+          <Grid ColumnDefinitions="44,*,Auto">
+            <Path Classes="cardIcon" Data="{StaticResource CloudIcon}" />
+            <StackPanel Grid.Column="1">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Classes="cardTitle" Text="Axiom Cloud — DeepSeek 4.1F-1017" />
+                <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                  <TextBlock Text="$9/mo" FontSize="10.5" FontWeight="SemiBold" />
+                </Border>
+              </StackPanel>
+              <TextBlock Classes="cardText" Text="Fast managed cloud AI with vision and agent tools. No API keys or GPU setup — sign in with email in seconds. Sign-in is not in this build yet." />
+            </StackPanel>
+          </Grid>
+        </Button>
+        <Button x:Name="ChooseCloudButton" Classes="guideCard" AutomationProperties.Name="Use free cloud models">
+          <Grid ColumnDefinitions="44,*,Auto">
+            <Path Classes="cardIcon" Data="{StaticResource CloudIcon}" />
+            <StackPanel Grid.Column="1">
+              <TextBlock Classes="cardTitle" Text="Free cloud models" />
+              <TextBlock Classes="cardText" Text="Larger, faster models through OpenRouter. Needs a free account and an API key; your messages are sent to the model provider." />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Classes="caption" Text="›" FontSize="18" VerticalAlignment="Center" />
+          </Grid>
+        </Button>
+        <Button x:Name="ChooseServerButton" Classes="guideCard" AutomationProperties.Name="Connect your own server">
+          <Grid ColumnDefinitions="44,*,Auto">
+            <Path Classes="cardIcon" Data="{StaticResource ServerIcon}" />
+            <StackPanel Grid.Column="1">
+              <TextBlock Classes="cardTitle" Text="Your own server (Hybrid Local)" />
+              <TextBlock Classes="cardText" Text="For people who already run an OpenAI-compatible server, such as llama.cpp or Ollama, on another machine." />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Classes="caption" Text="›" FontSize="18" VerticalAlignment="Center" />
+          </Grid>
+        </Button>
+      </StackPanel>
+      <DockPanel Grid.Row="2" LastChildFill="False">
+        <TextBlock Classes="caption" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="420" Text="Reopen this guide any time from Download a model in the sidebar." />
+        <Button x:Name="SkipButton" DockPanel.Dock="Right" Classes="guide" Theme="{StaticResource QuietButton}" Content="Skip for now" />
+      </DockPanel>
+    </Grid>
+
+    <!-- Pick a local model -->
+    <Grid x:Name="LocalPage" RowDefinitions="Auto,Auto,*,Auto,Auto" IsVisible="False">
+      <StackPanel>
+        <Button x:Name="BackButton" Theme="{StaticResource QuietButton}" HorizontalAlignment="Left" Margin="-12,-12,0,4" Padding="12,6" Content="‹  Back" />
+        <TextBlock Text="Pick a model for this computer" FontSize="22" FontWeight="SemiBold" />
+        <TextBlock Text="Bigger models give better answers but need more memory. The recommended one is the largest that runs well here." FontSize="12" Foreground="{DynamicResource DarkSecondaryBrush}" Margin="0,6,0,14" TextWrapping="Wrap" />
+      </StackPanel>
+      <Border Grid.Row="1" Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,14">
+        <Grid ColumnDefinitions="*,*,1.6*">
+          <StackPanel><TextBlock Classes="caption" Text="Processor" /><TextBlock x:Name="CpuText" Classes="fact" Text="Checking…" /></StackPanel>
+          <StackPanel Grid.Column="1"><TextBlock Classes="caption" Text="Memory" /><TextBlock x:Name="RamText" Classes="fact" Text="Checking…" /></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock Classes="caption" Text="Graphics" /><TextBlock x:Name="GpuText" Classes="fact" Text="Checking…" /></StackPanel>
+        </Grid>
+      </Border>
+      <ScrollViewer Grid.Row="2"><StackPanel x:Name="ModelList" /></ScrollViewer>
+      <Panel Grid.Row="3">
+        <StackPanel x:Name="ProgressPanel" IsVisible="False" Margin="0,10,0,0">
+          <ProgressBar x:Name="Progress" Height="8" MinHeight="8" Maximum="100" Foreground="{DynamicResource PrimaryAccentBrush}" Background="{DynamicResource NotebookBorderBrush}" />
+          <TextBlock x:Name="ProgressLine" Classes="caption" FontSize="12" Margin="0,6,0,0" />
+        </StackPanel>
+        <TextBlock x:Name="ErrorLine" IsVisible="False" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource DangerBrush}" Margin="0,10,0,0" />
+      </Panel>
+      <DockPanel Grid.Row="4" LastChildFill="False" Margin="0,16,0,0">
+        <Button x:Name="ImportButton" DockPanel.Dock="Left" Classes="guide" Theme="{StaticResource QuietButton}" Margin="-12,0,0,0" Content="I already have a model file…" />
+        <Button x:Name="DownloadButton" DockPanel.Dock="Right" Classes="guide" MinWidth="160" Theme="{StaticResource AccentButton}" Content="Download" IsEnabled="False" />
+        <Button x:Name="CancelButton" DockPanel.Dock="Right" Classes="guide" Theme="{StaticResource QuietButton}" Margin="0,0,8,0" Content="Not now" />
+      </DockPanel>
+    </Grid>
+  </Panel>
+</Window>

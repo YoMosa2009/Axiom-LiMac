@@ -53,7 +53,7 @@ namespace Malx_AI
                     // confuse field splitting.
                     File.WriteAllText(MarkerPath,
                         $"Stage:{stage} | PromptTokens:{promptTokens} | Ctx:{contextSize} | Model:{modelName}"
-                        + $" | Backend:{(_activeGpu ? "CUDA" : "CPU")} | GpuLayers:{_activeGpuLayers}"
+                        + $" | Backend:{(_activeGpu ? NativeBackendInit.GpuBackendName : "CPU")} | GpuLayers:{_activeGpuLayers}"
                         + $" | Started:{DateTime.Now:yyyy-MM-dd HH:mm:ss}"
                         + (string.IsNullOrWhiteSpace(detail) ? string.Empty : $" | {detail}")
                         + $" | ModelPath:{_activeModelPath}");

@@ -14,6 +14,10 @@ notices of the parts inside Skia, HarfBuzz and SQLite are in the `licenses` fold
 | Microsoft.Data.Sqlite | Microsoft Corporation | MIT |
 | SQLitePCLRaw | 2014-2026 SourceGear, LLC | Apache-2.0 |
 | SQLite | none, public domain; build by SourceGear, LLC | see `licenses` |
+| LLamaSharp | 2026 SciSharp STACK (Rinne, Martin Evans, jlsantiago and contributors) | MIT |
+| llama.cpp, ggml | 2023 The llama.cpp Authors | MIT |
+| CommunityToolkit.HighPerformance | .NET Foundation and Contributors | MIT |
+| Microsoft.Extensions.AI and .Logging, Microsoft.Bcl.AsyncInterfaces, System.Numerics.Tensors | Microsoft Corporation | MIT |
 | HtmlAgilityPack | ZZZ Projects Inc. | MIT |
 | Markdig | Alexandre Mutel | BSD-2-Clause |
 | PdfPig | the PdfPig authors | Apache-2.0 |

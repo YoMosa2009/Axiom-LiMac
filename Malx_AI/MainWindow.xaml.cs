@@ -1,4 +1,5 @@
-﻿using static Malx_AI.ChatDocumentContext;
+﻿using static Malx_AI.LocalChatPrompting;
+using static Malx_AI.ChatDocumentContext;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -286,7 +287,6 @@ namespace Malx_AI
         private const int CloudContextCriticalThresholdPercent = 92;
         private const string OpenRouterModelSettingKey = "openrouter_model_id";
         private const int SandboxEligibilityThreshold = 4;
-        private const int ContextSelectionThresholdTokens = 1500;
         private const string AttachedDocumentHeaderLine = "ATTACHED DOCUMENT — YOU MUST READ AND USE THIS";
         private const string AttachedDocumentEndLine = "END OF DOCUMENT";
 
@@ -310,44 +310,6 @@ namespace Malx_AI
             "user inputs", "user enters", "ask the user", "prompt the user", "takes input"
         ];
 
-        private static readonly string[] ComplexityReasoningPhrases =
-        [
-            "debug", "fix this", "why does", "trace", "step by step", "explain how", "walk me through"
-        ];
-
-        private static readonly string[] ComplexityAnalysisWords =
-        [
-            "design", "architect", "compare", "evaluate", "analyze", "plan"
-        ];
-
-        private static readonly string[] ComplexityConditionalWords =
-        [
-            "if", "when", "unless", "assuming", "given that"
-        ];
-
-        private static readonly string[] ConversationalFollowUpPhrases =
-        [
-            "continue", "go on", "expand", "elaborate", "more on that", "what about that", "how about that",
-            "based on that", "from that", "compare that", "same topic", "same subject", "tell me more"
-        ];
-
-        private static readonly HashSet<string> CappedInjectionLabels = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "WEB SEARCH DATA",
-            "PROJECT KNOWLEDGE BASE",
-            "PRIOR KNOWLEDGE",
-            "CALCULATOR TOOL RESULTS"
-        };
-
-        private static readonly HashSet<string> StalePrunableInjectionLabels = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "WEB SEARCH DATA",
-            "PRIOR KNOWLEDGE",
-            "CALCULATOR TOOL RESULTS",
-            "PYTHON RESULT"
-        };
-
-        private static readonly Regex LabeledInjectionBlockRegex = new(@"\[\[(?<label>[A-Z0-9 _-]+)\]\]\s*(?<body>[\s\S]*?)\s*\[\[END \k<label>\]\]", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex DigitLetterMultiplicationRegex = new(@"(?<digit>\d)(?<letter>[A-Za-z])", RegexOptions.Compiled);
         private static readonly Regex CaretExponentRegex = new(@"(?<left>[A-Za-z0-9_\)\.]+)\s*\^\s*(?<right>[A-Za-z0-9_\(\.]+)", RegexOptions.Compiled);
         private static readonly Regex SqrtRegex = new(@"\bsqrt\s*(?=\(|[A-Za-z0-9])", RegexOptions.Compiled | RegexOptions.IgnoreCase);

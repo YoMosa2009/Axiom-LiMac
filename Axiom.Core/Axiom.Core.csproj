@@ -12,6 +12,9 @@
 
   <ItemGroup>
     <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
+    <!-- Local GGUF models (PORTING.md 3.5). The native backends are referenced by the programs that run (Axiom.Desktop and
+         the tests): a library gets no runtime identifier, so their build files would copy every system's libraries. -->
+    <PackageReference Include="LLamaSharp" Version="0.26.0" />
     <PackageReference Include="Markdig" Version="0.37.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
@@ -101,6 +104,15 @@
     <Compile Include="..\Malx_AI\ChatDocumentContext.cs" Link="Shared\ChatDocumentContext.cs" />
     <Compile Include="..\Malx_AI\PdfExtractor.cs" Link="Shared\PdfExtractor.cs" />
     <Compile Include="..\Malx_AI\OllamaStreamChunkConverter.cs" Link="Shared\OllamaStreamChunkConverter.cs" />
+    <Compile Include="..\Malx_AI\DefaultModelDownloadService.cs" Link="Shared\DefaultModelDownloadService.cs" />
+    <Compile Include="..\Malx_AI\HardwareProfiler.cs" Link="Shared\HardwareProfiler.cs" />
+    <Compile Include="..\Malx_AI\InferenceBackendService.cs" Link="Shared\InferenceBackendService.cs" />
+    <Compile Include="..\Malx_AI\LlamaContextFactory.cs" Link="Shared\LlamaContextFactory.cs" />
+    <Compile Include="..\Malx_AI\LocalChatPrompting.cs" Link="Shared\LocalChatPrompting.cs" />
+    <Compile Include="..\Malx_AI\LocalGemmaCliRunner.cs" Link="Shared\LocalGemmaCliRunner.cs" />
+    <Compile Include="..\Malx_AI\NativeCrashLedger.cs" Link="Shared\NativeCrashLedger.cs" />
+    <Compile Include="..\Malx_AI\NativeDecodeForensics.cs" Link="Shared\NativeDecodeForensics.cs" />
+    <Compile Include="..\Malx_AI\NativeLlamaLogCapture.cs" Link="Shared\NativeLlamaLogCapture.cs" />
     <Compile Include="..\Malx_AI\SkillCanvasDirective.cs" Link="Shared\SkillCanvasDirective.cs" />
     <Compile Include="..\Malx_AI\ArtifactLibraries.cs" Link="Shared\ArtifactLibraries.cs" />
     <Compile Include="..\Malx_AI\DictationText.cs" Link="Shared\DictationText.cs" />

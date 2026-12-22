@@ -9,6 +9,15 @@ public sealed partial class SettingsPanel : UserControl
 {
     private AppSession? _session;
 
+    internal void FocusOpenRouterKey() => BringTo(KeyBox);
+    internal void FocusServerAddress() => BringTo(UrlBox);
+
+    private static void BringTo(Control box) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        box.Focus();
+        box.BringIntoView();
+    }, Avalonia.Threading.DispatcherPriority.Background);
+
     public SettingsPanel() => InitializeComponent();
 
     public event Action? Closed;
@@ -16,6 +25,7 @@ public sealed partial class SettingsPanel : UserControl
     internal void Attach(AppSession session, UpdateController updates)
     {
         _session = session;
+        Inference.Attach(session);
         VersionLabel.Text = "Version " + updates.VersionText;
         UpdateStatus.Text = updates.Status;
         updates.Changed += () =>
@@ -57,6 +67,7 @@ public sealed partial class SettingsPanel : UserControl
     {
         if (_session == null)
             return;
+        Inference.Load();
         KeyBox.Text = _session.OpenRouterKey;
         UrlBox.Text = _session.Settings.Get(SettingsStore.CustomEndpointUrlSetting);
         ModelBox.Text = _session.Settings.Get(SettingsStore.CustomEndpointModelSetting);

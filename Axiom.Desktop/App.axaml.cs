@@ -18,6 +18,8 @@ public sealed class App : Application
         UiThread.Register(new AvaloniaUiThread());
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // Before any other LLamaSharp type: the choice of native library cannot change later.
+            Axiom.Core.Local.LocalModelHost.Initialize();
             PlatformServices platform = PlatformServices.CreateForThisSystem();
             var settings = new SettingsStore(AppDataPaths.DatabaseFile, platform.Secrets);
             ThemeResources.Attach(this);

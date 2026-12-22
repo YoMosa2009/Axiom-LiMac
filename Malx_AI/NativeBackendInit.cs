@@ -17,6 +17,7 @@ namespace Malx_AI
         private static readonly object _lock = new();
 
         public static bool GpuConfigured { get; private set; }
+        public const string GpuBackendName = "CUDA";
         public static string DiagnosticMessage { get; private set; } = "";
 
         /// <summary>

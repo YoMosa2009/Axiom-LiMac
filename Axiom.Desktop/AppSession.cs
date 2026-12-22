@@ -6,7 +6,7 @@ using Malx_AI;
 namespace Axiom.Desktop;
 
 /// <summary>What the windows share: the platform, the settings, the chats and the cloud connection.</summary>
-public sealed class AppSession
+public sealed partial class AppSession
 {
     public AppSession(PlatformServices platform, SettingsStore settings)
     {
@@ -55,10 +55,11 @@ public sealed class AppSession
         .Where(model => !Cloud.IsManagedEndpointModel(model.Id) && !Cloud.IsCustomEndpointModel(model.Id))
         .Append((OpenRouterChatService.CustomEndpointModelId, "Hybrid Local"));
 
-    public string ModelLabel => Cloud.ResolveModelLabel(Engine.ModelId);
+    public string ModelLabel => UsingLocal ? Local.ModelName : Cloud.ResolveModelLabel(Engine.ModelId);
 
     public void SelectModel(string id)
     {
+        _localSelected = false;
         Engine.ModelId = id;
         Settings.Set(SettingsStore.SelectedModelSetting, id);
         ModelChanged?.Invoke();

@@ -14,4 +14,11 @@
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <ProjectReference Include="..\Axiom.Core\Axiom.Core.csproj" />
   </ItemGroup>
+  <!-- Native llama.cpp for local models: CPU everywhere (Metal is inside the macOS arm64 build), Vulkan on Linux x64.
+       Windows ships CUDA 12; its Linux build is a 194 MB download for every user, Vulkan is 19 MB and also drives AMD cards.
+       The Vulkan package's build file copies its Linux files into any other system's build, hence the condition. -->
+  <ItemGroup>
+    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="0.26.0" />
+    <PackageReference Include="LLamaSharp.Backend.Vulkan.Linux" Version="0.26.0" Condition="'$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'linux-x64'" />
+  </ItemGroup>
 </Project>
