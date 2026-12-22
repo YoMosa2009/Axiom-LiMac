@@ -82,6 +82,23 @@ public sealed class LocalVisionTests : IDisposable
         Assert.Empty(engine.ProjectorPath);
     }
 
+    /// <summary>llama.cpp ends the whole app on some decodes that do not fit; this must be an answer or a message.</summary>
+    [Fact]
+    public async Task PicturesThatDoNotFitTheContextDoNotEndTheApp()
+    {
+        Put("mmproj-tiny.gguf");
+        var engine = new LocalChatEngine();
+        await engine.LoadAsync(Put("tiny.gguf"));
+        var files = Enumerable.Range(0, engine.ContextTokens / 4 + 200).Select(n => Picture($"{n}.png")).ToArray();
+        Exception? failure = await Record.ExceptionAsync(() => SendAsync(engine, [], "What is in these pictures?", files));
+        TestContext.Current.SendDiagnosticMessage($"context {engine.ContextTokens}, shown {engine.PicturesShown}: {failure}");
+        Assert.NotNull(failure);
+        // And the model still answers afterwards.
+        var chat = await SendAsync(engine, [], "Say hello");
+        Assert.Equal("Hello from the tiny local model.", chat[^1].Content.Trim());
+        await engine.UnloadAsync();
+    }
+
     [Fact]
     public async Task AProjectorThatDoesNotLoadLeavesTheModelAnsweringTextOnly()
     {

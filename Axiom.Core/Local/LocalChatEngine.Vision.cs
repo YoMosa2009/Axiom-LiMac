@@ -82,6 +82,7 @@ public sealed partial class LocalChatEngine
 
     private void UseProjector(string path, LLamaWeights model, bool useGpu)
     {
+        VisionLog.Redirect();
         MtmdContextParams parameters = MtmdContextParams.Default();
         parameters.UseGpu = useGpu;
         try
