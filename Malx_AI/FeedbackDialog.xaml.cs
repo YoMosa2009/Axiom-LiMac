@@ -7,14 +7,6 @@ using System.Windows.Input;
 
 namespace Malx_AI
 {
-    /// <summary>The facts about this install that a feedback report can carry.</summary>
-    internal sealed record FeedbackContext(
-        string AppVersion,
-        string WindowsVersion,
-        string HardwareSummary,
-        string InferenceMode,
-        string RecentErrorLog);
-
     /// <summary>
     /// "Send feedback / report a problem" from Settings › General. Sends directly when
     /// <see cref="FeedbackDelivery"/> is set up, and otherwise (or on failure) opens a ready email.

@@ -753,7 +753,7 @@ public sealed partial class MainWindow : Window
     private void OpenModelMenu()
     {
         (string Id, string Label)[] models = _session.Models.ToArray();
-        var entries = models.Select(model => (model.Label, !_session.UsingLocal && model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToList();
+        var entries = models.Select(model => (model.Label, !_session.LocalSelected && model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToList();
         if (_session.Local.IsLoaded)
         {
             entries.Add((_session.Local.ModelName + " (on this computer)", _session.UsingLocal, () => _session.SelectLocalModel()));
@@ -829,8 +829,10 @@ public sealed partial class MainWindow : Window
             ShowStatus("The model is still loading.");
             return false;
         }
-        bool ready = _session.UsingLocal || _session.Cloud.HasCredentialForModel(_session.Engine.ModelId);
-        ShowNotice(ready ? null : "Add an OpenRouter key or your own server in Settings to start chatting.");
+        bool ready = _session.UsingLocal || (!_session.LocalSelected && _session.Cloud.HasCredentialForModel(_session.Engine.ModelId));
+        ShowNotice(ready ? null
+            : _session.LocalSelected ? "ERROR: No model loaded. Import a model first."
+            : "Add an OpenRouter key or your own server in Settings to start chatting.");
         return ready;
     }
 
@@ -841,6 +843,12 @@ public sealed partial class MainWindow : Window
         _session.Chats.AddUserMessage(text);
         var reply = _reply = new CancellationTokenSource();
         UpdateComposer();
+        // Anonymous usage counts (mode and effort only, never content); off when diagnostics are off.
+        DiagnosticsService.RecordFeature("Chat.Send", _session.UsingLocal ? "local"
+            : _session.Cloud.IsCustomEndpointModel(_session.Engine.ModelId) ? "hybrid" : "openrouter");
+        DiagnosticsService.RecordFeature("Effort", EffortPreferenceStore.Current.ToString());
+        // Every reply of this turn reports its speed here, a local one too.
+        using IDisposable speed = GenerationTelemetry.Use(_session.Engine.Speed);
         try
         {
             await (_session.UsingLocal

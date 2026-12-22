@@ -740,15 +740,7 @@ namespace Malx_AI
 
             OpenRouterKeyStatusText.Text = isValid
                 ? "Valid"
-                : _openRouterChatService.LastTestFailureReason switch
-                {
-                    OpenRouterConnectionTestFailureReason.InvalidKey => "Invalid key",
-                    OpenRouterConnectionTestFailureReason.RequestFormatError => "Request format error, check logs",
-                    OpenRouterConnectionTestFailureReason.RateLimited => "Rate limited, try again shortly",
-                    OpenRouterConnectionTestFailureReason.ProviderUnavailable => "Provider/model temporarily unavailable, retrying or switch models",
-                    OpenRouterConnectionTestFailureReason.NetworkError => "Connection failed, check your network",
-                    _ => "Test failed, check logs"
-                };
+                : OpenRouterKeyUsage.FailureText(_openRouterChatService.LastTestFailureReason);
             OpenRouterKeyStatusText.Foreground = AppTheme.Brush(isValid ? "#22C55E" : "#FF3B3B");
             OpenRouterKeyStatusText.Visibility = Visibility.Visible;
         }

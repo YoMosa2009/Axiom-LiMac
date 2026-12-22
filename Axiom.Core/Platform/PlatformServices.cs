@@ -82,6 +82,9 @@ public interface ILinkOpener
 {
     /// <summary>Opens a web or mail link in the user's default app. Every other scheme is refused.</summary>
     bool Open(string url);
+
+    /// <summary>Shows a folder that exists in the user's file manager.</summary>
+    bool OpenFolder(string path);
 }
 
 internal sealed class DisabledAgentShell : IAgentShell

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Axiom.Desktop.Views;
 using Malx_AI;
 
@@ -21,6 +22,8 @@ internal static class DevScript
         // A test never reaches a search engine or OpenRouter.
         window.Session.Engine.SearchWeb = (_, _) => Task.FromResult("No web results were found.");
         window.Session.ModelHealth = _ => Task.FromResult(OpenRouterModelHealth.Unknown);
+        // Feedback goes nowhere real: to the test's own server, or to a closed port.
+        FeedbackDelivery.Web3FormsEndpoint = Environment.GetEnvironmentVariable("AXIOM_FEEDBACK_ENDPOINT") ?? "http://127.0.0.1:9/";
         window.Opened += async (_, _) =>
         {
             foreach (string line in await File.ReadAllLinesAsync(file))
@@ -166,9 +169,52 @@ internal static class DevScript
                 else if (note[0] == "share") notes.FindControl<CheckBox>("ShareBox")!.IsChecked = note[1] == "on";
                 await Task.Delay(300);
                 return notes.FindControl<TextBlock>("WordsText")!.Text + " | " + notes.FindControl<TextBlock>("StatusText")!.Text;
-            case "settings":
-                window.ShowSettings(argument == "open");
+            case "settings": // open | close | Inference | Cloud | Connectors | General | Profile | Usage
+                window.ShowSettings(argument != "close");
+                if (argument is not ("open" or "close"))
+                    window.FindControl<SettingsPanel>("Settings")!.ShowPage(argument);
                 return argument;
+            case "tap": // page name: a button or box on a settings page.
+                string[] tap = argument.Split(' ');
+                OnPage<Button>(window, tap[0], tap[1]).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(300);
+                return argument;
+            case "fill": // page name text
+                string[] fill = argument.Split(' ', 3);
+                OnPage<TextBox>(window, fill[0], fill[1]).Text = fill.Length > 2 ? fill[2] : string.Empty;
+                return fill[1];
+            case "tick": // page name on|off
+                string[] tick = argument.Split(' ');
+                OnPage<CheckBox>(window, tick[0], tick[1]).IsChecked = tick[2] == "on";
+                await Task.Delay(300);
+                return argument;
+            case "show": // page name: a line of text on a settings page.
+                string[] show = argument.Split(' ');
+                return OnPage<TextBlock>(window, show[0], show[1]).Text;
+            case "scroll": // How far down the settings page.
+                window.FindControl<SettingsPanel>("Settings")!.FindControl<ScrollViewer>("Scroll")!.Offset = new Avalonia.Vector(0, double.Parse(argument));
+                await Task.Delay(300);
+                return argument;
+            case "usage": // used limit: the daily bar as if OpenRouter had answered.
+                string[] count = argument.Split(' ');
+                OpenRouterKeyInfo info = new(int.Parse(count[0]), int.Parse(count[1]), true, Math.Max(0, int.Parse(count[1]) - int.Parse(count[0])), true);
+                window.FindControl<SettingsPanel>("Settings")!.FindControl<CloudAiPage>("Cloud")!.ShowUsage(info);
+                return OpenRouterKeyUsage.Label(info);
+            case "answer": // A button of the open dialog, by its text.
+                window.OwnedWindows.Last().GetVisualDescendants().OfType<Button>().First(found => found.Content as string == argument)
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(500);
+                return argument;
+            case "dialog": // The title and the lines of the open dialog.
+                await Task.Delay(500);
+                return window.OwnedWindows.LastOrDefault() is { } open
+                    ? open.Title + " | " + string.Join(" / ", open.GetVisualDescendants().OfType<TextBlock>().Where(line => line.IsEffectivelyVisible && line.Text?.Length > 0).Select(line => line.Text!.ReplaceLineEndings(" ")))
+                    : "(no dialog)";
+            case "type": // name text: a box of the open dialog; "-" for its only one.
+                string[] typed = argument.Split(' ', 2);
+                window.OwnedWindows.Last().GetVisualDescendants().OfType<TextBox>().First(box => typed[0] == "-" || box.Name == typed[0]).Text = typed[1];
+                await Task.Delay(300);
+                return typed[0];
             case "theme":
                 AppTheme.Apply(argument);
                 return AppTheme.Current.Id;
@@ -204,6 +250,9 @@ internal static class DevScript
                 return "unknown command";
         }
     }
+
+    private static T OnPage<T>(MainWindow window, string page, string name) where T : Control =>
+        window.FindControl<SettingsPanel>("Settings")!.FindControl<UserControl>(page)!.FindControl<T>(name)!;
 
     private static async Task<string> UntilAsync(Func<bool> condition, int seconds)
     {

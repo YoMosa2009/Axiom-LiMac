@@ -125,6 +125,10 @@
     <Compile Include="..\Malx_AI\LocalModelFitAdvisor.cs" Link="Shared\LocalModelFitAdvisor.cs" />
     <Compile Include="..\Malx_AI\FeedbackReport.cs" Link="Shared\FeedbackReport.cs" />
     <Compile Include="..\Malx_AI\DiagnosticsReport.cs" Link="Shared\DiagnosticsReport.cs" />
+    <Compile Include="..\Malx_AI\DiagnosticsService.cs" Link="Shared\DiagnosticsService.cs" />
+    <Compile Include="..\Malx_AI\FeedbackDelivery.cs" Link="Shared\FeedbackDelivery.cs" />
+    <Compile Include="..\Malx_AI\FeedbackFacts.cs" Link="Shared\FeedbackFacts.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterUsageRefreshThrottle.cs" Link="Shared\OpenRouterUsageRefreshThrottle.cs" />
     <Compile Include="..\Malx_AI\GenerationStats.cs" Link="Shared\GenerationStats.cs" />
     <Compile Include="..\Malx_AI\LocalModelCapabilityProfile.cs" Link="Shared\LocalModelCapabilityProfile.cs" />
     <Compile Include="..\Malx_AI\GgufMetadataReader.cs" Link="Shared\GgufMetadataReader.cs" />

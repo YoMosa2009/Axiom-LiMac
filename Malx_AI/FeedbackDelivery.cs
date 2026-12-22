@@ -26,7 +26,8 @@ namespace Malx_AI
         // Created at https://web3forms.com for FeedbackEmail. Public by design: it can only send to that inbox.
         public const string Web3FormsAccessKey = "bc1fcf77-bb2f-401d-a7e1-268b638216e2";
 
-        private const string Web3FormsEndpoint = "https://api.web3forms.com/submit";
+        /// <summary>A test build points this at a local server.</summary>
+        internal static string Web3FormsEndpoint { get; set; } = "https://api.web3forms.com/submit";
         private const int MailtoBodyLimit = 1800;
 
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
@@ -76,13 +77,15 @@ namespace Malx_AI
             }
         }
 
+        public static string MailtoUri(FeedbackReport report)
+            => FeedbackReportBuilder.BuildMailtoUri(FeedbackEmail, report, MailtoBodyLimit);
+
         /// <summary>Opens the user's mail app with the report filled in (trimmed to fit a mailto link).</summary>
         public static bool TryOpenEmailDraft(FeedbackReport report)
         {
             try
             {
-                string uri = FeedbackReportBuilder.BuildMailtoUri(FeedbackEmail, report, MailtoBodyLimit);
-                Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(MailtoUri(report)) { UseShellExecute = true });
                 return true;
             }
             catch (Exception ex)

@@ -20,6 +20,14 @@ namespace Malx_AI
 
     internal sealed record FeedbackReport(string Subject, string Body);
 
+    /// <summary>The facts about this install that a feedback report can carry.</summary>
+    internal sealed record FeedbackContext(
+        string AppVersion,
+        string WindowsVersion,
+        string HardwareSummary,
+        string InferenceMode,
+        string RecentErrorLog);
+
     /// <summary>Builds the text of a feedback report and keeps secrets out of it.</summary>
     internal static class FeedbackReportBuilder
     {
@@ -80,7 +88,7 @@ namespace Malx_AI
                 bodyLines.Add("");
                 bodyLines.Add("--- Technical details ---");
                 bodyLines.Add("App version: " + submission.AppVersion);
-                bodyLines.Add("Windows: " + submission.WindowsVersion);
+                bodyLines.Add((OperatingSystem.IsWindows() ? "Windows: " : "System: ") + submission.WindowsVersion);
                 bodyLines.Add("Hardware: " + submission.HardwareSummary);
                 bodyLines.Add("Mode: " + submission.InferenceMode);
                 bodyLines.Add("");
@@ -105,6 +113,8 @@ namespace Malx_AI
             result = Regex.Replace(result, @"AIza[0-9A-Za-z_\-]{30,}", "[redacted key]");
             result = Regex.Replace(result, @"(?i)((?:api[_-]?key|token|secret|password)[""']?\s*[:=]\s*[""']?)[^\s""',;]+", "$1[redacted]");
             result = Regex.Replace(result, @"(?i)([A-Z]:\\Users\\)[^\\\s]+", "$1<user>");
+            if (!OperatingSystem.IsWindows())
+                result = Regex.Replace(result, @"(/(?:home|Users)/)[^/\s\[]+", "$1[user]"); // Not <user>: DiagnosticsReport.Scrub stops a path at "<".
 
             return result;
         }

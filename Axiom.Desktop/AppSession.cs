@@ -56,7 +56,7 @@ public sealed partial class AppSession
         .Where(model => !Cloud.IsManagedEndpointModel(model.Id) && !Cloud.IsCustomEndpointModel(model.Id))
         .Append((OpenRouterChatService.CustomEndpointModelId, "Hybrid Local"));
 
-    public string ModelLabel => UsingLocal ? Local.ModelName : Cloud.ResolveModelLabel(Engine.ModelId);
+    public string ModelLabel => UsingLocal ? Local.ModelName : LocalSelected ? "Local" : Cloud.ResolveModelLabel(Engine.ModelId);
 
     public void SelectModel(string id)
     {
@@ -89,6 +89,15 @@ public sealed partial class AppSession
             ModelChanged?.Invoke();
         return works;
     }
+
+    /// <summary>Removes every key from the system's key store. False when one may still be there.</summary>
+    public Task<bool> DeleteSecretsAsync() => Task.Run(() =>
+    {
+        bool removed = true;
+        foreach (string name in new[] { SettingsStore.OpenRouterKeyName, SettingsStore.CustomEndpointKeyName })
+            removed &= Platform.Secrets.Save(name, string.Empty) || Platform.Secrets.Load(name) == null;
+        return removed;
+    });
 
     private void ApplyCustomEndpoint(string key) =>
         Cloud.SetCustomEndpoint(Settings.Get(SettingsStore.CustomEndpointUrlSetting), ServerKey = key, Settings.Get(SettingsStore.CustomEndpointModelSetting));

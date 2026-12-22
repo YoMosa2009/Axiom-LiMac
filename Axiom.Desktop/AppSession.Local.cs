@@ -14,6 +14,16 @@ public sealed partial class AppSession
     public bool UsingLocal => _localSelected && Local.IsLoaded;
     private bool _localSelected;
 
+    /// <summary>True when the Local source was chosen, whether or not a model is loaded yet.</summary>
+    public bool LocalSelected => _localSelected;
+
+    /// <summary>What the Inference Source selector shows: Local also while there is nothing else to use.</summary>
+    public bool ShowsLocalSource => _localSelected || !Cloud.HasCredentialForModel(Engine.ModelId);
+
+    /// <summary>The Cloud source. Hybrid Local's model, or one without a key, gives way to the default cloud model.</summary>
+    public void SelectCloud() => SelectModel(Cloud.IsCustomEndpointModel(Engine.ModelId) || !Cloud.HasCredentialForModel(Engine.ModelId)
+        ? OpenRouterChatService.DefaultModelId : Engine.ModelId);
+
     internal void RaiseModelChanged() => ModelChanged?.Invoke();
 
     public void SelectLocalModel()

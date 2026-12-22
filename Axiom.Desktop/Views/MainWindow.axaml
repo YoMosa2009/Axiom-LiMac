@@ -166,7 +166,8 @@
         <TextBlock Classes="muted" FontSize="12.5" HorizontalAlignment="Center" Text="Not in this Linux and macOS build yet. It works in Axiom for Windows." />
       </StackPanel>
       <v:PersonaPage x:Name="Persona" IsVisible="False" />
-      <v:SettingsPanel x:Name="Settings" IsVisible="False" />
     </Panel>
+    <!-- Over the whole window, as on Windows. -->
+    <v:SettingsPanel x:Name="Settings" Grid.ColumnSpan="2" Grid.RowSpan="2" IsVisible="False" />
   </Grid>
 </Window>
