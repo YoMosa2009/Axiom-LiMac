@@ -149,6 +149,7 @@
     <Compile Include="..\Malx_AI\ConversationEvidence.cs" Link="Shared\ConversationEvidence.cs" />
     <Compile Include="..\Malx_AI\Agent\WorkplaceTaskTrackerFileService.cs" Link="Shared\Agent\WorkplaceTaskTrackerFileService.cs" />
     <Compile Include="..\Malx_AI\Agent\CommandSafetyReviewer.cs" Link="Shared\Agent\CommandSafetyReviewer.cs" />
+    <Compile Include="..\Malx_AI\Agent\PosixCommandScope.cs" Link="Shared\Agent\PosixCommandScope.cs" />
     <Compile Include="..\Malx_AI\CanvasFileArtifact.cs" Link="Shared\CanvasFileArtifact.cs" />
     <Compile Include="..\Malx_AI\CanvasFileRequest.cs" Link="Shared\CanvasFileRequest.cs" />
     <Compile Include="..\Malx_AI\EffortPolicy.cs" Link="Shared\EffortPolicy.cs" />
