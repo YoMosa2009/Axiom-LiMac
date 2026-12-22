@@ -1,17 +1,26 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Axiom.Core.ComputerUse;
 using Axiom.Core.ComputerUse.Wayland;
+using Axiom.Core.ComputerUse.X11;
 using Axiom.Core.Platform;
+using Axiom.Core.Tests;
+using Axiom.Core.Workplace;
+using Malx_AI;
+using Malx_AI.ComputerUse;
 using Tmds.DBus.Protocol;
 using Xunit;
 
 /// <summary>
 /// Against the real desktop this runs in, only when scripts/limac/portal-test.sh asks: AXIOM_PORTAL_TEST=probe reads what
 /// the portals offer and shows no dialog; =share also asks for the screen, takes one picture and moves the pointer.
-/// Meant for a throwaway desktop on a build server.
+/// With AXIOM_LIVE_OUT (a folder) as well, share is the whole run against a window of its own, and every check is a line
+/// in checks.txt there. Meant for a throwaway desktop on a build server, never for a computer somebody uses.
 /// </summary>
 public class WaylandLiveTests(ITestOutputHelper output)
 {
     private static string Mode => Environment.GetEnvironmentVariable("AXIOM_PORTAL_TEST") ?? "";
+    private static string? Out => Environment.GetEnvironmentVariable("AXIOM_LIVE_OUT") is { Length: > 0 } folder ? folder : null;
 
     [Fact]
     public async Task WhatThePortalsOffer()
@@ -26,7 +35,7 @@ public class WaylandLiveTests(ITestOutputHelper output)
     [Fact]
     public async Task SharingAsTheUserWouldGetsAPicture()
     {
-        Assert.SkipUnless(Mode == "share", "Only from scripts/limac/portal-test.sh share.");
+        Assert.SkipUnless(Mode == "share" && Out == null, "Only from scripts/limac/portal-test.sh share.");
         var desktop = (WaylandDesktop)WaylandDesktop.Open(new MemorySecretStore("Test."));
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60)); // Somebody, or the script's permission, has to answer.
         try
@@ -49,5 +58,399 @@ public class WaylandLiveTests(ITestOutputHelper output)
         {
             desktop.Finish();
         }
+    }
+
+    // ── The whole run ──────────────────────────────────────────────────
+
+    private const string Harness = "Portal harness", Typed = "Hello from Axiom 42 é€";
+
+    private readonly List<string> _failed = [];
+    private bool _plasma;
+    private WaylandDesktop _desktop = null!;
+
+    [Fact]
+    public async Task AgainstAWindowOfItsOwn()
+    {
+        Assert.SkipUnless(Mode == "share" && Out != null, "Only from the Linux desktop test.");
+        _plasma = (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").Contains("KDE", StringComparison.OrdinalIgnoreCase);
+        _desktop = (WaylandDesktop)WaylandDesktop.Open(new MemorySecretStore("Test."));
+        File.WriteAllText(Path.Combine(Out!, "checks.txt"), "");
+        using Process window = Helper("window", Out!);
+        try
+        {
+            await Until(() => State() != null, 20, "the harness window did not start");
+            await Task.Delay(2000);
+            await Step("before-the-dialog", BeforeTheDialog);
+            await Step("session", Session);
+            await Step("end-of-sharing", EndOfSharing);
+        }
+        finally
+        {
+            _desktop.Finish();
+            if (!window.HasExited)
+                window.Kill();
+        }
+        Assert.True(_failed.Count == 0, string.Join(Environment.NewLine, _failed));
+    }
+
+    private void Line(string verdict, string name, string detail)
+    {
+        string line = $"{verdict} {name}: {detail.ReplaceLineEndings(" ")}";
+        output.WriteLine(line);
+        File.AppendAllText(Path.Combine(Out!, "checks.txt"), line + "\n");
+        if (verdict == "FAIL")
+            _failed.Add(line);
+    }
+
+    private void Check(string name, bool passed, string detail) => Line(passed ? "PASS" : "FAIL", name, detail);
+
+    private async Task Step(string name, Func<Task> step)
+    {
+        try { await step(); }
+        catch (Exception ex) { Line("FAIL", name, $"{ex.GetType().Name}: {ex.Message}"); output.WriteLine(ex.ToString()); }
+    }
+
+    private static async Task Until(Func<bool> condition, int seconds, string otherwise)
+    {
+        for (var end = DateTime.UtcNow.AddSeconds(seconds); !condition();)
+        {
+            if (DateTime.UtcNow > end)
+                throw new TimeoutException(otherwise);
+            await Task.Delay(100);
+        }
+    }
+
+    private static Process Start(string program, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(program) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        return Process.Start(start)!;
+    }
+
+    private static Process Helper(params string[] arguments)
+    {
+        Process process = Start("python3", [Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!, .. arguments]);
+        // The window's two streams are short; unread they would do no harm, but the reason it died would be lost.
+        string log = Path.Combine(Out!, $"helper-{arguments[0]}.txt");
+        DataReceivedEventHandler append = (_, line) => { if (line.Data != null) lock (Log) File.AppendAllText(log, line.Data + "\n"); };
+        process.OutputDataReceived += append;
+        process.ErrorDataReceived += append;
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        return process;
+    }
+
+    private static readonly object Log = new();
+
+    private static async Task<(int Code, string Text)> Run(string program, params string[] arguments)
+    {
+        using Process process = Start(program, arguments);
+        Task<string> said = process.StandardOutput.ReadToEndAsync(), complained = process.StandardError.ReadToEndAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        try { await process.WaitForExitAsync(limit.Token); }
+        catch (OperationCanceledException) { process.Kill(true); return (-1, "no answer in 75 s"); }
+        return (process.ExitCode, (await said + await complained).Trim());
+    }
+
+    private Task<(int Code, string Text)> Python(params string[] arguments)
+        => Run("python3", [Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!, .. arguments]);
+
+    private sealed record Harnessed(string text, string password, int pressed);
+
+    private static Harnessed? State()
+    {
+        try { return JsonSerializer.Deserialize<Harnessed>(File.ReadAllText(Path.Combine(Out!, "state.json"))); }
+        catch (Exception ex) when (ex is IOException or JsonException) { return null; }
+    }
+
+    private async Task Screenshot(string name)
+    {
+        string script = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!)!, "linux-desktop.py");
+        var (code, text) = await Run("python3", script, "shot", _plasma ? "kde" : "gnome", Path.Combine(Out!, name));
+        if (code != 0)
+            Line("INFO", "screenshot", text);
+    }
+
+    /// <summary>The PipeWire nodes that carry video: a shared screen is one.</summary>
+    private static async Task<int> VideoNodes()
+    {
+        var (code, text) = await Run("pw-dump");
+        if (code != 0)
+            return -1;
+        using JsonDocument dump = JsonDocument.Parse(text);
+        return dump.RootElement.EnumerateArray().Count(item => item.TryGetProperty("info", out JsonElement info) && info.ValueKind == JsonValueKind.Object
+            && info.TryGetProperty("props", out JsonElement props) && props.TryGetProperty("media.class", out JsonElement kind)
+            && (kind.GetString() ?? "").Contains("Video", StringComparison.Ordinal));
+    }
+
+    private Task<(int Code, string Text)> Store(string method, params string[] arguments)
+        => Run("gdbus", ["call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore", "--object-path", "/org/freedesktop/impl/portal/PermissionStore",
+            "--method", "org.freedesktop.impl.portal.PermissionStore." + method, .. arguments]);
+
+    /// <summary>KDE: lets programs without an application id share the screen without its dialog. Only for a throwaway desktop.</summary>
+    private async Task Permit()
+    {
+        var (code, text) = await Store("Set", "kde-authorized", "true", "remote-desktop", "{'': ['yes']}", "<byte 0x00>");
+        Check("kde-permission", code == 0, "kde-authorized/remote-desktop set in the permission store " + text);
+    }
+
+    /// <summary>Waits until the desktop's share dialog is on the screen; says what was found.</summary>
+    private async Task<string> DialogShows()
+    {
+        if (!_plasma)
+        {
+            var (code, text) = await Python("dialog", "wait", Out!);
+            return code == 0 ? text : throw new InvalidOperationException(text);
+        }
+        using var bus = new DBusConnection(DBusAddress.Session!);
+        await bus.ConnectAsync();
+        using var atSpi = new AtSpi(DBusAddress.Session);
+        using KWinWindows windows = await KWinWindows.OpenAsync(bus, atSpi, () => false, TestSetup.NewFolder())
+            ?? throw new InvalidOperationException("KWin's scripts did not answer.");
+        DesktopWindow? found = null;
+        await Until(() => (found = windows.Windows().FirstOrDefault(w => w.Names.Any(n => n.Contains("portal", StringComparison.Ordinal)))) != null,
+            30, "KWin lists no window of the portal");
+        return $"KWin window '{found!.Title}' of {string.Join(", ", found.Names)}";
+    }
+
+    private void NothingWorks(string when, Harnessed before)
+    {
+        Area all = new(0, 0, 200, 200);
+        bool nothing = _desktop.Grab(all) == null && _desktop.Windows().Count == 0 && _desktop.FrontWindow() == null
+            && _desktop.Refusal(pointer: false) != null && _desktop.Refusal(pointer: true) != null
+            && !_desktop.TypeCharacter('x') && !_desktop.Key("enter", true) && !_desktop.MoveCursor(100, 100) && !_desktop.Button(MouseButton.Left, true);
+        Check(when + "/nothing-captured-or-sent", nothing && State() == before, $"no picture, no windows, no key, no pointer; the harness holds {State()}");
+    }
+
+    private async Task BeforeTheDialog()
+    {
+        int videoBefore = await VideoNodes();
+        Harnessed before = State()!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(_plasma ? 40 : 70));
+        Task<string?> asked = _desktop.PrepareAsync(limit.Token);
+        Check("dialog/shown", true, await DialogShows());
+        await Screenshot("01-dialog.png");
+        Check("dialog/still-waiting", !asked.IsCompleted, "the request has no answer yet");
+        NothingWorks("dialog-open", before);
+        int videoDuring = await VideoNodes();
+        Line("INFO", "dialog-open/pipewire-video-nodes", $"{videoBefore} before the request, {videoDuring} with the dialog open");
+        Check("dialog-open/no-screen-stream", videoDuring == videoBefore, $"{videoDuring} video nodes, {videoBefore} before");
+        if (_plasma)
+        {
+            // Nobody answers; giving up takes the dialog off the screen.
+            try { Check("unanswered/not-started", await asked != null, await asked ?? "it started without an answer"); }
+            catch (OperationCanceledException) { Check("unanswered/not-started", true, "given up after 40 s"); }
+            NothingWorks("unanswered", before);
+        }
+        else
+        {
+            var (code, text) = await Python("dialog", "cancel", Out!);
+            Check("cancel/pressed", code == 0, text);
+            string? why = await asked;
+            Check("cancel/declined", why?.Contains("declined") == true, why ?? "it started");
+            NothingWorks("declined", before);
+        }
+    }
+
+    private async Task<bool> Share()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(70));
+        Task<string?> asked = _desktop.PrepareAsync(limit.Token);
+        if (!_plasma)
+        {
+            var (code, text) = await Python("dialog", "accept", Out!);
+            Check("accept/answered", code == 0, text);
+        }
+        string? why = await asked;
+        Check("accept/sharing-started", why == null, why ?? "started");
+        return why == null;
+    }
+
+    private async Task Session()
+    {
+        if (_plasma)
+            await Permit();
+        if (!await Share())
+            return;
+        Line("INFO", "session/pipewire-video-nodes", $"{await VideoNodes()} while sharing");
+        var input = new DesktopInput(_desktop);
+        DesktopWindow? front = null;
+        await Step("front-window", async () =>
+        {
+            DesktopWindow? listed = null;
+            await Until(() => (listed = _desktop.Windows().FirstOrDefault(w => w.Title == Harness)) != null, 10, "the harness window is not listed: "
+                + string.Join("; ", _desktop.Windows().Select(w => w.Title)));
+            _desktop.Activate(listed!);
+            await Task.Delay(500);
+            front = _desktop.FrontWindow();
+            Check("front-window", front?.Title == Harness, $"{front?.Title} ({string.Join(", ", front?.Names ?? [])}) at {front?.Bounds}");
+        });
+        Area screen = _desktop.MonitorOf(null);
+        Picture picture = _desktop.Grab(screen) ?? throw new InvalidOperationException("No picture.");
+        string raw = Path.Combine(Out!, "picture.raw");
+        File.WriteAllBytes(raw, picture.Bgra);
+        await Python("png", raw, picture.Width.ToString(), picture.Height.ToString(), Path.Combine(Out!, "02-as-axiom-sees-it.png"));
+        File.Delete(raw);
+        var marker = Colour(picture, 255, 0, 255);
+        var green = Colour(picture, 0, 192, 0);
+        Check("picture/shows-the-window", marker.Count > 20_000, $"screen {screen}, picture {picture.Width}x{picture.Height}, {marker.Count} pixels of the window's marker, "
+            + $"{green.Count} of its button");
+
+        await Step("typing", async () =>
+        {
+            await input.TypeAsync(Typed, CancellationToken.None);
+            await Task.Delay(800);
+            Check("typing/arrives", State()?.text == Typed, $"sent '{Typed}', the field holds '{State()?.text}'");
+        });
+
+        await Step("click", async () =>
+        {
+            int x = screen.X + green.X, y = screen.Y + green.Y;
+            if (_plasma)
+            {
+                ScreenControl? button = front == null ? null : _desktop.Controls(front).FirstOrDefault(c => c.Name == "Press me");
+                Check("click/button-known", button != null, button == null ? "AT-SPI and KWin give no such control" : $"control at {button.Bounds}");
+                if (button != null)
+                {
+                    int cx = button.Bounds.X + button.Bounds.Width / 2, cy = button.Bounds.Y + button.Bounds.Height / 2;
+                    Check("click/control-is-where-the-picture-shows-it", Math.Abs(cx - x) <= 12 && Math.Abs(cy - y) <= 12,
+                        $"the control's middle is {cx},{cy}; the button in the picture is {x},{y}");
+                    (x, y) = (cx, cy);
+                }
+                File.Delete(Path.Combine(Out!, "pressed.txt"));
+                input.Click(x, y);
+                await Task.Delay(800);
+                Check("click/presses-the-button", File.Exists(Path.Combine(Out!, "pressed.txt")) && State()?.pressed == 1, $"clicked {x},{y}; pressed {State()?.pressed} time(s)");
+            }
+            else
+            {
+                string? refused = null;
+                try { input.Click(x, y); }
+                catch (ComputerUseRefusedException ex) { refused = ex.Message; }
+                await Task.Delay(500);
+                Check("click/refused-with-the-reason", refused?.Contains("does not tell programs where windows are") == true, refused ?? "the click was not refused");
+                Check("click/nothing-pressed", State()?.pressed == 0 && !File.Exists(Path.Combine(Out!, "pressed.txt")), $"pressed {State()?.pressed} time(s)");
+            }
+        });
+
+        await Step("password", async () =>
+        {
+            if (front != null)
+                _desktop.Activate(front);
+            input.Press("tab"); // From the text field on to the password field.
+            await Task.Delay(500);
+            FocusKind focus = _desktop.Focus(_desktop.FrontWindow()!);
+            string? refused = null;
+            try { await input.TypeAsync("not-a-real-password", CancellationToken.None); }
+            catch (ComputerUseRefusedException ex) { refused = ex.Message; }
+            await Task.Delay(500);
+            Check("password-field/refused", refused?.Contains("password field") == true && State()?.password == "",
+                $"focus {focus}; {refused ?? "typing was not refused"}; the field holds {State()?.password.Length} characters");
+        });
+
+        // Back to the text field, so that a refusal below cannot come from the password field.
+        await Step("back-to-the-field", () => { input.Press("shift+tab"); return Task.Delay(500); });
+        await Step("portal-window", () => PortalWindow(input));
+        _desktop.Finish();
+        NothingWorks("after-finish", State()!);
+    }
+
+    // A second request for sharing puts a real dialog of the desktop's portal in front, while the first session runs.
+    private async Task PortalWindow(DesktopInput input)
+    {
+        if (_plasma)
+            await Store("Delete", "kde-authorized", "remote-desktop");
+        await using PortalSession second = await PortalSession.ConnectAsync(DBusAddress.Session!, null)
+            ?? throw new InvalidOperationException("No portal.");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        Task asked = second.StartAsync(await second.ProbeAsync(), persist: false, restoreToken: null, limit.Token);
+        try
+        {
+            if (_plasma)
+                await DialogShows();
+            else
+                await Python("dialog", "wait", Out!);
+            await Task.Delay(1500);
+            await Screenshot("03-portal-window.png");
+            Harnessed before = State()!;
+            DesktopWindow? front = _desktop.FrontWindow();
+            string? typing = null, clicking = null;
+            try { await input.TypeAsync("zz", CancellationToken.None); }
+            catch (ComputerUseRefusedException ex) { typing = ex.Message; }
+            Check("portal-window/typing-refused", typing != null && !typing.Contains("password field") && State() == before,
+                $"front window '{front?.Title}' ({string.Join(", ", front?.Names ?? [])}); {typing ?? "typing was not refused"}");
+            if (_plasma && front is { Bounds.Width: > 0 } dialog)
+            {
+                try { input.Click(dialog.Bounds.X + dialog.Bounds.Width / 2, dialog.Bounds.Y + dialog.Bounds.Height / 2); }
+                catch (ComputerUseRefusedException ex) { clicking = ex.Message; }
+                Check("portal-window/click-refused", clicking?.Contains("permission dialogs") == true, clicking ?? "the click was sent");
+            }
+        }
+        finally
+        {
+            limit.Cancel();
+            try { await asked; }
+            catch (Exception ex) when (ex is OperationCanceledException or PortalException) { }
+            if (_plasma)
+                await Permit();
+        }
+    }
+
+    // A whole Computer Use run with a stand-in model, ended with the desktop's own control while it waits for the model.
+    private async Task EndOfSharing()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(100));
+        var views = new FakeViews();
+        string final = "", stopped = "the model was never asked";
+        bool byDesktop = false;
+        Task? answering = null;
+        var agent = new ComputerUseAgent(_desktop, views, new FakeEncoder())
+        {
+            ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, 99, 99, 99, false, "TestProvider")),
+            Complete = async (_, payload, _, token) =>
+            {
+                if (!payload.StartsWith("[COMPUTER USE GOAL]", StringComparison.Ordinal))
+                    return ("no plan", "");
+                await Screenshot("04-sharing.png");
+                var (code, text) = await Python("stop", _plasma ? "kde" : "gnome");
+                stopped = $"exit {code}: {text}";
+                byDesktop = code == 0;
+                await Task.Delay(TimeSpan.FromSeconds(20), token);
+                return ("", "");
+            },
+        };
+        Task run = agent.RunAsync(new ComputerUseRequestContext
+        {
+            Cloud = new OpenRouterChatService(), Backend = WorkplaceBackend.Cloud, ModelId = OpenRouterChatService.DefaultModelId,
+            ModelLabel = "seen/model", Autopilot = true, EvidenceKey = "live-" + Guid.NewGuid().ToString("N"),
+            Notice = text => output.WriteLine("notice: " + text), Started = _ => _ => { }, Finished = text => final = text,
+        }, "@ComputerUse type hi in the harness window", stop.Cancel, stop.Token);
+        if (!_plasma)
+            answering = Python("dialog", "accept", Out!);
+        await run;
+        if (answering != null)
+            await answering;
+        Line("INFO", "end/desktop-control", stopped);
+        Check("end/run-stops-with-the-reason", byDesktop && final.Contains("ended on the desktop") && stop.IsCancellationRequested,
+            $"the run ended with: {final}");
+        Check("end/nothing-after", _desktop.Grab(new Area(0, 0, 200, 200)) == null && !_desktop.TypeCharacter('x') && _desktop.Refusal(pointer: false) != null,
+            _desktop.Refusal(pointer: false) ?? "input is still possible");
+    }
+
+    private static (int Count, int X, int Y) Colour(Picture picture, int red, int green, int blue)
+    {
+        long sumX = 0, sumY = 0;
+        int count = 0;
+        for (int at = 0; at < picture.Width * picture.Height; at++)
+        {
+            if (Math.Abs(picture.Bgra[at * 4 + 2] - red) <= 8 && Math.Abs(picture.Bgra[at * 4 + 1] - green) <= 8 && Math.Abs(picture.Bgra[at * 4] - blue) <= 8)
+            {
+                count++;
+                sumX += at % picture.Width;
+                sumY += at / picture.Width;
+            }
+        }
+        return count == 0 ? (0, 0, 0) : (count, (int)(sumX / count), (int)(sumY / count));
     }
 }

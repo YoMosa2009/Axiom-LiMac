@@ -1,9 +1,12 @@
 #!/bin/sh
 # The part of linux-test.sh that runs as an ordinary user.
 #   linux-session.sh tests|gnome|kde|x11 OUTDIR            every step of a part
+#   linux-session.sh computer-gnome|computer-kde OUTDIR    Computer Use alone, live, at scale 100
 #   linux-session.sh one tests|gnome|kde|x11 OUTDIR SCALE  inside one message bus: a desktop at one scale
 PART=$1 OUT=$2
 [ "$1" = one ] && { PART=$2 OUT=$3 SCALE=$4; }
+COMPUTER= # computer-gnome and computer-kde: that desktop, with the live Computer Use run in place of the app.
+case $PART in computer-*) COMPUTER=1 PART=${PART#computer-} ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1
 report() { echo "$1 $2: $3" | tee -a "$OUT/report.txt"; } # PASS|FAIL|SKIP|INFO name detail
@@ -422,6 +425,21 @@ END
   [ -z "$PLAIN" ] && report PASS "$NAME/key-not-in-files" "the test key is in no file of the data folder" || report FAIL "$NAME/key-not-in-files" "$PLAIN"
 }
 
+computer_run() { # Computer Use against a window of its own, through the desktop's real portal and PipeWire.
+  LIVE=$OUT/live; mkdir -p "$LIVE"; hide_overview
+  export AXIOM_TESTS=$REPO/.cache/tests-linux/Axiom.Core.Tests
+  chmod +x "$AXIOM_TESTS"
+  if sh "$HERE/portal-test.sh" probe > "$LIVE/probe.txt" 2>&1; then report PASS computer/probe "$(grep -m1 'PortalSupport' "$LIVE/probe.txt" | cut -c1-240)"
+  else report FAIL computer/probe "$(grep -m3 -E 'Error|FAIL|portal' "$LIVE/probe.txt" | tr '\n' ' ' | cut -c1-300)"; fi
+  AXIOM_LIVE_OUT=$LIVE AXIOM_LIVE_HELPER=$HERE/linux-computer.py \
+    sh "$HERE/portal-test.sh" share > "$LIVE/share.txt" 2>&1; CODE=$?
+  [ -s "$LIVE/checks.txt" ] && sed 's/^\([A-Z]*\) /\1 computer\//' "$LIVE/checks.txt" | tee -a "$OUT/report.txt"
+  if [ $CODE = 0 ] && grep -q '^PASS end/' "$LIVE/checks.txt"; then report PASS computer/run "the live test passed"
+  else report FAIL computer/run "exit $CODE: $(grep -E 'Total: |\[FAIL\]' "$LIVE/share.txt" | tr -s ' ' | tr '\n' ' ' | cut -c1-240)"; fi
+  [ "$PART" = kde ] && timeout 20 gdbus call --session --dest org.kde.KWin --object-path /KWin --method org.kde.KWin.supportInformation > "$LIVE/kwin-support.txt" 2>&1
+  pw-dump > "$LIVE/pipewire-nodes.json" 2>&1
+}
+
 one_scale() {
   LOG=$OUT/$SCALE/desktop; mkdir -p "$LOG"
   case $PART in
@@ -431,11 +449,14 @@ one_scale() {
     x11) export XDG_CURRENT_DESKTOP=openbox XDG_SESSION_TYPE=x11 ;;
   esac
   export LIBGL_ALWAYS_SOFTWARE=1 # No graphics card here.
+  # The portal's dialog has to show on the accessibility bus, where the test answers it.
+  [ -n "$COMPUTER" ] && export GTK_A11Y=atspi
   if ! start_compositor; then report FAIL "$SCALE/desktop" "did not start: $(tail -5 "$LOG/compositor.txt" | tr '\n' ' ' | cut -c1-400)"; return; fi
   services
   report PASS "$SCALE/desktop" "started; DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY $(cat "$LOG/scale.txt" 2> /dev/null | tail -1)"
   python3 "$HERE/linux-desktop.py" shot "$PART" "$LOG/00-empty-desktop.png" > "$LOG/first-shot.txt" 2>&1 ||
     report FAIL "$SCALE/screenshot" "$(tail -1 "$LOG/first-shot.txt" | cut -c1-300)"
+  if [ -n "$COMPUTER" ]; then computer_run; return; fi
   HAS_WPE=; ls /usr/lib*/libWPEWebKit-2.0.so.1 /usr/lib/*/libWPEWebKit-2.0.so.1 2> /dev/null | grep -q . && HAS_WPE=1
   # x = Avalonia on X11 (XWayland on a Wayland desktop), w = Avalonia's native Wayland backend.
   # gtk = WebKitGTK in a child window (what most computers get), gtkoffscreen = WebKitGTK drawn by Axiom, wpe = WPE WebKit.
@@ -476,9 +497,11 @@ printf 'one\ntwo\n' > "$HOME/notes.md"; echo "A file that another program drags 
 espeak-ng -w "$HOME/spoken.wav" "$PHRASE" || report INFO voice "no speech synthesiser"
 python3 "$HERE/fake_server.py" 18080 > "$OUT/server.log" 2>&1 & SERVER=$!
 export DEADLINE="${DEADLINE:-$(($(date +%s) + 840))}"
-for SCALE in 100 125 200; do
+SCALES="100 125 200"; NAMED=$PART
+[ -n "$COMPUTER" ] && { SCALES=100; NAMED=computer-$PART; }
+for SCALE in $SCALES; do
   # A fresh desktop for every scale, ended with everything it started.
-  timeout -k 10 ${SCALE_SECONDS:-600} dbus-run-session -- sh "$0" one "$PART" "$OUT" $SCALE || report FAIL "$SCALE/session" "ended with $?"
+  timeout -k 10 ${SCALE_SECONDS:-600} dbus-run-session -- sh "$0" one "$NAMED" "$OUT" $SCALE || report FAIL "$SCALE/session" "ended with $?"
   pkill -u "$(id -u)" -f 'linux-desktop.py|gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom' 2> /dev/null
   sleep 2; rm -f "$XDG_RUNTIME_DIR"/wayland-test* "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* /tmp/.X*-lock /tmp/.X11-unix/X* 2> /dev/null
 done

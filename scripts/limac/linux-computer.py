@@ -1,0 +1,247 @@
+"""The desktop side of the live Computer Use test (Axiom.Core.Tests/WaylandLiveTests.cs), inside a throwaway container:
+  window DIR                 a harmless window: a text field, a password field and a button. What it holds is written to
+                             DIR/state.json, and pressing the button writes DIR/pressed.txt
+  dialog wait|accept|cancel DIR
+                             GNOME: the portal's dialog, found and answered through its accessibility tree
+  stop gnome|kde             ends the screen sharing with the desktop's own control, as its user would
+  png RAW WIDTH HEIGHT FILE  a picture as Axiom got it (blue, green, red, alpha) as a PNG"""
+import json, os, sys, time
+
+
+def window(folder):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    GLib.set_prgname("portal-harness")
+    top = Gtk.Window(title="Portal harness")
+    top.set_default_size(700, 480)
+    style = Gtk.CssProvider()
+    style.load_from_data(b"""#marker { background: #ff00ff; }
+        #press { background-image: none; background-color: #00c000; border-image: none; box-shadow: none; }""")
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20, margin=30)
+    field, password = Gtk.Entry(), Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD)
+    button = Gtk.Button(label="Press me", name="press")
+    button.set_size_request(-1, 110)
+    button.set_focus_on_click(False)  # A click leaves the keyboard in the text field.
+    marker = Gtk.EventBox(name="marker")
+    marker.set_size_request(-1, 140)
+    for part in (field, password, button, marker):
+        box.pack_start(part, False, False, 0)
+    top.add(box)
+    pressed = [0]
+
+    def write(*_):
+        with open(os.path.join(folder, "state.tmp"), "w", encoding="utf-8") as file:
+            json.dump({"text": field.get_text(), "password": password.get_text(), "pressed": pressed[0]}, file)
+        os.replace(os.path.join(folder, "state.tmp"), os.path.join(folder, "state.json"))
+
+    def press(*_):
+        pressed[0] += 1
+        with open(os.path.join(folder, "pressed.txt"), "w") as file:
+            file.write("pressed\n")
+        write()
+
+    field.connect("changed", write)
+    password.connect("changed", write)
+    button.connect("clicked", press)
+    top.connect("destroy", Gtk.main_quit)
+    top.show_all()
+    field.grab_focus()
+    write()
+    print("ready", flush=True)
+    Gtk.main()
+
+
+def atspi():
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+    return Atspi
+
+
+def walk(node, depth=0):
+    """Every node below, with its depth. A node that went away is left out."""
+    try:
+        yield node, depth
+        children = [node.get_child_at_index(i) for i in range(min(node.get_child_count(), 200))]
+    except Exception:
+        return
+    if depth < 25:
+        for child in children:
+            if child is not None:
+                yield from walk(child, depth + 1)
+
+
+def describe(Atspi, node):
+    try:
+        states = node.get_state_set()
+        flags = [n for n, s in (("showing", Atspi.StateType.SHOWING), ("sensitive", Atspi.StateType.SENSITIVE),
+                                ("checked", Atspi.StateType.CHECKED), ("pressed", Atspi.StateType.PRESSED)) if states.contains(s)]
+        try:
+            actions = [Atspi.Action.get_action_name(node, i) for i in range(Atspi.Action.get_n_actions(node))]
+        except Exception:
+            actions = []
+        return node.get_role_name(), node.get_name() or "", flags, actions
+    except Exception as error:
+        return "gone", str(error), [], []
+
+
+def portal_window(Atspi):
+    desktop = Atspi.get_desktop(0)
+    for i in range(desktop.get_child_count()):
+        app = desktop.get_child_at_index(i)
+        try:
+            if app is None or "portal" not in (app.get_name() or ""):
+                continue
+            for j in range(app.get_child_count()):
+                frame = app.get_child_at_index(j)
+                if frame is not None and frame.get_state_set().contains(Atspi.StateType.SHOWING):
+                    return frame
+        except Exception:
+            continue
+    return None
+
+
+def dialog(what, folder):
+    Atspi = atspi()
+    end = time.time() + 40
+    while (frame := portal_window(Atspi)) is None:
+        if time.time() > end:
+            names = [describe(Atspi, Atspi.get_desktop(0).get_child_at_index(i))[1] for i in range(Atspi.get_desktop(0).get_child_count())]
+            raise SystemExit(f"no portal dialog on the accessibility bus; programs there: {names}")
+        time.sleep(0.5)
+    time.sleep(1.5)
+
+    def nodes():
+        return [(node, depth, describe(Atspi, node)) for node, depth in walk(portal_window(Atspi) or frame)]
+
+    def dump(name):
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as file:
+            for _, depth, (role, label, flags, actions) in nodes():
+                file.write(f"{'  ' * depth}{role} '{label}' {','.join(flags)} {actions}\n")
+
+    dump(f"dialog-{what}.txt")
+    print(f"dialog '{describe(Atspi, frame)[1]}'", flush=True)
+    if what == "wait":
+        return
+
+    def act(node):
+        try:
+            if Atspi.Action.get_n_actions(node) > 0:
+                return Atspi.Action.do_action(node, 0)
+        except Exception as error:
+            print(f"action failed: {error}")
+        return False
+
+    def named(label, roles=("button",)):
+        return [node for node, _, (role, name, flags, actions) in nodes()
+                if name.replace("_", "") == label and "showing" in flags and any(r in role for r in roles) and actions]
+
+    if what == "cancel":
+        for node in named("Cancel"):
+            if act(node):
+                return print("pressed Cancel")
+        raise SystemExit("no Cancel button could be pressed")
+
+    # "Allow Remote Interaction": a row holding a switch; the switch is found inside the row, or is the row.
+    switched = False
+    for node, depth, (role, name, flags, actions) in nodes():
+        if "Remote Interaction" not in name.replace("_", ""):
+            continue
+        for inner, _ in walk(node):
+            role, _, flags, actions = describe(Atspi, inner)
+            if ("switch" in role or "toggle" in role) and actions:
+                switched = "checked" in flags or act(inner)
+                break
+        if switched:
+            break
+    if not switched:  # The switch beside the label, not inside it.
+        for node, _, (role, name, flags, actions) in nodes():
+            if ("switch" in role or "toggle button" == role) and actions and name in ("", "Allow Remote Interaction"):
+                switched = "checked" in flags or act(node)
+                break
+    print(f"remote interaction switched on: {switched}")
+    time.sleep(0.5)
+
+    # The screen: the "Display" page of the chooser, then the monitor's button on it.
+    for node in named("Display", ("button", "tab", "radio")):
+        act(node)
+        break
+    time.sleep(1)
+    dump("dialog-display-page.txt")
+    skip = {"Window", "Display", "Cancel", "Share", "Allow Remote Interaction", "Remember This Selection", "Remember this selection"}
+    chosen = None
+    for node, _, (role, name, flags, actions) in nodes():
+        if role == "toggle button" and "showing" in flags and "sensitive" in flags and actions and name.replace("_", "") not in skip:
+            chosen = name if "pressed" in flags or "checked" in flags or act(node) else None
+            if chosen is not None:
+                break
+    print(f"monitor chosen: {chosen!r}")
+    time.sleep(0.8)
+    dump("dialog-before-share.txt")
+    for node in named("Share"):
+        if act(node):
+            return print("pressed Share")
+    raise SystemExit("no Share button could be pressed")
+
+
+def stop(kind):
+    from gi.repository import Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def call(name, path, interface, method, values=None):
+        return bus.call_sync(name, path, interface, method, values, None, Gio.DBusCallFlags.NONE, 10000, None).unpack()
+
+    if kind == "gnome":  # What a click on the orange "stop sharing" button in the top bar runs.
+        ok, said = call("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval", GLib.Variant("(s)", (
+            "const i = Main.panel.statusArea.screenSharing; const n = i._handles.size; i._stopSharing(); n",)))
+        print(f"the top bar's sharing button: ok={ok}, sessions stopped={said}")
+        if not ok or said in ("", "0"):
+            raise SystemExit(1)
+        return
+    # KDE: the portal's tray icon, whose menu has "End".
+    items = call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Get",
+                 GLib.Variant("(ss)", ("org.kde.StatusNotifierWatcher", "RegisteredStatusNotifierItems")))[0]
+    seen = []
+    for item in items:
+        service, _, path = item.partition("/")
+        path = "/" + (path or "StatusNotifierItem")
+        try:
+            props = call(service, path, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", ("org.kde.StatusNotifierItem",)))[0]
+        except GLib.Error as error:
+            seen.append(f"{item}: {error.message}")
+            continue
+        seen.append(props.get("Title"))
+        menu = props.get("Menu")
+        if props.get("Title") not in ("Remote Control", "Screen casting") or not menu:
+            continue
+
+        def entries(layout):
+            number, properties, children = layout
+            yield number, properties.get("label", "")
+            for child in children:
+                yield from entries(child)
+
+        call(service, menu, "com.canonical.dbusmenu", "AboutToShow", GLib.Variant("(i)", (0,)))
+        layout = call(service, menu, "com.canonical.dbusmenu", "GetLayout", GLib.Variant("(iias)", (0, -1, [])))[1]
+        for number, label in entries(layout):
+            if label.replace("&", "").replace("_", "") == "End":
+                call(service, menu, "com.canonical.dbusmenu", "Event", GLib.Variant("(isvu)", (number, "clicked", GLib.Variant("i", 0), 0)))
+                print(f"tray icon '{props.get('Title')}': chose '{label}'")
+                return
+        print(f"tray icon '{props.get('Title')}' has no 'End': {list(entries(layout))}")
+    raise SystemExit(f"no sharing icon in the tray; icons: {seen}")
+
+
+def png(raw, width, height, target):
+    from PIL import Image
+    Image.frombytes("RGBA", (int(width), int(height)), open(raw, "rb").read(), "raw", "BGRA").convert("RGB").save(target)
+
+
+what, args = sys.argv[1], sys.argv[2:]
+if what in ("window", "dialog", "stop", "png"):
+    globals()[what](*args)
+else:
+    raise SystemExit(__doc__)
