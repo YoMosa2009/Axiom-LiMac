@@ -390,7 +390,7 @@ internal static class DevScript
                 agent.SetReviewMode(Enum.Parse<Malx_AI.Agent.CommandReviewMode>(rest));
                 return rest;
             case "viewer": // Opens the newest screenshot of the agent; then "draw", "undo", "redo", "done" or "shut".
-                _viewer = page.OpenScreenshot(agent.Cards.SelectMany(card => card.ViewedImagePaths).Last());
+                _viewer = page.OpenScreenshot(agent.Cards.Where(card => card.Role != "user").SelectMany(Axiom.Core.Workplace.WorkplaceTranscript.OpenablePictures).Last());
                 _viewer?.Show(Owner());
                 await Task.Delay(800);
                 return _viewer == null ? "no picture" : "open";

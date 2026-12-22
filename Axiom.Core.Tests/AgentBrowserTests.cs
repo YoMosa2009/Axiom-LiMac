@@ -1,0 +1,329 @@
+using System.Text.Json;
+using Axiom.Core.ComputerUse;
+using Axiom.Core.Local;
+using Axiom.Core.Workplace;
+using Malx_AI;
+using Malx_AI.Agent;
+using Xunit;
+using static Axiom.Core.Tests.FakeChatServer;
+
+namespace Axiom.Core.Tests;
+
+/// <summary>The agent's background browser, its screenshots, and the user's own browser.</summary>
+public sealed class AgentBrowserTests
+{
+    private readonly string _folder = TestSetup.NewFolder();
+
+    private static void NeedsPosix() => Assert.SkipWhen(OperatingSystem.IsWindows(), "Linux and macOS only.");
+
+    [Fact]
+    public void LinuxBrowsersAreFoundAtFixedPathsSnapAndFlatpakToo()
+    {
+        string[] there =
+        [
+            "/usr/bin/chromium-browser", "/snap/bin/chromium", "/var/lib/flatpak/exports/bin/com.brave.Browser",
+            "/home/u/.local/share/flatpak/exports/bin/com.microsoft.Edge", "/usr/bin/firefox",
+        ];
+        var found = BrowserControlService.UnixBrowsers("/home/u", mac: false, there.Contains);
+
+        Assert.Equal(["edge", "chrome", "brave", "firefox"], found.Select(browser => browser.BrowserId));
+        // On Ubuntu /usr/bin/chromium-browser only starts the snap.
+        Assert.Equal("/snap/bin/chromium", found[1].ExecutablePath);
+        Assert.Empty(BrowserControlService.UnixBrowsers("/home/u", mac: false, _ => false));
+        List<string> looked = [];
+        BrowserControlService.UnixBrowsers("/home/u", mac: false, path => { looked.Add(path); return false; });
+        Assert.All(looked, path => Assert.StartsWith("/", path));
+    }
+
+    [Fact]
+    public void MacBrowsersAreFoundInBothApplicationsFolders()
+    {
+        string[] there =
+        [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Users/u/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Users/u/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        ];
+        var found = BrowserControlService.UnixBrowsers("/Users/u", mac: true, there.Contains);
+
+        Assert.Equal(["Microsoft Edge", "Google Chrome", "Chromium", "Brave"], found.Select(browser => browser.DisplayName));
+    }
+
+    [Fact]
+    public void ASnapOrFlatpakBrowserGetsAFolderItCanSee()
+    {
+        Assert.Equal("/home/u/snap/chromium/common/x", BrowserControlService.ScratchFolder("/snap/bin/chromium", "x", "/home/u"));
+        Assert.Equal("/home/u/.var/app/com.google.Chrome/cache/x",
+            BrowserControlService.ScratchFolder("/var/lib/flatpak/exports/bin/com.google.Chrome", "x", "/home/u"));
+        Assert.Equal(Path.Combine(Path.GetTempPath(), "x"), BrowserControlService.ScratchFolder("/usr/bin/chromium", "x", "/home/u"));
+    }
+
+    [Fact]
+    public void APosixPathIsAFileAndNotAHostName()
+    {
+        NeedsPosix();
+        string page = Path.Combine(_folder, "index.html");
+        File.WriteAllText(page, "x");
+        Assert.Equal("", BrowserControlService.NormalizeHttpUrl(page));
+        Assert.StartsWith("file:///", BrowserControlService.LocalPageUrl(page));
+    }
+
+    [Fact]
+    public async Task ALocalPageIsServedOnlyFromInsideTheProject()
+    {
+        NeedsPosix();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string outside = TestSetup.NewFolder();
+        File.WriteAllText(Path.Combine(outside, "secret.html"), "TOP-SECRET");
+        File.WriteAllText(Path.Combine(_folder, "index.html"), "inside");
+        Directory.CreateDirectory(Path.Combine(_folder, "my pages"));
+        File.WriteAllText(Path.Combine(_folder, "my pages", "a#b.html"), "spaced");
+        File.CreateSymbolicLink(Path.Combine(_folder, "link.html"), Path.Combine(outside, "secret.html"));
+        Directory.CreateSymbolicLink(Path.Combine(_folder, "linked"), outside);
+
+        AgentScope scope = AgentScope.Folder(_folder) with { ReadableAttachments = [Path.Combine(outside, "secret.html")] };
+        using var server = new ConfinedPageServer(scope);
+        using var web = new HttpClient();
+        string address = server.Address(new Uri(Path.Combine(_folder, "index.html")));
+        string root = address[..^"index.html".Length];
+
+        Assert.Equal("inside", await web.GetStringAsync(address, token));
+        Assert.Equal("spaced", await web.GetStringAsync(server.Address(new Uri(Path.Combine(_folder, "my pages", "a#b.html"))), token));
+        Assert.Equal(new Uri(Path.Combine(_folder, "index.html")).AbsoluteUri, server.Shown(address));
+
+        string up = "..%2F" + Path.GetFileName(outside) + "%2Fsecret.html";
+        foreach (string refused in new[] { "link.html", "linked/secret.html", up, "%2E%2E%2F%2E%2E%2Fetc%2Fpasswd", "%2Fetc%2Fpasswd", "" })
+        {
+            using HttpResponseMessage answer = await web.GetAsync(root + refused, token);
+            Assert.False(answer.IsSuccessStatusCode, refused);
+        }
+        using HttpResponseMessage guessed = await web.GetAsync(new Uri(new Uri(address), "/0000/index.html"), token);
+        Assert.False(guessed.IsSuccessStatusCode);
+
+        Assert.Throws<ArgumentException>(() => server.Address(new Uri(Path.Combine(_folder, "link.html"))));
+        Assert.Throws<ArgumentException>(() => server.Address(new Uri(Path.Combine(outside, "secret.html"))));
+    }
+
+    [Fact]
+    public async Task AFilePageOutsideTheProjectOrBehindALinkIsRefused()
+    {
+        NeedsPosix();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string outside = Path.Combine(TestSetup.NewFolder(), "secret.html");
+        File.WriteAllText(outside, "TOP-SECRET");
+        string link = Path.Combine(_folder, "link.html");
+        File.CreateSymbolicLink(link, outside);
+        AgentScope scope = AgentScope.Folder(_folder);
+        var browser = new AgentBackgroundBrowser((_, _) => Task.FromResult(false), () => false,
+            _ => throw new InvalidOperationException("Nothing may be opened."));
+
+        foreach (string url in new[] { outside, new Uri(outside).AbsoluteUri, link, new Uri(link).AbsoluteUri })
+        {
+            Assert.Throws<ArgumentException>(() => AgentPageCapture.ResolveUrl(new Uri(url).AbsoluteUri, scope));
+            AgentToolResult opened = await browser.OpenAsync(url, token, scope);
+            Assert.False(opened.Succeeded);
+            Assert.Equal("The page is outside the selected local project scope.", opened.Error);
+        }
+    }
+
+    [Fact]
+    public async Task TheBackgroundBrowserShowsALocalPageAndLeavesNothingBehind()
+    {
+        DetectedBrowserInfo? found = HeadlessBrowserSession.FindBrowser();
+        Assert.SkipWhen(found == null, "No Chrome, Chromium, Edge or Brave on this computer.");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        File.WriteAllText(Path.Combine(_folder, "style.css"), "h1 { color: rgb(1, 2, 3) }");
+        string page = Path.Combine(_folder, "index.html");
+        File.WriteAllText(page, "<!doctype html><link rel=stylesheet href=style.css><title>Counter</title><h1 id=n>0</h1>"
+            + "<button onclick=\"n.textContent++;n.textContent+=' '+getComputedStyle(n).color\">Add one</button><input placeholder=Name>");
+        string scratch = BrowserControlService.ScratchFolder(found!.ExecutablePath, "AxiomHeadless");
+        string[] Profiles() => Directory.Exists(scratch) ? Directory.GetDirectories(scratch) : [];
+        string[] before = Profiles();
+        AgentScope scope = AgentScope.Folder(_folder);
+        var browser = new AgentBackgroundBrowser((_, _) => Task.FromResult(true), () => false,
+            _ => throw new InvalidOperationException("No visible browser."));
+        string profile;
+        try
+        {
+            AgentToolResult opened = await browser.OpenAsync(page, token, scope);
+            Assert.True(opened.Succeeded, opened.Error);
+            profile = Assert.Single(Profiles().Except(before));
+            Assert.Contains(new Uri(page).AbsoluteUri, opened.Output);
+            Assert.DoesNotContain("127.0.0.1", opened.Output);
+            Assert.Contains("b1 [click] Add one", opened.Output);
+            AgentToolResult clicked = await browser.ActAsync("click", "b1", "", token);
+            Assert.Contains("rgb(1, 2, 3)", clicked.Output);
+            Assert.True((await browser.ActAsync("fill", "b2", "Sam", token)).Succeeded);
+            AgentToolResult? shot = await browser.TryScreenshotAsync(
+                new AgentToolCall(AgentToolNames.TakeScreenshot, new Dictionary<string, string> { ["url"] = page }), token);
+            Assert.True(shot?.Succeeded, shot?.Error);
+            Assert.DoesNotContain("127.0.0.1", shot!.Output);
+            Assert.True(File.Exists(shot.ImagePath));
+        }
+        finally
+        {
+            await browser.CloseAsync();
+        }
+        Assert.False(browser.HasPage);
+        // The folder can only be removed once the browser's processes are gone.
+        Assert.False(Directory.Exists(profile));
+        if (OperatingSystem.IsLinux())
+            Assert.DoesNotContain(Directory.GetDirectories("/proc"), process =>
+                int.TryParse(Path.GetFileName(process), out _) && CommandLine(process).Contains(profile, StringComparison.Ordinal));
+
+        // take_screenshot with a url renders the same page on its own.
+        AgentScreenshot render = await AgentPageCapture.CaptureAsync(new Uri(page).AbsoluteUri, scope, token);
+        Assert.Contains(new Uri(page).AbsoluteUri, render.Description);
+        Assert.True(render.Width > 0 && render.PngBytes.Length > 100);
+
+        static string CommandLine(string process)
+        {
+            try { return File.ReadAllText(process + "/cmdline"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return string.Empty; }
+        }
+    }
+
+    // ── Windows of other programs ───────────────────────────────────────
+
+    private static Task<AgentScreenshot> Capture(IDesktop desktop, string window) =>
+        new AgentWindowCapture(desktop, new FakeEncoder()).CaptureAsync(window, 1280, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task AWindowScreenshotIsOfTheNamedOrTopApplication()
+    {
+        var desktop = new FakeDesktop();
+        desktop.Open.Add(FakeDesktop.Window(1, "axiom", "Axiom", Environment.ProcessId));
+        desktop.Open.Add(FakeDesktop.Window(2, "gedit", "Notes - Text Editor", 500, new Area(0, 0, 2560, 1000)));
+        desktop.Open.Add(FakeDesktop.Window(3, "eog", "photo.png", 600) with { Minimized = true });
+
+        AgentScreenshot top = await Capture(desktop, "");
+        Assert.StartsWith("the window 'Notes - Text Editor'", top.Description);
+        Assert.Equal((1280, 500), (top.Width, top.Height));
+        Assert.DoesNotContain(top.OpenWindows, window => window.Contains("Axiom"));
+
+        AgentScreenshot minimized = await Capture(desktop, "PHOTO");
+        Assert.Empty(minimized.PngBytes);
+        Assert.Contains("could not render a capture", minimized.Description);
+
+        AgentScreenshot none = await Capture(desktop, "blender");
+        Assert.Empty(none.PngBytes);
+        Assert.Equal("", none.Description);
+        Assert.Equal(2, none.OpenWindows.Count);
+    }
+
+    [Fact]
+    public async Task AWindowScreenshotSaysWhyItCannotBeTaken()
+    {
+        AgentScreenshot wayland = await Capture(new UnavailableDesktop(SystemDesktop.WaylandMessage), "");
+        Assert.Empty(wayland.PngBytes);
+        Assert.Equal(SystemDesktop.WaylandMessage, wayland.Description);
+
+        var mac = new FakeDesktop { Missing = "@ComputerUse needs Screen Recording." };
+        mac.Open.Add(FakeDesktop.Editor);
+        AgentScreenshot refused = await Capture(mac, "");
+        Assert.Empty(refused.PngBytes);
+        Assert.Equal("@ComputerUse needs Screen Recording.", refused.Description);
+    }
+
+    // ── A run ───────────────────────────────────────────────────────────
+
+    private AgentWorkspace WorkplaceFor(FakeChatServer server, FakeDesktop desktop, List<string> opened)
+    {
+        var service = new OpenRouterChatService();
+        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", "test-model", contextWindowTokens: 32768);
+        var workplace = new AgentWorkspace(service, new LocalChatEngine(), new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json")))
+        {
+            SearchWeb = (_, _) => throw new InvalidOperationException("A test must not search the real web."),
+            OpenPage = url => { opened.Add(url); return AgentToolResult.Ok($"Opened {url} in Test Browser."); },
+        };
+        workplace.UseDesktop(desktop, new FakeEncoder());
+        workplace.StartNew(_folder);
+        workplace.UseModel(WorkplaceBackend.Hybrid);
+        return workplace;
+    }
+
+    private static Reply Browse(object arguments) => Call("browser_control", JsonSerializer.Serialize(arguments));
+
+    private static async Task Until(Func<bool> condition)
+    {
+        for (int i = 0; i < 400 && !condition(); i++)
+            await Task.Delay(25);
+        Assert.True(condition(), "Waited 10 seconds.");
+    }
+
+    [Fact]
+    public async Task APageShownToTheUserIsReadAndClickedInTheirBrowserAfterApproval()
+    {
+        var desktop = new FakeDesktop();
+        desktop.Open.Add(FakeDesktop.Window(1, "firefox", "Shop - Mozilla Firefox", 100));
+        desktop.ControlsNow.AddRange(
+        [
+            new ScreenControl("Document", "Shop", new Area(0, 0, 800, 600)) { Id = "doc", Showing = true },
+            new ScreenControl("Button", "Next page", new Area(10, 10, 100, 20)) { Id = "next", InDocument = true, Enabled = true, Showing = true },
+        ]);
+        using var server = new FakeChatServer(
+            Browse(new { action = "open", url = "https://example.com", visible = "true" }),
+            Browse(new { action = "inspect" }),
+            Browse(new { action = "click", target_id = "b1" }),
+            new Reply(["Done."]), new Reply(["Done."]));
+        List<string> opened = [];
+        AgentWorkspace workplace = WorkplaceFor(server, desktop, opened);
+
+        Task<bool> run = workplace.SendAsync("Open the shop where I can see it and go to the next page");
+        await Until(() => workplace.Approval != null);
+        Assert.Equal("Browser interaction", workplace.Approval!.Reason);
+        Assert.Contains("click “Next page” on “Shop - Mozilla Firefox”", workplace.Approval.Detail);
+        Assert.Empty(desktop.Sent);
+        workplace.Approval.Resolve(AgentApprovalOutcome.Approve);
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(["https://example.com"], opened);
+        Assert.Equal(["invoke Next page"], desktop.Sent);
+        Assert.Contains("b1 [click] Next page", server.Requests[2].GetProperty("messages").ToString());
+    }
+
+    [Fact]
+    public async Task AWindowScreenshotOfARunIsSavedAndShownOnItsCard()
+    {
+        var desktop = new FakeDesktop();
+        desktop.Open.Add(FakeDesktop.Editor);
+        using var server = new FakeChatServer(Call("take_screenshot", """{"delay_ms":"0"}"""), new Reply(["Seen."]), new Reply(["Seen."]));
+        AgentWorkspace workplace = WorkplaceFor(server, desktop, []);
+
+        await workplace.SendAsync("Look at my editor");
+
+        string picture = Assert.Single(workplace.Cards.SelectMany(WorkplaceTranscript.OpenablePictures));
+        Assert.True(File.Exists(picture));
+        Assert.EndsWith(".png", picture);
+    }
+
+    [Fact]
+    public async Task AVisibleOpenOfAFileOutsideTheProjectIsRefused()
+    {
+        NeedsPosix();
+        string outside = Path.Combine(TestSetup.NewFolder(), "secret.html");
+        File.WriteAllText(outside, "x");
+        using var server = new FakeChatServer(Browse(new { action = "open", url = outside, visible = "true" }), new Reply(["No."]), new Reply(["No."]));
+        List<string> opened = [];
+        AgentWorkspace workplace = WorkplaceFor(server, new FakeDesktop(), opened);
+
+        await workplace.SendAsync("Open that file");
+
+        Assert.Empty(opened);
+    }
+
+    [Fact]
+    public async Task ABuildCheckStartsNothingWhileCommandsAreOff()
+    {
+        NeedsPosix();
+        File.WriteAllText(Path.Combine(_folder, "go.mod"), "module x");
+        ProjectCheckCommand check = Assert.IsType<ProjectCheckCommand>(ProjectChecks.Detect(_folder));
+        ProjectCheckCommand marker = check with { FileName = "/bin/sh", Arguments = ["-c", "touch ran"] };
+
+        ProjectCheckResult result = await ProjectChecks.RunAsync(marker, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken, AgentScope.Folder(_folder));
+
+        Assert.Equal(ProjectCheckOutcome.Unavailable, result.Outcome);
+        Assert.False(File.Exists(Path.Combine(_folder, "ran")));
+    }
+}

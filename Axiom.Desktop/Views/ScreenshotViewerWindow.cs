@@ -78,13 +78,13 @@ internal sealed class ScreenshotViewerWindow : Window
         _penRow = new StackPanel { Orientation = Orientation.Horizontal, IsVisible = false, Margin = new Thickness(6, 0, 0, 0) };
         foreach ((string name, Color color) in Pens)
         {
-            Button pen = ToolButton(Icon(PencilPath, new SolidColorBrush(color)), name + " pen", name + " pen", () => UsePen(color));
+            Button pen = ToolButton(Glyph(PencilPath, new SolidColorBrush(color)), name + " pen", name + " pen", () => UsePen(color));
             pen.Tag = color;
             pen.BorderThickness = new Thickness(1.5);
             _penRow.Children.Add(pen);
         }
-        _undoButton = ToolButton(Icon(UndoPath), "Undo (Ctrl+Z)", "Undo (Ctrl+Z)", Undo);
-        _redoButton = ToolButton(Icon(RedoPath), "Redo (Ctrl+Y)", "Redo (Ctrl+Y)", Redo);
+        _undoButton = ToolButton(Glyph(UndoPath), "Undo (Ctrl+Z)", "Undo (Ctrl+Z)", Undo);
+        _redoButton = ToolButton(Glyph(RedoPath), "Redo (Ctrl+Y)", "Redo (Ctrl+Y)", Redo);
         _undoButton.Margin = new Thickness(8, 0, 4, 0);
         _penRow.Children.Add(_undoButton);
         _penRow.Children.Add(_redoButton);
@@ -95,7 +95,7 @@ internal sealed class ScreenshotViewerWindow : Window
 
         // Labelled, not a bare icon: the owner had to hunt for an icon-only button.
         _drawLabel = new TextBlock { Text = "Draw", FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-        Button pencil = ToolButton(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Icon(PencilPath), _drawLabel } },
+        Button pencil = ToolButton(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Glyph(PencilPath), _drawLabel } },
             "Draw on the screenshot", "Draw on the screenshot", ToggleDrawing);
         pencil.Width = double.NaN;
         pencil.Padding = new Thickness(10, 0, 12, 0);
@@ -275,7 +275,7 @@ internal sealed class ScreenshotViewerWindow : Window
     }
 
     /// <summary>A line icon; in the theme's text colour when <paramref name="brush"/> is null.</summary>
-    private Shape Icon(string data, IBrush? brush = null)
+    private Shape Glyph(string data, IBrush? brush = null)
     {
         var icon = new Shape { Data = Geometry.Parse(data), Width = 16, Height = 16, StrokeThickness = 1.4, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round };
         if (brush != null)
