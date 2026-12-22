@@ -317,7 +317,7 @@ namespace Malx_AI.Agent
             {
                 if (verificationPasses < MaxVerificationPasses)
                 {
-                    IReadOnlyList<string> problems = AgentWorkVerifier.FindProblems(answer, steps, _scope.WorkingDirectory);
+                    IReadOnlyList<string> problems = AgentWorkVerifier.FindProblems(answer, steps, _scope.WorkingDirectory, _scope);
                     if (problems.Count > 0)
                     {
                         verificationPasses++;

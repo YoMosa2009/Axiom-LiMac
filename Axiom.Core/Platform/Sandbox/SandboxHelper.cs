@@ -10,6 +10,9 @@ internal static class SandboxHelper
 {
     public const string Argument = "--axiom-sandbox";
 
+    /// <summary>Set for the helper only; it is not passed on, so the user's own dotnet commands do not see it.</summary>
+    public const string NoDiagnostics = "DOTNET_EnableDiagnostics";
+
     public static int Run(string[] args)
     {
         try
@@ -30,7 +33,8 @@ internal static class SandboxHelper
             else if (OperatingSystem.IsLinux())
                 Libc.Check(Libc.Prctl(36, 1), "adopting orphans"); // whole computer: re-parented grandchildren stay in the tree
 
-            Libc.Exec(args[(end + 1)..], Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().Select(e => $"{e.Key}={e.Value}"));
+            Libc.Exec(args[(end + 1)..], Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
+                .Where(e => (string)e.Key != NoDiagnostics).Select(e => $"{e.Key}={e.Value}"));
         }
         catch (Exception ex)
         {

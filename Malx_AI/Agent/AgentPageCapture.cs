@@ -18,6 +18,9 @@ namespace Malx_AI.Agent
                 throw new ArgumentException("Page screenshots require a file:///, http:// or https:// URL.");
             if (uri.IsFile)
             {
+                // The capture browser runs outside the sandbox and follows links and file: addresses on its own.
+                if (ConfinedFiles.Needed(scope))
+                    throw new ArgumentException("A local page cannot be rendered for a project folder on this system. Serve it from a local server and use its http address, or check the file another way.");
                 if (uri.IsUnc || !scope.Allows(uri.LocalPath))
                     throw new ArgumentException("The page is outside the selected local project scope.");
                 if (!File.Exists(uri.LocalPath))

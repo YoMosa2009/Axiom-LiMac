@@ -31,7 +31,7 @@ namespace Malx_AI.Agent
         public static IReadOnlyList<string> FindProblems(
             string finalText,
             IEnumerable<AgentStep> steps,
-            string workingDirectory)
+            string workingDirectory, AgentScope? scope = null)
         {
             var problems = new List<string>();
             var written = new List<string>();
@@ -58,7 +58,7 @@ namespace Malx_AI.Agent
                 if (!File.Exists(page))
                     continue;
 
-                string html = SafeRead(page);
+                string html = SafeRead(page, scope ?? AgentScope.WholeComputer());
                 string pageDirectory = Path.GetDirectoryName(page) ?? workingDirectory;
                 foreach (Match match in HtmlLocalReferenceRegex.Matches(html))
                 {
@@ -125,9 +125,9 @@ namespace Malx_AI.Agent
             }
         }
 
-        private static string SafeRead(string path)
+        private static string SafeRead(string path, AgentScope scope)
         {
-            try { return File.ReadAllText(path); }
+            try { return ConfinedFiles.ReadAllText(scope, path); }
             catch { return string.Empty; }
         }
     }

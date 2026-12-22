@@ -205,7 +205,7 @@ namespace Malx_AI.Agent
             return files;
         }
 
-        private static FileFacts? Read(string path)
+        private static FileFacts? Read(string path, string root)
         {
             try
             {
@@ -214,7 +214,7 @@ namespace Malx_AI.Agent
                     return null;
                 if (Cache.TryGetValue(path, out FileFacts? cached) && cached.WriteTimeUtc == info.LastWriteTimeUtc && cached.Length == info.Length)
                     return cached;
-                string text = File.ReadAllText(path);
+                string text = ConfinedFiles.ReadAllText(AgentScope.Folder(root), path);
                 var facts = new FileFacts(info.LastWriteTimeUtc, info.Length, ExtractSymbols(info.Extension, text), CountReferences(text));
                 Cache[path] = facts;
                 return facts;
@@ -240,7 +240,7 @@ namespace Malx_AI.Agent
             foreach (string path in paths)
             {
                 token.ThrowIfCancellationRequested();
-                if (Read(path) is { Symbols.Count: > 0 } f)
+                if (Read(path, root) is { Symbols.Count: > 0 } f)
                     facts[path] = f;
             }
             if (facts.Count < 3)

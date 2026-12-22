@@ -1183,7 +1183,7 @@ namespace Malx_AI
                 turnPolicy = turnPolicy with
                 {
                     ProjectCheck = (changed, ct) => projectCheck.Covers(changed)
-                        ? ProjectChecks.RunAsync(projectCheck, ProjectChecks.DefaultTimeout, ct).ContinueWith(t => (ProjectCheckResult?)t.Result, ct,
+                        ? ProjectChecks.RunAsync(projectCheck, ProjectChecks.DefaultTimeout, ct, scope).ContinueWith(t => (ProjectCheckResult?)t.Result, ct,
                             TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
                         : Task.FromResult<ProjectCheckResult?>(null)
                 };

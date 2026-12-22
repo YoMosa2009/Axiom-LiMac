@@ -224,6 +224,17 @@ namespace Malx_AI.Agent
             return false;
         }
 
+        /// <summary>Linux and macOS: whether a path that is already resolved, with no link left in it, is in this scope.</summary>
+        internal bool CoversReal(string real, bool forRead)
+        {
+            string? root = string.IsNullOrWhiteSpace(RootPath) ? null : Path.GetFullPath(RootPath);
+            if (EntireComputer || (root != null && Within(RealPath(root), real)))
+                return true;
+            // As in AllowsReadPosix: an attachment inside the project is not an extra way out of it.
+            return forRead && ReadableInternal.Concat(ReadableAttachments).Any(given =>
+                !string.IsNullOrWhiteSpace(given) && (root == null || !Within(root, Path.GetFullPath(given))) && Within(RealPath(given), real));
+        }
+
         public string Describe() => EntireComputer
             ? "the entire computer"
             : string.IsNullOrWhiteSpace(RootPath) ? "no folder yet" : RootPath;
@@ -372,7 +383,7 @@ namespace Malx_AI.Agent
         /// <summary>Copies a file that already existed before its first change; says where, if it did.</summary>
         private string BackupNote(string path)
         {
-            string? copy = _backup?.BeforeChange(path);
+            string? copy = _backup?.BeforeChange(path, _scope);
             return copy == null ? string.Empty : $" The previous version was saved to {copy}.";
         }
 
@@ -760,7 +771,9 @@ namespace Malx_AI.Agent
                 string.IsNullOrWhiteSpace(destination) ? null : destination,
                 _scope.WorkingDirectory,
                 path => _scope.Allows(path),
-                token).ConfigureAwait(false);
+                token,
+                // Off Windows a download is written like any other file the agent writes.
+                ConfinedFiles.Needed(_scope) ? path => ConfinedFiles.Write(_scope, path) : null).ConfigureAwait(false);
         }
 
         private async Task<AgentToolResult> TakeScreenshotAsync(AgentToolCall call, CancellationToken token)
@@ -828,9 +841,15 @@ namespace Malx_AI.Agent
             }
 
             string? dir = Path.GetDirectoryName(outputPath);
-            if (!string.IsNullOrWhiteSpace(dir))
-                Directory.CreateDirectory(dir);
-            await File.WriteAllBytesAsync(outputPath, pngBytes, token).ConfigureAwait(false);
+            // The default folder is Axiom's own; only a path the model chose is held to the scope.
+            if (!string.IsNullOrWhiteSpace(requestedSavePath) && ConfinedFiles.Needed(_scope))
+                ConfinedFiles.WriteAllBytes(_scope, outputPath, pngBytes);
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(dir))
+                    Directory.CreateDirectory(dir);
+                await File.WriteAllBytesAsync(outputPath, pngBytes, token).ConfigureAwait(false);
+            }
 
             // The saved file stays a PNG; what the model receives can be re-encoded smaller.
             string dataUrl = "data:image/png;base64," + Convert.ToBase64String(pngBytes);
@@ -893,9 +912,16 @@ namespace Malx_AI.Agent
                     return AgentToolResult.Fail($"'{Path.GetFileName(path)}' is a binary document and no text reader is available in this session.");
 
                 string? text;
+                string? copy = null;
                 try
                 {
-                    text = await DocumentTextReader(path, token).ConfigureAwait(false);
+                    // The reader opens by path, so off Windows it gets a private copy of the file that was checked.
+                    if (!archivedImage && ConfinedFiles.Needed(_scope))
+                    {
+                        copy = Path.Combine(Directory.CreateTempSubdirectory("axiom-read-").FullName, Path.GetFileName(path));
+                        File.WriteAllBytes(copy, ConfinedFiles.ReadAllBytes(_scope, path));
+                    }
+                    text = await DocumentTextReader(copy ?? path, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -905,6 +931,11 @@ namespace Malx_AI.Agent
                 {
                     return AgentToolResult.Fail($"Could not read the text of '{Path.GetFileName(path)}': {ex.Message}");
                 }
+                finally
+                {
+                    if (copy != null)
+                        Directory.Delete(Path.GetDirectoryName(copy)!, recursive: true);
+                }
 
                 if (string.IsNullOrWhiteSpace(text))
                     return AgentToolResult.Fail($"'{Path.GetFileName(path)}' has no extractable text (it may be scanned images).");
@@ -912,10 +943,11 @@ namespace Malx_AI.Agent
                 return AgentToolResult.Ok(SliceLines(text.Replace("\r\n", "\n").Split('\n'), call, "(empty document)"));
             }
 
-            return ReadTextOrImage(call, path);
+            // An archived image is Axiom's own file, outside every project.
+            return ReadTextOrImage(call, path, archivedImage ? AgentScope.WholeComputer() : _scope);
         }
 
-        private AgentToolResult ReadTextOrImage(AgentToolCall call, string path)
+        private AgentToolResult ReadTextOrImage(AgentToolCall call, string path, AgentScope scope)
         {
             string ext = Path.GetExtension(path).ToLowerInvariant();
             string? imageMime = ext switch
@@ -929,16 +961,16 @@ namespace Malx_AI.Agent
             };
             if (imageMime != null)
             {
-                var info = new FileInfo(path);
-                if (info.Length > 10 * 1024 * 1024)
-                    return AgentToolResult.Fail($"Image file '{path}' is too large ({info.Length:N0} bytes; limit 10 MB).");
+                long length = ConfinedFiles.Length(scope, path);
+                if (length > 10 * 1024 * 1024)
+                    return AgentToolResult.Fail($"Image file '{path}' is too large ({length:N0} bytes; limit 10 MB).");
 
-                byte[] bytes = File.ReadAllBytes(path);
+                byte[] bytes = ConfinedFiles.ReadAllBytes(scope, path);
                 string dataUrl = $"data:{imageMime};base64,{Convert.ToBase64String(bytes)}";
                 return AgentToolResult.Ok($"Loaded image '{path}' ({bytes.Length:N0} bytes) for visual inspection.", dataUrl);
             }
 
-            return AgentToolResult.Ok(SliceLines(File.ReadAllLines(path), call, "(empty file)"));
+            return AgentToolResult.Ok(SliceLines(ConfinedFiles.ReadAllLines(scope, path), call, "(empty file)"));
         }
 
         private string SliceLines(string[] lines, AgentToolCall call, string emptyText)
@@ -975,14 +1007,14 @@ namespace Malx_AI.Agent
 
             string? directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
-                Directory.CreateDirectory(directory);
+                ConfinedFiles.CreateDirectory(_scope, directory);
 
             string content = call.Arg("content");
             string backupNote = BackupNote(path);
-            File.WriteAllText(path, content, new UTF8Encoding(false));
-            var fileInfo = new FileInfo(path);
+            ConfinedFiles.WriteAllText(_scope, path, content);
+            long length = ConfinedFiles.Length(_scope, path);
             int lineCount = CountLines(content);
-            return AgentToolResult.Ok($"Successfully wrote {fileInfo.Length:N0} bytes ({lineCount} lines) to {path}. Verified on disk.{backupNote}{AgentSyntaxCheck.Note(path, content)}");
+            return AgentToolResult.Ok($"Successfully wrote {length:N0} bytes ({lineCount} lines) to {path}. Verified on disk.{backupNote}{AgentSyntaxCheck.Note(path, content)}");
         }
 
         /// <summary>
@@ -997,15 +1029,15 @@ namespace Malx_AI.Agent
 
             string? directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
-                Directory.CreateDirectory(directory);
+                ConfinedFiles.CreateDirectory(_scope, directory);
 
             string content = call.Arg("content");
             string backupNote = BackupNote(path);
-            File.AppendAllText(path, content, new UTF8Encoding(false));
-            var fileInfo = new FileInfo(path);
-            string full = File.ReadAllText(path);
+            ConfinedFiles.AppendAllText(_scope, path, content);
+            long length = ConfinedFiles.Length(_scope, path);
+            string full = ConfinedFiles.ReadAllText(_scope, path);
             int lineCount = CountLines(full);
-            return AgentToolResult.Ok($"Appended {content.Length:N0} characters. {path} is now {fileInfo.Length:N0} bytes ({lineCount} lines).{backupNote}{AgentSyntaxCheck.Note(path, full)}");
+            return AgentToolResult.Ok($"Appended {content.Length:N0} characters. {path} is now {length:N0} bytes ({lineCount} lines).{backupNote}{AgentSyntaxCheck.Note(path, full)}");
         }
 
         private AgentToolResult EditFile(AgentToolCall call)
@@ -1020,7 +1052,7 @@ namespace Malx_AI.Agent
             if (string.IsNullOrEmpty(oldString))
                 return AgentToolResult.Fail("old_string was empty. Use write_file to replace a whole file.");
 
-            string original = File.ReadAllText(path);
+            string original = ConfinedFiles.ReadAllText(_scope, path);
             AgentEditMatcher.Result match = AgentEditMatcher.Find(original, oldString, newString);
             if (!match.Found)
                 return AgentToolResult.Fail(match.Error ?? "old_string was not found in the file. Read the file and copy the exact text.");
@@ -1028,10 +1060,10 @@ namespace Malx_AI.Agent
             string replaced = original[..match.Start] + match.Replacement + original[(match.Start + match.Length)..];
             string matchNote = match.Tier is "exact" or "line endings" ? "" : $" Matched {match.Tier}; check the result.";
             string backupNote = BackupNote(path);
-            File.WriteAllText(path, replaced, new UTF8Encoding(false));
-            var fileInfo = new FileInfo(path);
+            ConfinedFiles.WriteAllText(_scope, path, replaced);
+            long length = ConfinedFiles.Length(_scope, path);
             int lineCount = CountLines(replaced);
-            return AgentToolResult.Ok($"Successfully edited {path} ({fileInfo.Length:N0} bytes, {lineCount} lines). Verified on disk.{matchNote}{backupNote}{AgentSyntaxCheck.Note(path, replaced)}");
+            return AgentToolResult.Ok($"Successfully edited {path} ({length:N0} bytes, {lineCount} lines). Verified on disk.{matchNote}{backupNote}{AgentSyntaxCheck.Note(path, replaced)}");
         }
 
         private AgentToolResult ListDirectory(AgentToolCall call)
@@ -1042,6 +1074,8 @@ namespace Malx_AI.Agent
                 return AgentToolResult.Fail($"No such directory: {path}");
 
             var builder = new StringBuilder();
+            if (ConfinedFiles.Needed(_scope))
+                return ListConfined(path, builder);
             foreach (string directory in Directory.EnumerateDirectories(path).Take(400))
                 builder.Append("dir   ").AppendLine(Path.GetFileName(directory));
             foreach (string file in Directory.EnumerateFiles(path).Take(400))
@@ -1050,6 +1084,23 @@ namespace Malx_AI.Agent
                 builder.Append("file  ").Append(info.Name).Append("  ").Append(info.Length).AppendLine(" bytes");
             }
 
+            return AgentToolResult.Ok(builder.Length == 0 ? "(empty directory)" : builder.ToString());
+        }
+
+        private AgentToolResult ListConfined(string path, StringBuilder builder)
+        {
+            var entries = ConfinedFiles.List(_scope, path).OrderBy(e => e.Name, StringComparer.Ordinal).ToList();
+            foreach (var entry in entries.Where(e => e.IsFolder).Take(400))
+                builder.Append("dir   ").AppendLine(entry.Name);
+            foreach (var (name, _, isLink) in entries.Where(e => !e.IsFolder).Take(400))
+            {
+                string file = Path.Combine(path, name);
+                // What a link leads to is shown only when that is in the scope too.
+                string size = "";
+                try { size = "  " + ConfinedFiles.Length(_scope, file) + " bytes"; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                builder.Append(isLink && size.Length == 0 ? "link  " : "file  ").Append(name).AppendLine(size);
+            }
             return AgentToolResult.Ok(builder.Length == 0 ? "(empty directory)" : builder.ToString());
         }
 
@@ -1068,8 +1119,9 @@ namespace Malx_AI.Agent
                 MaxRecursionDepth = 12
             };
 
-            List<string> matches = Directory
-                .EnumerateFiles(root, pattern, options)
+            List<string> matches = (ConfinedFiles.Needed(_scope)
+                    ? ConfinedFiles.Files(_scope, root, pattern)
+                    : Directory.EnumerateFiles(root, pattern, options))
                 .Where(file => !IsNoiseDirectory(file) && Visible(file))
                 .Take(300)
                 .ToList();
@@ -1100,13 +1152,16 @@ namespace Malx_AI.Agent
 
             var builder = new StringBuilder();
             int hits = 0;
-            foreach (string file in singleFile ? new[] { root } : Directory.EnumerateFiles(root, glob, options))
+            foreach (string file in singleFile ? new[] { root }
+                : ConfinedFiles.Needed(_scope) ? ConfinedFiles.Files(_scope, root, glob)
+                : Directory.EnumerateFiles(root, glob, options))
             {
                 if (hits >= 100 || IsNoiseDirectory(file) || !Visible(file) || !LooksTextual(file))
                     continue;
 
                 int lineNumber = 0;
-                foreach (string line in File.ReadLines(file))
+                IEnumerable<string> lines = ConfinedFiles.ReadLines(_scope, file);
+                foreach (string line in lines)
                 {
                     lineNumber++;
                     if (line.Contains(pattern, StringComparison.OrdinalIgnoreCase))
@@ -1194,11 +1249,11 @@ namespace Malx_AI.Agent
         // Off Windows a search can walk through a link out of the project; those files are left out.
         private bool Visible(string path) => OperatingSystem.IsWindows() || _scope.AllowsRead(path);
 
-        private static bool LooksTextual(string path)
+        private bool LooksTextual(string path)
         {
             try
             {
-                return new FileInfo(path).Length <= 2_000_000;
+                return ConfinedFiles.Length(_scope, path) <= 2_000_000;
             }
             catch
             {

@@ -125,7 +125,8 @@ namespace Malx_AI.Agent
             var found = new List<DetectedBrowserInfo>();
             foreach (var spec in specs)
             {
-                string? exe = spec.Paths.FirstOrDefault(File.Exists);
+                // Off Windows these come out relative, and a file of that name in the current folder must not be started.
+                string? exe = spec.Paths.FirstOrDefault(path => (OperatingSystem.IsWindows() || Path.IsPathFullyQualified(path)) && File.Exists(path));
                 if (!string.IsNullOrWhiteSpace(exe))
                 {
                     found.Add(new DetectedBrowserInfo(spec.Id, spec.Name, exe, spec.SearchEngine, spec.SearchTemplate));
@@ -157,7 +158,8 @@ namespace Malx_AI.Agent
             string? destinationPath,
             string workingDirectory,
             Func<string, bool>? isPathAllowed,
-            CancellationToken token)
+            CancellationToken token,
+            Func<string, FileStream>? openTarget = null)
         {
             string normalizedAction = (action ?? string.Empty).Trim().ToLowerInvariant();
             DetectedBrowserInfo browser = DetectSingleBrowser();
@@ -184,10 +186,10 @@ namespace Malx_AI.Agent
                     return await ReadPageAsync(urlOrQuery, token).ConfigureAwait(false);
 
                 case "download":
-                    return await DownloadFileAsync(urlOrQuery, destinationPath, workingDirectory, isPathAllowed, token).ConfigureAwait(false);
+                    return await DownloadFileAsync(urlOrQuery, destinationPath, workingDirectory, isPathAllowed, token, openTarget).ConfigureAwait(false);
 
                 case "install":
-                    return await InstallPackageOrFileAsync(urlOrQuery, destinationPath, workingDirectory, isPathAllowed, token).ConfigureAwait(false);
+                    return await InstallPackageOrFileAsync(urlOrQuery, destinationPath, workingDirectory, isPathAllowed, token, openTarget).ConfigureAwait(false);
 
                 default:
                     return AgentToolResult.Fail(
@@ -356,7 +358,8 @@ namespace Malx_AI.Agent
             string? destinationPath,
             string workingDirectory,
             Func<string, bool>? isPathAllowed,
-            CancellationToken token)
+            CancellationToken token,
+            Func<string, FileStream>? openTarget)
         {
             string url = NormalizeHttpUrl(rawUrl);
             if (string.IsNullOrWhiteSpace(url))
@@ -368,10 +371,11 @@ namespace Malx_AI.Agent
 
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                if (openTarget == null) // opening makes the folders itself
+                    Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
                 long bytes = _downloadOverride != null
                     ? await _downloadOverride(url, targetPath, token).ConfigureAwait(false)
-                    : await DownloadToDiskAsync(url, targetPath, token).ConfigureAwait(false);
+                    : await DownloadToDiskAsync(url, targetPath, token, openTarget).ConfigureAwait(false);
 
                 return AgentToolResult.Ok($"Downloaded {bytes:N0} bytes from {url} to {targetPath}.");
             }
@@ -386,7 +390,8 @@ namespace Malx_AI.Agent
             string? destinationPath,
             string workingDirectory,
             Func<string, bool>? isPathAllowed,
-            CancellationToken token)
+            CancellationToken token,
+            Func<string, FileStream>? openTarget)
         {
             string target = (urlOrPackageId ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(target))
@@ -395,7 +400,7 @@ namespace Malx_AI.Agent
             // Case 1: Direct URL -> download into workspace/temp and launch installer silently if possible
             if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                AgentToolResult dl = await DownloadFileAsync(target, destinationPath, workingDirectory, isPathAllowed, token).ConfigureAwait(false);
+                AgentToolResult dl = await DownloadFileAsync(target, destinationPath, workingDirectory, isPathAllowed, token, openTarget).ConfigureAwait(false);
                 if (!dl.Succeeded)
                     return dl;
 
@@ -472,12 +477,13 @@ namespace Malx_AI.Agent
             return await SharedClient.GetStringAsync(url, token).ConfigureAwait(false);
         }
 
-        private static async Task<long> DownloadToDiskAsync(string url, string targetPath, CancellationToken token)
+        private static async Task<long> DownloadToDiskAsync(string url, string targetPath, CancellationToken token, Func<string, FileStream>? openTarget)
         {
             using HttpResponseMessage response = await SharedClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             await using Stream input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            await using var output = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            await using FileStream output = openTarget?.Invoke(targetPath)
+                ?? new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
             await input.CopyToAsync(output, token).ConfigureAwait(false);
             return output.Length;
         }

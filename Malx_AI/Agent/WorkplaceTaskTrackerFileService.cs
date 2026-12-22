@@ -48,7 +48,8 @@ namespace Malx_AI.Agent
                 string legacy = Path.Combine(SafeFullPath(projectFolder), DefaultProjectTrackerFileName);
                 if (!File.Exists(legacy))
                     return;
-                string text = File.ReadAllText(legacy);
+                AgentScope project = AgentScope.Folder(projectFolder);
+                string text = ConfinedFiles.ReadAllText(project, legacy);
                 if (!text.StartsWith(TrackerHeading, StringComparison.Ordinal))
                     return;
                 if (!File.Exists(trackerPath))
@@ -56,10 +57,10 @@ namespace Malx_AI.Agent
                     Directory.CreateDirectory(Path.GetDirectoryName(trackerPath)!);
                     File.WriteAllText(trackerPath, text);
                 }
-                File.Delete(legacy);
+                ConfinedFiles.Delete(project, legacy);
                 string backup = legacy + ".bak";
-                if (File.Exists(backup) && File.ReadAllText(backup).StartsWith(TrackerHeading, StringComparison.Ordinal))
-                    File.Delete(backup);
+                if (File.Exists(backup) && ConfinedFiles.ReadAllText(project, backup).StartsWith(TrackerHeading, StringComparison.Ordinal))
+                    ConfinedFiles.Delete(project, backup);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {

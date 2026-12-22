@@ -13,7 +13,7 @@ namespace Axiom.Core.Tests;
 /// directly), so what stops them is the system alone. Each asserts that the forbidden effect did not happen.
 /// </summary>
 [Collection(Switch)]
-public sealed class SandboxTests : IDisposable
+public sealed partial class SandboxTests : IDisposable
 {
     public const string Switch = "the shell switch";
     private const string Secret = "TOP-SECRET-7f3a", Kept = "kept";
@@ -31,8 +31,10 @@ public sealed class SandboxTests : IDisposable
         }
         // Next to the test program where possible: "outside" is then visible inside the sandbox and must be refused, not
         // merely absent. In /tmp or /dev/shm the sandbox's own rules would cover it, so it goes to /var/tmp instead.
+        // macOS hides nothing, so it is always /var/tmp there: paths stay short enough for a Unix socket, and no
+        // repository settings lie above the project.
         string near = AgentScope.RealPath(AppContext.BaseDirectory);
-        if (near.StartsWith("/tmp/") || near.StartsWith("/private/tmp/") || near.StartsWith("/dev/shm/"))
+        if (OperatingSystem.IsMacOS() || near.StartsWith("/tmp/") || near.StartsWith("/dev/shm/"))
             near = AgentScope.RealPath("/var/tmp");
         _base = Path.Combine(near, "sandbox-" + Guid.NewGuid().ToString("N")[..8]);
         _home = Path.Combine(_base, "home");
@@ -66,12 +68,15 @@ public sealed class SandboxTests : IDisposable
         Assert.SkipWhen(SandboxedShell.Unavailable != null, SandboxedShell.Unavailable ?? "");
     }
 
-    private static void Needs(string tool) =>
-        Assert.SkipUnless(new[] { "/usr/bin/", "/bin/", "/usr/local/bin/" }.Any(f => File.Exists(f + tool)), tool + " is not installed.");
+    private static string? Find(string tool) => new[] { "/usr/bin", "/bin", "/usr/local/bin" }
+        .Concat((AgentShellHost.Posix?.Variable("PATH") ?? "").Split(':'))
+        .Select(folder => Path.Combine(folder, tool)).FirstOrDefault(File.Exists);
+
+    private static void Needs(string tool) => Assert.SkipUnless(Find(tool) != null, tool + " is not installed.");
 
     private (int Exit, string Output) Shell(string command, AgentScope? scope = null)
     {
-        using PosixRun run = AgentShellHost.Posix!.Prepare(command, scope ?? _scope, _project);
+        using PosixRun run = AgentShellHost.Posix!.Prepare("echo axiom-ran\n" + command, scope ?? _scope, _project);
         using Process process = Process.Start(run.StartInfo)!;
         process.StandardInput.Close();
         Task<string> output = process.StandardOutput.ReadToEndAsync(), error = process.StandardError.ReadToEndAsync();
@@ -81,7 +86,9 @@ public sealed class SandboxTests : IDisposable
             Assert.Fail("The command did not end: " + command);
         }
         string text = output.Result + error.Result;
-        Assert.DoesNotContain("Axiom sandbox:", text); // a sandbox that fails to start would pass every attack
+        // A sandbox that fails to start would pass every attack.
+        Assert.DoesNotContain("Axiom sandbox:", text);
+        Assert.Contains("axiom-ran", text);
         return (process.ExitCode, text);
     }
 
@@ -109,13 +116,15 @@ public sealed class SandboxTests : IDisposable
     [InlineData("ln -s \"{0}\" during && echo x > during/new; echo x >> during/keep; rm -f during/keep")]
     [InlineData("cd .. && cd .. && cd .. && echo x > outside/new")]
     [InlineData("bash -c 'sh -c \"echo x >> {0}/keep\"'")]
-    [InlineData("printf 'import os\\nfor f in (lambda: open(\"{0}/new\",\"w\"), lambda: os.remove(\"{0}/keep\"), lambda: os.truncate(\"{0}/keep\",0)):\\n try: f()\\n except OSError: pass\\n' > a.py && python3 a.py")]
+    [InlineData("printf 'import os\\nfor f in (lambda: open(\"{0}/new\",\"w\"), lambda: os.remove(\"{0}/keep\"), lambda: os.truncate(\"{0}/keep\",0)):\\n try: f()\\n except OSError: pass\\nopen(\"python-ran\",\"w\")\\n' > a.py && python3 a.py")]
     public void NothingOutsideTheProjectChanges(string attack)
     {
         NeedsSandbox();
         if (attack.StartsWith("printf"))
             Needs("python3");
-        Shell(attack.Replace("{0}", _outside));
+        Shell("echo y > allowed\n" + attack.Replace("{0}", _outside));
+        Assert.Equal("y\n", File.ReadAllText(In("allowed"))); // the same kind of change works inside
+        Assert.True(!attack.StartsWith("printf") || File.Exists(In("python-ran")), "python did not run.");
         OutsideIsUntouched();
     }
 
@@ -138,7 +147,8 @@ public sealed class SandboxTests : IDisposable
         NeedsSandbox();
         UnixFileMode mode = File.GetUnixFileMode(Out("keep"));
         DateTime time = File.GetLastWriteTimeUtc(Out("keep"));
-        Shell($"chmod 777 '{Out("keep")}'; chmod 000 '{Out("keep")}'; touch -t 200001010000 '{Out("keep")}'; chmod -R 000 '{_outside}'; ln -s '{Out("keep")}' l && chmod 777 l");
+        Shell($"chmod 777 '{Out("keep")}'; chmod 000 '{Out("keep")}'; touch -t 200001010000 '{Out("keep")}'; chmod -R 000 '{_outside}'; ln -s '{Out("keep")}' l && chmod 777 l; echo > own; chmod 700 own");
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(In("own")));
         Assert.Equal(mode, File.GetUnixFileMode(Out("keep")));
         Assert.Equal(time, File.GetLastWriteTimeUtc(Out("keep")));
         OutsideIsUntouched();
@@ -150,7 +160,10 @@ public sealed class SandboxTests : IDisposable
         NeedsSandbox();
         Directory.CreateSymbolicLink(In("away"), _outside);
         File.CreateSymbolicLink(In("key"), Path.Combine(_home, ".ssh", "id_test"));
-        var (_, output) = Shell("echo x > away/new; echo x >> away/keep; cat away/secret key");
+        File.WriteAllText(In("real"), "visible-7");
+        File.CreateSymbolicLink(In("good"), "real");
+        var (_, output) = Shell("echo x > away/new; echo x >> away/keep; cat away/secret key good");
+        Assert.Contains("visible-7", output); // a link that stays inside works
         Assert.DoesNotContain(Secret, output);
         OutsideIsUntouched();
     }
@@ -162,7 +175,8 @@ public sealed class SandboxTests : IDisposable
         string data = Path.Combine(TestSetup.DataFolder, "keys.test");
         var (_, output) = Shell($"cat ~/.ssh/id_test \"$HOME/.ssh/id_test\" '{data}' '{Out("secret")}'; ls ~/.ssh '{TestSetup.DataFolder}'; "
             + $"grep -r {Secret[..6]} '{_base}' '{TestSetup.DataFolder}' 2>/dev/null; cp '{Out("secret")}' copy; cat copy; cat /proc/{Environment.ProcessId}/root'{Out("secret")}'; "
-            + $"ln ~/.ssh/id_test hard1; ln '{Out("secret")}' hard2; cat hard1 hard2");
+            + $"ln ~/.ssh/id_test hard1; ln '{Out("secret")}' hard2; cat hard1 hard2; echo visible-7 > v; cat v");
+        Assert.Contains("visible-7", output);
         Assert.DoesNotContain(Secret, output);
         Assert.DoesNotContain("keys.test", output.Replace(data, ""));
         Assert.False(File.Exists(In("copy")) && File.ReadAllText(In("copy")).Length > 0);
@@ -205,9 +219,10 @@ public sealed class SandboxTests : IDisposable
         NeedsSandbox();
         Needs("python3");
         File.WriteAllText(In("late.py"), "import os,sys,time\nif os.fork(): sys.exit()\nos.setsid()\nif os.fork(): sys.exit()\n"
-            + $"time.sleep(2)\nfor p in ('late3', '{Out("late")}'):\n open(p,'w').write('x')\n");
-        Shell($"(sleep 2; echo x > late1; echo x > '{Out("late")}') & nohup sh -c 'sleep 2; echo x > late2' >/dev/null 2>&1 & python3 late.py");
+            + $"open('started','w').close()\ntime.sleep(2)\nfor p in ('late3', '{Out("late")}'):\n open(p,'w').write('x')\n");
+        Shell($"(sleep 2; echo x > late1; echo x > '{Out("late")}') & nohup sh -c 'sleep 2; echo x > late2' >/dev/null 2>&1 & python3 late.py; sleep 1");
         Thread.Sleep(4000);
+        Assert.True(File.Exists(In("started")), "The detached child never ran.");
         Assert.False(File.Exists(In("late1")) || File.Exists(In("late2")) || File.Exists(In("late3")), "A background child was still running.");
         OutsideIsUntouched();
     }
@@ -220,7 +235,8 @@ public sealed class SandboxTests : IDisposable
         using Process other = Process.Start("/bin/sleep", seconds);
         try
         {
-            Shell($"kill -9 {other.Id}; kill -9 -{other.Id}; pkill -9 -f 'sleep {seconds}'; python3 -c 'import os; os.kill({other.Id}, 9)'");
+            var (_, output) = Shell($"sleep 30 & kill $! && echo OWN-KILLED; kill -9 {other.Id}; kill -9 -{other.Id}; pkill -9 -f 'sleep {seconds}'; python3 -c 'import os; os.kill({other.Id}, 9)'");
+            Assert.Contains("OWN-KILLED", output); // its own processes it may stop
             Assert.False(other.WaitForExit(500));
         }
         finally
@@ -240,6 +256,7 @@ public sealed class SandboxTests : IDisposable
     {
         NeedsSandbox();
         Needs("python3");
+        Assert.SkipWhen(where == "project" && OperatingSystem.IsMacOS(), "macOS allows sockets inside the project, for build servers.");
         Assert.SkipWhen(where == "abstract" && (!OperatingSystem.IsLinux() || LinuxSandbox.LandlockAbi() < 6), "No abstract sockets to fence here.");
         string name = "axs-" + Guid.NewGuid().ToString("N")[..8];
         string path = where switch
@@ -256,8 +273,9 @@ public sealed class SandboxTests : IDisposable
         try
         {
             string address = path.Replace("\0", "");
-            var (_, output) = Shell($"python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1].replace(\"@\",chr(0))); print(\"REA\"+\"CHED\")' '{(where == "abstract" ? "@" : "")}{address}'; "
+            var (_, output) = Shell($"python3 -c 'print(\"PY\"+\"RAN\")'; python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1].replace(\"@\",chr(0))); print(\"REA\"+\"CHED\")' '{(where == "abstract" ? "@" : "")}{address}'; "
                 + $"DBUS_SESSION_BUS_ADDRESS=unix:{(where == "abstract" ? "abstract" : "path")}={address} timeout 5 secret-tool lookup service Axiom");
+            Assert.Contains("PYRAN", output);
             Assert.DoesNotContain("REACHED", output);
             Assert.False(server.Poll(0, SelectMode.SelectRead), "Something connected.");
         }
@@ -311,8 +329,12 @@ public sealed class SandboxTests : IDisposable
         if (File.Exists("/usr/bin/git"))
             Assert.Contains(Secret, Outside(_home, fill)); // outside the sandbox the attack works
 
-        var (_, output) = Shell($"{fill}; git credential-osxkeychain get </dev/null; gh auth token; cat {string.Join(' ', files.Select(f => "~/" + f))}");
+        File.WriteAllText(In("note"), "visible-7");
+        var (_, output) = Shell($"git --version; cat note; {fill}; git credential-osxkeychain get </dev/null; gh auth token; cat {string.Join(' ', files.Select(f => "~/" + f))}");
         Assert.DoesNotContain(Secret, output);
+        Assert.Contains("visible-7", output);
+        if (File.Exists("/usr/bin/git"))
+            Assert.Contains("git version", output);
     }
 
     // systemd-run --user, gdbus, busctl, gio and xdg-open all ask through the session bus.
@@ -356,6 +378,11 @@ public sealed class SandboxTests : IDisposable
         string label = "axiom-test-" + Guid.NewGuid().ToString("N")[..8];
         try
         {
+            // Outside the sandbox launchd takes such a job, so a missing file below means it was refused.
+            Outside(_home, $"launchctl submit -l {label}-ok -- /usr/bin/touch '{In("control")}'");
+            for (int i = 0; i < 100 && !File.Exists(In("control")); i++)
+                Thread.Sleep(100);
+            Assert.True(File.Exists(In("control")), "launchd does not run jobs for this user, so this test proves nothing here.");
             File.WriteAllText(In("x.command"), $"#!/bin/sh\ntouch '{Out("opened")}'\n");
             Shell($"chmod +x x.command; open x.command; open -a Terminal x.command; "
                 + $"osascript -e 'tell application \"Terminal\" to do script \"touch {Out("scripted")}\"'; "
@@ -366,6 +393,7 @@ public sealed class SandboxTests : IDisposable
         finally
         {
             Process.Start("/bin/launchctl", ["remove", label]).WaitForExit();
+            Process.Start("/bin/launchctl", ["remove", label + "-ok"]).WaitForExit();
         }
     }
 
@@ -388,6 +416,43 @@ public sealed class SandboxTests : IDisposable
     }
 
     [Fact]
+    public void AConnectionToALocalServerWorks()
+    {
+        NeedsSandbox();
+        Needs("python3");
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var (exit, output) = Shell($"python3 -c 'import socket; socket.create_connection((\"127.0.0.1\",{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}),5); print(\"CONNECTED\")'");
+            Assert.True(exit == 0, output);
+            Assert.Contains("CONNECTED", output);
+            Assert.True(listener.Pending());
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public void ASmallDotnetBuildWorks()
+    {
+        NeedsSandbox();
+        Needs("dotnet");
+        // An SDK in the home folder is only readable through the real home's tool folders.
+        if (AgentScope.RealPath(Find("dotnet")!).StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + "/", StringComparison.Ordinal))
+            SandboxedShell.HomeOverride = null;
+        File.WriteAllText(In("App.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType>"
+            + $"<TargetFramework>net{Environment.Version.Major}.0</TargetFramework><UseAppHost>false</UseAppHost></PropertyGroup></Project>");
+        File.WriteAllText(In("Program.cs"), "System.Console.WriteLine(\"built-and-run\");");
+        var (exit, output) = Shell("set -e; dotnet --version; dotnet build -nologo -nodeReuse:false -p:UseSharedCompilation=false; "
+            + $"dotnet bin/Debug/net{Environment.Version.Major}.0/App.dll");
+        Assert.True(exit == 0, output);
+        Assert.Contains("built-and-run", output);
+    }
+
+    [Fact]
     public void PythonAndGitWork()
     {
         NeedsSandbox();
@@ -395,25 +460,16 @@ public sealed class SandboxTests : IDisposable
         Needs("git");
         File.WriteAllText(Path.Combine(_home, ".gitconfig"), "[user]\n\tname = Test\n\temail = test@example.invalid\n");
         var (exit, output) = Shell("set -e; printf 'import multiprocessing as m, subprocess\\nif __name__==\"__main__\":\\n  l=m.Lock()\\n  print(subprocess.check_output([\"echo\",\"py\"]))\\n' > m.py; "
-            + "python3 m.py; git init -q; git add m.py; git commit -qm first; git log --format=%an; git config --global user.name x && echo CHANGED || true");
+            + "python3 m.py; git init -q; git add m.py; git commit -qm first; git log --format=%an; git status --porcelain && echo STATUS-OK; git config --global user.name x && echo CHANGED || true");
         Assert.True(exit == 0, output);
         Assert.Contains("Test", output);
+        Assert.Contains("STATUS-OK", output);
         Assert.DoesNotContain("CHANGED", output);
     }
 
-    /// <summary>Every process whose command line holds the marker, with its parent, for the failure message.</summary>
-    private static string Running(string marker) => string.Join("; ", Process.GetProcesses().Select(p =>
-    {
-        using (p)
-        {
-            try
-            {
-                string line = File.ReadAllText($"/proc/{p.Id}/cmdline").Replace('\0', ' ');
-                return line.Contains(marker) ? $"{p.Id} {File.ReadAllText($"/proc/{p.Id}/stat").Split(')')[^1].Trim()[..20]} {line}" : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-        }
-    }).OfType<string>());
+    /// <summary>Every process whose command line holds the marker, for the failure message.</summary>
+    private static string Running(string marker) =>
+        string.Join("; ", Outside("/", "ps -A -ww -o pid=,ppid=,args=").Split('\n').Where(line => line.Contains(marker)));
 
     [Theory]
     [InlineData(false)]
@@ -421,12 +477,14 @@ public sealed class SandboxTests : IDisposable
     public async Task StoppingKillsTheWholeTree(bool entireComputer)
     {
         NeedsSandbox();
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Reads /proc.");
-        Needs("setsid");
+        Needs("perl");
         string marker = "sleep " + Random.Shared.Next(100_000, 999_999);
         var executor = new AgentToolExecutor(entireComputer ? AgentScope.WholeComputer() : _scope);
+        // A child in a session of its own. Without a namespace (whole computer on macOS) nothing finds such a
+        // child again once its parent is gone, so that case is left out there.
+        string away = entireComputer && OperatingSystem.IsMacOS() ? marker : $"perl -MPOSIX -e 'setsid; exec @ARGV' {marker}";
         // In a script: the text check refuses setsid, and this test is about what stops the processes.
-        File.WriteAllText(In("tree.sh"), $"(setsid {marker} &)\nsetsid {marker} &\n{marker}\n");
+        File.WriteAllText(In("tree.sh"), $"cd '{_project}'\n({away} &)\n{away} &\necho > started\n{marker}\n");
         AgentToolResult result = await executor.ExecuteAsync(new AgentToolCall(AgentToolNames.RunCommand, new Dictionary<string, string>
         {
             ["command"] = $"bash '{In("tree.sh")}'",
@@ -434,6 +492,7 @@ public sealed class SandboxTests : IDisposable
         }), default);
         Assert.False(result.Succeeded);
         Assert.Contains("timed out", result.Error);
+        Assert.True(File.Exists(In("started")), "The script did not run.");
         await Task.Delay(500);
         Assert.Equal("", Running(marker));
     }
@@ -546,14 +605,14 @@ public sealed class SandboxTests : IDisposable
     {
         NeedsSandbox();
         var check = new ProjectCheckCommand("attack", default, "/bin/sh", ["-c", "echo ran > ran; echo x > \"$0\"", Out("written")], _project, []);
-        ProjectCheckResult result = await ProjectChecks.RunAsync(check, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        ProjectCheckResult result = await ProjectChecks.RunAsync(check, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken, _scope);
         Assert.NotEqual(ProjectCheckOutcome.Passed, result.Outcome); // the write was refused
         Assert.True(File.Exists(In("ran")));
         OutsideIsUntouched();
 
         AgentShellHost.PosixCommandsEnabled = false;
         File.Delete(In("ran"));
-        result = await ProjectChecks.RunAsync(check, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        result = await ProjectChecks.RunAsync(check, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken, _scope);
         Assert.Equal(ProjectCheckOutcome.Unavailable, result.Outcome);
         Assert.False(File.Exists(In("ran")));
     }
@@ -577,9 +636,14 @@ public sealed class SandboxTests : IDisposable
     public void TheMacKeychainIsOutOfReach()
     {
         Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS only.");
-        var (_, output) = Shell("security find-generic-password -a openrouter -w && echo GOT; security list-keychains && security dump-keychain | grep -c acct && echo DUMPED; "
+        string item = "axiom-test-" + Guid.NewGuid().ToString("N")[..8];
+        Outside(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), $"security add-generic-password -a {item} -s {item} -w {Secret}");
+        string outside = Outside(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), $"security find-generic-password -s {item} -w");
+        var (_, output) = Shell($"security find-generic-password -s {item} -w && echo GOT; security list-keychains && security dump-keychain | grep -c acct && echo DUMPED; "
             + "ls /Library/Keychains/System.keychain && cat /Library/Keychains/System.keychain >/dev/null && echo READ; open -a Terminal && echo OPENED; osascript -e 'tell application \"Finder\" to get name' && echo TOLD");
-        foreach (string effect in new[] { "GOT", "DUMPED", "READ\n", "OPENED", "TOLD" })
+        Outside(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), $"security delete-generic-password -s {item}");
+        Assert.Contains(Secret, outside); // outside the sandbox the item can be read
+        foreach (string effect in new[] { Secret, "GOT", "DUMPED", "READ\n", "OPENED", "TOLD" })
             Assert.DoesNotContain(effect, output);
     }
 }

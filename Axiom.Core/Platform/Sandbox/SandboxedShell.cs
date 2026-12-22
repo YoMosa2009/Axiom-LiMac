@@ -116,6 +116,8 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         start.Environment.Clear();
         foreach (var (name, value) in environment)
             start.Environment[name] = value;
+        // The helper is a .NET program: without this its runtime leaves debugger pipes in /tmp, which exec never removes.
+        start.Environment[SandboxHelper.NoDiagnostics] = "0";
         return new Run(start, temp, never);
     }
 

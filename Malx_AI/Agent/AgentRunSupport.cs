@@ -112,14 +112,14 @@ namespace Malx_AI.Agent
         /// that already existed is copied, a file the agent is creating is not, and later changes
         /// to either are the agent's own work. Returns the copy's path when one was made.
         /// </summary>
-        public string? BeforeChange(string path)
+        public string? BeforeChange(string path, AgentScope? scope = null)
         {
             if (string.IsNullOrWhiteSpace(path))
                 return null;
 
             // The run's undo record keeps its own "first change in this run" state, separate from
             // the task-wide safety copy below.
-            Journal?.BeforeChange(path);
+            Journal?.BeforeChange(path, scope);
 
             lock (_gate)
             {
@@ -135,7 +135,10 @@ namespace Malx_AI.Agent
 
                 string copy = Path.Combine(Root, RelativeLocationFor(path));
                 Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.Copy(path, copy, overwrite: true);
+                if (scope != null && ConfinedFiles.Needed(scope))
+                    File.WriteAllBytes(copy, ConfinedFiles.ReadAllBytes(scope, path));
+                else
+                    File.Copy(path, copy, overwrite: true);
                 lock (_gate)
                     _saved.Add(new AgentBackedUpFile(path, copy));
                 return copy;
@@ -211,13 +214,17 @@ namespace Malx_AI.Agent
             public DateTime? SealedWriteTimeUtc { get; set; }
             public long? SealedLength { get; set; }
             public string? SealedHash { get; set; }
+            /// <summary>Linux and macOS: the resolved project folder that undo must stay in.</summary>
+            [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+            public string? Root { get; set; }
         }
 
         private const string ManifestName = "journal.json";
         private const long MaxHashBytes = 64L * 1024 * 1024;
 
         private sealed record ManifestEntry(string Path, bool ExistedBefore, string? CopyPath, bool TooLargeToCopy,
-            DateTime? SealedWriteTimeUtc, long? SealedLength, string? SealedHash);
+            DateTime? SealedWriteTimeUtc, long? SealedLength, string? SealedHash,
+            [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Root = null);
 
         private sealed record Manifest(List<ManifestEntry> Entries, List<string> CreatedFolders, bool IsUndone, bool Sealed);
 
@@ -244,7 +251,7 @@ namespace Malx_AI.Agent
                     if (journal._entries.TryAdd(e.Path, new Entry
                         {
                             Path = e.Path, ExistedBefore = e.ExistedBefore, CopyPath = e.CopyPath, TooLargeToCopy = e.TooLargeToCopy,
-                            SealedWriteTimeUtc = e.SealedWriteTimeUtc, SealedLength = e.SealedLength, SealedHash = e.SealedHash
+                            SealedWriteTimeUtc = e.SealedWriteTimeUtc, SealedLength = e.SealedLength, SealedHash = e.SealedHash, Root = e.Root
                         }))
                         journal._order.Add(e.Path);
                 }
@@ -267,7 +274,7 @@ namespace Malx_AI.Agent
                 {
                     manifest = new Manifest(
                         _order.Select(p => _entries[p]).Select(e => new ManifestEntry(e.Path, e.ExistedBefore, e.CopyPath, e.TooLargeToCopy,
-                            e.SealedWriteTimeUtc, e.SealedLength, e.SealedHash)).ToList(),
+                            e.SealedWriteTimeUtc, e.SealedLength, e.SealedHash, e.Root)).ToList(),
                         _createdFolders.ToList(), IsUndone, IsSealed);
                 }
                 Directory.CreateDirectory(Root);
@@ -303,16 +310,19 @@ namespace Malx_AI.Agent
         }
 
         /// <summary>Copies with a flush to disk: a power cut after a checkpoint must not leave a zero-filled copy.</summary>
-        private static void CopyDurably(string source, string target)
+        private static void CopyDurably(string source, string target, AgentScope? from = null, AgentScope? into = null)
         {
-            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var input = from != null ? ConfinedFiles.Read(from, source)
+                : new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var output = into != null ? ConfinedFiles.Write(into, target)
+                : new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 input.CopyTo(output);
                 output.Flush(flushToDisk: true);
+                // Through the open file: the path may mean something else by now.
+                try { File.SetLastWriteTimeUtc(output.SafeFileHandle, File.GetLastWriteTimeUtc(input.SafeFileHandle)); }
+                catch { /* the timestamp is a hint; the hash decides */ }
             }
-            try { File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source)); }
-            catch { /* the timestamp is a hint; the hash decides */ }
         }
 
         public AgentRunJournal(string root)
@@ -364,10 +374,11 @@ namespace Malx_AI.Agent
         }
 
         /// <summary>Call before the run changes <paramref name="path"/>; only the first call per file counts.</summary>
-        public void BeforeChange(string path)
+        public void BeforeChange(string path, AgentScope? scope = null)
         {
             if (string.IsNullOrWhiteSpace(path))
                 return;
+            string? root = scope != null && ConfinedFiles.Needed(scope) ? AgentScope.RealPath(scope.RootPath) : null;
 
             string full;
             try
@@ -402,7 +413,7 @@ namespace Malx_AI.Agent
                 {
                     string copy = System.IO.Path.Combine(Root, "before", AgentFileBackup.RelativeLocationFor(full));
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(copy)!);
-                    CopyDurably(full, copy);
+                    CopyDurably(full, copy, from: root == null ? null : scope);
                     entry = new Entry { Path = full, ExistedBefore = true, CopyPath = copy };
                 }
             }
@@ -412,6 +423,7 @@ namespace Malx_AI.Agent
                 entry = new Entry { Path = full, ExistedBefore = true, TooLargeToCopy = true };
             }
 
+            entry.Root = root;
             lock (_gate)
             {
                 if (_entries.TryAdd(full, entry))
@@ -481,14 +493,16 @@ namespace Malx_AI.Agent
                             continue;
                         }
 
-                        MoveAside(entry.Path);
-                        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(entry.Path)!);
-                        CopyDurably(entry.CopyPath, entry.Path);
+                        MoveAside(entry);
+                        AgentScope? into = entry.Root == null ? null : AgentScope.Folder(entry.Root);
+                        if (into == null)
+                            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(entry.Path)!);
+                        CopyDurably(entry.CopyPath, entry.Path, into: into);
                         restored.Add(entry.Path);
                     }
                     else if (File.Exists(entry.Path))
                     {
-                        MoveAside(entry.Path);
+                        MoveAside(entry);
                         removed.Add(entry.Path);
                     }
                 }
@@ -498,7 +512,7 @@ namespace Malx_AI.Agent
                 }
             }
 
-            RemoveCreatedFoldersIfEmpty();
+            RemoveCreatedFoldersIfEmpty(entries.FirstOrDefault(e => e.Root != null)?.Root);
             SaveManifest();
             return new AgentUndoResult(restored, removed, skipped, System.IO.Path.Combine(Root, "undone"));
         }
@@ -526,7 +540,7 @@ namespace Malx_AI.Agent
             }
         }
 
-        private void RemoveCreatedFoldersIfEmpty()
+        private void RemoveCreatedFoldersIfEmpty(string? root)
         {
             List<string> folders;
             lock (_gate)
@@ -536,7 +550,9 @@ namespace Malx_AI.Agent
             {
                 try
                 {
-                    if (Directory.Exists(folder)
+                    if (root != null)
+                        ConfinedFiles.RemoveEmptyFolders(AgentScope.Folder(root), folder);
+                    else if (Directory.Exists(folder)
                         && !Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any())
                     {
                         Directory.Delete(folder, recursive: true);
@@ -564,8 +580,9 @@ namespace Malx_AI.Agent
         }
 
         /// <summary>Moves the run's version of a file into <c>undone\</c> instead of deleting it.</summary>
-        private void MoveAside(string path)
+        private void MoveAside(Entry entry)
         {
+            string path = entry.Path;
             if (!File.Exists(path))
                 return;
 
@@ -573,7 +590,14 @@ namespace Malx_AI.Agent
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
             if (File.Exists(target))
                 File.Delete(target);
-            File.Move(path, target);
+            if (entry.Root == null)
+                File.Move(path, target);
+            else
+            {
+                AgentScope scope = AgentScope.Folder(entry.Root);
+                File.WriteAllBytes(target, ConfinedFiles.ReadAllBytes(scope, path));
+                ConfinedFiles.Delete(scope, path);
+            }
         }
     }
 

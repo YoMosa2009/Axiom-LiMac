@@ -165,12 +165,21 @@ namespace Malx_AI.Agent
                 NotifyChanged();
             };
 
-            if (!process.Start())
+            bool started = false;
+            try
             {
-                process.Dispose();
-                posix?.Dispose();
-                throw new InvalidOperationException("Failed to start background PowerShell process.");
+                started = process.Start();
             }
+            finally
+            {
+                if (!started)
+                {
+                    process.Dispose();
+                    posix?.Dispose(); // its temporary folder goes also when starting threw
+                }
+            }
+            if (!started)
+                throw new InvalidOperationException("Failed to start background PowerShell process.");
 
             AgentProcessOwnership.Claim(process);
 
