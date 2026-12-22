@@ -573,7 +573,7 @@ namespace Malx_AI.Agent
             // runs with a different user-data folder.
             if (_process != null)
             {
-                try { if (!_process.HasExited) { _process.Kill(entireProcessTree: true); _process.WaitForExit(3000); } }
+                try { if (!_process.HasExited) { ProcessTree.Kill(_process); _process.WaitForExit(3000); } }
                 catch { }
                 _process.Dispose();
                 _process = null;

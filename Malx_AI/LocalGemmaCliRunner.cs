@@ -103,7 +103,7 @@ namespace Malx_AI
 
                 using var reg = token.Register(() =>
                 {
-                    try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+                    try { if (!process.HasExited) ProcessTree.Kill(process); } catch { }
                 });
 
                 await process.WaitForExitAsync(token);

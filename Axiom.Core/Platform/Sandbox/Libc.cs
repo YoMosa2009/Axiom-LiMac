@@ -37,6 +37,21 @@ internal static unsafe class Libc
     public static int Setsid() => ((delegate* unmanaged<int>)Export("setsid"))();
     public static int Kill(int process, int signal) => ((delegate* unmanaged<int, int, int>)Export("kill"))(process, signal);
 
+    public static List<int> ChildrenOnMac(int parent)
+    {
+        var list = (delegate* unmanaged<uint, uint, int*, int, int>)Export("proc_listpids");
+        for (int room = 256; ; room *= 2)
+        {
+            int[] found = new int[room];
+            fixed (int* start = found)
+            {
+                int bytes = list(6, (uint)parent, start, room * sizeof(int)); // PROC_PPID_ONLY
+                if (bytes < room * sizeof(int))
+                    return found.Take(Math.Max(bytes, 0) / sizeof(int)).Where(process => process > 1).ToList();
+            }
+        }
+    }
+
     /// <summary>Replaces this process, from the calling thread, so its restrictions carry over. Returns only by throwing.</summary>
     public static void Exec(IReadOnlyList<string> command, IEnumerable<string> environment)
     {

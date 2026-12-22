@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Axiom.Core.Platform;
+using Malx_AI;
 using Malx_AI.Agent;
 using Xunit;
 
@@ -8,6 +10,41 @@ namespace Axiom.Core.Tests;
 public sealed class PlatformTests
 {
     private const string Key = "test-key-not-real-123";
+
+    [Fact]
+    public async Task EndingAProgramEndsWhatItStarted()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows keeps .NET's own way.");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        static List<int> Below(int parent) => [.. ProcessTree.Children(parent).SelectMany(child => new[] { child }.Concat(Below(child)))];
+        static bool Runs(int id)
+        {
+            try
+            {
+                using Process found = Process.GetProcessById(id);
+                return !found.HasExited;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+        // One child has children of its own and ignores being asked to stop.
+        using Process process = Process.Start(new ProcessStartInfo("/bin/sh", ["-c", "sleep 61 & (trap '' TERM HUP; sleep 62 & sleep 63; true) & wait"]))!;
+        List<int> all = [];
+        for (int i = 0; i < 100 && all.Count < 4; i++, await Task.Delay(50, token))
+            all = Below(process.Id);
+        Assert.Equal(4, all.Count);
+        Assert.Contains(process.Id, ProcessTree.Children(Environment.ProcessId));
+
+        ProcessTree.Kill(process);
+
+        Assert.True(process.WaitForExit(3000));
+        for (int i = 0; i < 60 && all.Any(Runs); i++)
+            await Task.Delay(50, token);
+        Assert.DoesNotContain(all, id => Runs(id));
+        ProcessTree.Kill(process); // it has ended: nothing happens
+    }
 
     [Fact]
     public void ARefusedKeyStoreKeepsTheKeyInMemoryOnly()

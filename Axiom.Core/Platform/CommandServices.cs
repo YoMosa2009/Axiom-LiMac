@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Malx_AI;
 
 namespace Axiom.Core.Platform;
 
@@ -77,7 +78,7 @@ internal sealed class CommandSpeechOutput(params string[] tools) : ISpeechOutput
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            try { ProcessTree.Kill(process); } catch (InvalidOperationException) { }
             // The speech service goes on with what it was given until it is told to stop.
             if (Path.GetFileName(_tool) == "spd-say")
                 using (SystemTool.Start(_tool, "-C")) { }

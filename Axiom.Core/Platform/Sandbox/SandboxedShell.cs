@@ -274,7 +274,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             if (output.Wait(5000))
                 path = output.Result.Split('\n')[^1] is { Length: > 0 } found ? found : path;
             else
-                process.Kill(entireProcessTree: true);
+                Malx_AI.ProcessTree.Kill(process);
         }
         // Relative entries would let a file in the project stand in for a system command.
         return string.Join(':', (path ?? "/usr/local/bin:/usr/bin:/bin").Split(':').Where(p => p.StartsWith('/')));

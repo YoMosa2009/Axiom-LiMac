@@ -112,7 +112,7 @@ namespace Malx_AI.Agent
                 // user's browser, which runs with a different user-data directory.
                 if (started)
                 {
-                    try { if (!process.HasExited) { process.Kill(entireProcessTree: true); process.WaitForExit(3000); } }
+                    try { if (!process.HasExited) { ProcessTree.Kill(process); process.WaitForExit(3000); } }
                     catch { }
                 }
                 try { Directory.Delete(work, recursive: true); } catch { }

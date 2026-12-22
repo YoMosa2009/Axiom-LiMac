@@ -223,7 +223,7 @@ public static class HardwareProbes
             _ = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(3000) || !output.Wait(1000))
             {
-                process.Kill(entireProcessTree: true);
+                ProcessTree.Kill(process);
                 return string.Empty;
             }
             return process.ExitCode == 0 ? output.Result : string.Empty;

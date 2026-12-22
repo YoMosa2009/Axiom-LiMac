@@ -1704,7 +1704,7 @@ namespace Malx_AI
             try
             {
                 if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
+                    ProcessTree.Kill(process);
             }
             catch
             {

@@ -23,8 +23,8 @@ kill -STOP $PID; pkill -KILL -P $PID; kill -KILL $PID; sleep 5; ps -axo pid,ppid
 esac
 
 MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
-# SECONDS COMMAND: macOS has no timeout command. In a session of its own: a test that ended a process tree inside the runner's
-# process group took GitHub's runner with it every time, which it does neither here nor in a program that launchd started.
+# SECONDS COMMAND: macOS has no timeout command. In a session of its own, as a hang-up sent to the group would end GitHub's
+# runner with it (see ProcessTree.cs).
 limit() { perl -e 'use POSIX; POSIX::setsid(); alarm shift; exec @ARGV or die' "$@"; }
 case $PART in sandbox | tests* | app) # tests-Class or tests-Class.Method: only that; tests-not-Name: all but that one
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }

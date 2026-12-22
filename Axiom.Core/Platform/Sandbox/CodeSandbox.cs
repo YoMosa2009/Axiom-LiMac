@@ -68,7 +68,7 @@ internal static class CodeSandbox
             Task<string> output = process.StandardOutput.ReadToEndAsync(), error = process.StandardError.ReadToEndAsync();
             if (!Task.WaitAll([output, error], 15_000))
             {
-                process.Kill(entireProcessTree: true);
+                ProcessTree.Kill(process);
                 return [];
             }
             string[] answer = [.. pick((output.Result + "\n" + error.Result).Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0))];

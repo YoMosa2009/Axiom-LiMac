@@ -129,6 +129,7 @@
     <Compile Include="..\Malx_AI\Agent\ConfinedFiles.cs" Link="Production\Agent\ConfinedFiles.cs" />
     <Compile Include="..\Malx_AI\Agent\ConfinedPageServer.cs" Link="Production\Agent\ConfinedPageServer.cs" />
     <Compile Include="..\Malx_AI\Agent\BrowserControlService.cs" Link="Production\Agent\BrowserControlService.cs" />
+    <Compile Include="..\Malx_AI\ProcessTree.cs" Link="Production\ProcessTree.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentPageCapture.cs" Link="Production\Agent\AgentPageCapture.cs" />
     <Compile Include="..\Malx_AI\Agent\HeadlessBrowserSession.cs" Link="Production\Agent\HeadlessBrowserSession.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentNarration.cs" Link="Production\Agent\AgentNarration.cs" />

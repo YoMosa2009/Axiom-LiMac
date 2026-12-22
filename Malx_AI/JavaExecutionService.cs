@@ -226,7 +226,7 @@ namespace Malx_AI
                 if (confined != null)
                     confined.Kill(process);
                 else
-                    try { process.Kill(entireProcessTree: true); } catch { }
+                    try { ProcessTree.Kill(process); } catch { }
                 token.ThrowIfCancellationRequested();
                 return new ProcessResult(-1, true, string.Empty);
             }
