@@ -18,7 +18,10 @@ public sealed record PlatformServices(
         // The one shell for Linux and macOS; it runs nothing until AgentShellHost.PosixCommandsEnabled is set.
         var shell = new Sandbox.SandboxedShell();
         if (!OperatingSystem.IsWindows())
+        {
             AgentShellHost.Posix = shell;
+            Malx_AI.JavaExecutionService.Confine = Sandbox.CodeSandbox.Java;
+        }
         IScreenAndInput screen = Axiom.Core.ComputerUse.SystemDesktop.Create();
         if (OperatingSystem.IsMacOS())
             return new("macOS", new MacKeychainSecretStore(), shell, new UnixBrowserLocator(UnixBrowserLocator.MacPaths),

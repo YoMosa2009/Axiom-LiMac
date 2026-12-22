@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using Axiom.Core.Platform.Sandbox;
 using Malx_AI;
+using Malx_AI.Agent;
 
 namespace Axiom.Core.Chat;
 
@@ -61,7 +63,7 @@ public static class PythonInterpreter
 /// One turn's Python: a child process that keeps its variables from one run to the next, as the Windows app's session
 /// does. It has the Windows time limit and input() handling. The code comes from a model, so it runs in a private
 /// temporary folder with a reduced environment, and it is killed with everything it started when it takes too long.
-/// Like on Windows, it is not cut off from the user's files or the network.
+/// Unlike on Windows it also cannot reach the user's files, where the system lets Axiom make a sandbox; the network stays open.
 /// </summary>
 public sealed class PythonSession(string interpreter) : IAsyncDisposable
 {
@@ -72,7 +74,9 @@ public sealed class PythonSession(string interpreter) : IAsyncDisposable
 
     private readonly List<string> _history = [];
     private Process? _process;
+    private PosixRun? _confined;
     private string? _folder;
+    private string _startError = string.Empty;
 
     /// <summary>What earlier runs of this turn printed, for a repair request.</summary>
     public string PriorOutput => _history.Count == 0 ? string.Empty : "Prior computation results\n" + string.Join("\n\n", _history);
@@ -149,26 +153,39 @@ public sealed class PythonSession(string interpreter) : IAsyncDisposable
     {
         Kill();
         _folder ??= Directory.CreateTempSubdirectory("axiom-python-").FullName;
-        var start = new ProcessStartInfo(interpreter)
+        string[] arguments = ["-I", "-B", "-X", "utf8", "-c", Driver];
+        ProcessStartInfo start;
+        string folder = _folder;
+        if (await Task.Run(() => CodeSandbox.IsAvailable ? CodeSandbox.Python(interpreter, arguments, folder) : null, token).ConfigureAwait(false) is { } confined)
         {
-            WorkingDirectory = _folder,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        foreach (string argument in new[] { "-I", "-B", "-X", "utf8", "-c", Driver })
-            start.ArgumentList.Add(argument);
-        start.Environment.Clear();
-        foreach (string name in PassedVariables)
-            if (Environment.GetEnvironmentVariable(name) is { } value)
-                start.Environment[name] = value;
+            _confined = confined;
+            start = _confined.StartInfo;
+        }
+        else
+        {
+            start = new ProcessStartInfo(interpreter)
+            {
+                WorkingDirectory = _folder,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+            };
+            foreach (string argument in arguments)
+                start.ArgumentList.Add(argument);
+            start.Environment.Clear();
+            foreach (string name in PassedVariables)
+                if (Environment.GetEnvironmentVariable(name) is { } value)
+                    start.Environment[name] = value;
+        }
+        start.StandardInputEncoding = new UTF8Encoding(false);
 
+        _startError = string.Empty;
         _process = Process.Start(start) ?? throw new InvalidOperationException("Python did not start.");
-        _process.BeginErrorReadLine(); // Only the driver's own start failures go there.
+        _process.ErrorDataReceived += (_, line) => _startError = string.IsNullOrWhiteSpace(line.Data) ? _startError : line.Data;
+        _process.BeginErrorReadLine(); // Only start failures go there.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(StartTimeout);
         try
@@ -176,7 +193,7 @@ public sealed class PythonSession(string interpreter) : IAsyncDisposable
             await _process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { prelude = PythonSandboxCode.Prelude, limit = OutputCharacterLimit }).AsMemory(), limit.Token).ConfigureAwait(false);
             await _process.StandardInput.FlushAsync(limit.Token).ConfigureAwait(false);
             if (await _process.StandardOutput.ReadLineAsync(limit.Token).ConfigureAwait(false) != "ready")
-                throw new InvalidOperationException("Python did not start.");
+                throw new InvalidOperationException(("Python did not start. " + _startError).TrimEnd());
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -187,13 +204,19 @@ public sealed class PythonSession(string interpreter) : IAsyncDisposable
     /// <summary>Ends the process and everything it started.</summary>
     private void Kill()
     {
+        PosixRun? confined = _confined;
+        _confined = null;
         if (_process is not { } process)
+        {
+            confined?.Dispose();
             return;
+        }
         _process = null;
         try
         {
+            confined?.Kill(process);
             // The driver leads its own process group, which also holds children that outlived their parent.
-            if (!OperatingSystem.IsWindows())
+            if (confined == null && !OperatingSystem.IsWindows())
                 _ = kill(-process.Id, SigKill);
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
@@ -204,6 +227,7 @@ public sealed class PythonSession(string interpreter) : IAsyncDisposable
             // Already gone.
         }
         process.Dispose();
+        confined?.Dispose();
     }
 
     public ValueTask DisposeAsync()
@@ -225,8 +249,10 @@ public sealed class PythonSession(string interpreter) : IAsyncDisposable
     // model's code cannot read requests or write into replies by accident.
     private const string Driver = """
         import io, json, os, sys
-        if hasattr(os, 'setsid'):
+        try:
             os.setsid()
+        except (AttributeError, OSError):
+            pass  # Windows, or already at the head of its own session
         requests = os.fdopen(os.dup(0), 'r', encoding='utf-8', newline='\n')
         replies = os.fdopen(os.dup(1), 'w', encoding='utf-8', newline='\n')
         null = os.open(os.devnull, os.O_RDWR)

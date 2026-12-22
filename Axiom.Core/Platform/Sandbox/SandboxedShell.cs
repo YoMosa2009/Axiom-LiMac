@@ -58,11 +58,30 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
 
     public PosixRun Prepare(string command, AgentScope scope, string workingDirectory)
     {
-        bool confined = !scope.EntireComputer;
         string[] shell = OperatingSystem.IsMacOS() ? ["/bin/zsh", "-f", "-c", command]
             : ShellName == "bash" ? ["/bin/bash", "--noprofile", "--norc", "-c", command]
             : ["/bin/sh", "-c", command];
-        Dictionary<string, string> environment = CommandEnvironment(!confined);
+        return Prepare(shell, workingDirectory,
+            scope.EntireComputer ? null : temp => SandboxPolicy.Create(scope, Home, AppDataPaths.Root, temp));
+    }
+
+    /// <summary>
+    /// A program that runs code a model wrote for Chat: it may write to its own folder and read the system and
+    /// <paramref name="read"/>, nothing else of the user's. Check <see cref="Unavailable"/> first.
+    /// </summary>
+    internal static PosixRun PrepareProgram(string[] program, string folder, IEnumerable<string> read) =>
+        Prepare(program, folder, temp =>
+        {
+            string real = AgentScope.RealPath(temp), cache = Path.Combine(real, "cache");
+            Directory.CreateDirectory(cache);
+            return new SandboxPolicy([AgentScope.RealPath(folder), real, cache],
+                [.. read.Where(Path.Exists).SelectMany(path => new[] { path, AgentScope.RealPath(path) }).Distinct()],
+                AgentScope.RealPath(Home), AgentScope.RealPath(AppDataPaths.Root));
+        });
+
+    private static PosixRun Prepare(string[] program, string workingDirectory, Func<string, SandboxPolicy>? confine)
+    {
+        Dictionary<string, string> environment = CommandEnvironment(confine == null);
         var start = new ProcessStartInfo
         {
             WorkingDirectory = AgentScope.RealPath(workingDirectory),
@@ -78,8 +97,8 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         string? temp = null, never = null;
         string[] own = [];
         List<string> line = [.. Self(), SandboxHelper.Argument];
-        if (!confined)
-            line.AddRange(["--", .. shell]);
+        if (confine == null)
+            line.AddRange(["--", .. program]);
         else
         {
             if (OperatingSystem.IsLinux() && LinuxUnavailable.Value is { } reason)
@@ -91,14 +110,14 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             try
             {
                 own = MacSandbox.PrivateFolders(Path.GetFileName(temp));
-                SandboxPolicy policy = SandboxPolicy.Create(scope, Home, AppDataPaths.Root, temp);
+                SandboxPolicy policy = confine(temp);
                 policy = policy with { Write = [.. policy.Write, .. own] };
                 Redirect(environment, policy, temp);
                 if (OperatingSystem.IsMacOS())
                 {
                     File.WriteAllText(never, string.Empty); // asked about later, and only an existing file gets a true answer
                     environment[MacSandbox.PrivateFoldersVariable] = Path.GetFileName(temp);
-                    line.AddRange(["--", MacSandbox.Tool, "-p", MacSandbox.Profile(policy), .. shell]);
+                    line.AddRange(["--", MacSandbox.Tool, "-p", MacSandbox.Profile(policy), .. program]);
                 }
                 else
                 {
@@ -107,7 +126,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
                     line.AddRange(policy.Read.Concat(SystemFiles()).Select(p => "r:" + p));
                     line.AddRange(AppFolders().Select(p => "a:" + p));
                     // The shell is not process 1, which would ignore signals: sh waits for it and passes its exit code on.
-                    line.AddRange(["h:" + policy.Home, "d:" + policy.Data, "--", "/bin/sh", "-c", "\"$0\" \"$@\"; exit $?", .. shell]);
+                    line.AddRange(["h:" + policy.Home, "d:" + policy.Data, "--", "/bin/sh", "-c", "\"$0\" \"$@\"; exit $?", .. program]);
                 }
             }
             catch
@@ -148,6 +167,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         environment["GRADLE_USER_HOME"] = Path.Combine(cache, "gradle");
         environment["MAVEN_ARGS"] = $"-Dmaven.repo.local={Path.Combine(cache, "maven")}";
         environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        environment["MPLCONFIGDIR"] = Path.Combine(cache, "matplotlib"); // it complains in the output when it finds no place
         environment["GIT_TERMINAL_PROMPT"] = "0"; // a sign-in that cannot be read fails at once
         // Packages the user already has are used from where they are, without write access.
         string packages = Path.Combine(policy.Home, ".nuget/packages");

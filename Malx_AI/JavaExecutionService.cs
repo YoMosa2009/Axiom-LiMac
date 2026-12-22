@@ -24,6 +24,9 @@ namespace Malx_AI
             @"```(?:java)\s*\r?\n(?<code>[\s\S]*?)```",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>Linux and macOS: puts a run into the sandbox, or gives null where there is none. Not set on Windows.</summary>
+        internal static Func<string, string[], string, Agent.PosixRun?>? Confine { get; set; }
+
         internal static bool TryExtractExplicitCode(string text, out string code)
         {
             Match match = FencedJavaRegex.Match(text ?? string.Empty);
@@ -176,7 +179,8 @@ namespace Malx_AI
             TimeSpan timeout,
             CancellationToken token)
         {
-            var startInfo = new ProcessStartInfo
+            using Agent.PosixRun? confined = Confine is { } confine ? await Task.Run(() => confine(executable, arguments, workingDirectory), token) : null;
+            var startInfo = confined?.StartInfo ?? new ProcessStartInfo
             {
                 FileName = executable,
                 WorkingDirectory = workingDirectory,
@@ -185,10 +189,13 @@ namespace Malx_AI
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            foreach (string argument in arguments)
-                startInfo.ArgumentList.Add(argument);
+            if (confined == null)
+            {
+                foreach (string argument in arguments)
+                    startInfo.ArgumentList.Add(argument);
+            }
             // Code from a model does not get the app's environment, which can hold keys.
-            if (!OperatingSystem.IsWindows())
+            if (confined == null && !OperatingSystem.IsWindows())
             {
                 startInfo.Environment.Clear();
                 foreach (string name in new[] { "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "JAVA_HOME" })
@@ -200,6 +207,8 @@ namespace Malx_AI
 
             using var process = new Process { StartInfo = startInfo };
             process.Start();
+            if (confined != null)
+                process.StandardInput.Close();
             Task<string> stdout = process.StandardOutput.ReadToEndAsync(token);
             Task<string> stderr = process.StandardError.ReadToEndAsync(token);
 
@@ -212,9 +221,13 @@ namespace Malx_AI
                 string error = await stderr;
                 return new ProcessResult(process.ExitCode, false, Combine(output, error));
             }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            catch (OperationCanceledException) when (confined != null || !token.IsCancellationRequested)
             {
-                try { process.Kill(entireProcessTree: true); } catch { }
+                if (confined != null)
+                    confined.Kill(process);
+                else
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                token.ThrowIfCancellationRequested();
                 return new ProcessResult(-1, true, string.Empty);
             }
         }

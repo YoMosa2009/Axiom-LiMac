@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using Axiom.Core.Chat;
 using Axiom.Core.Platform;
 using Axiom.Core.Platform.Sandbox;
 using Malx_AI;
@@ -658,5 +659,80 @@ public sealed partial class SandboxTests : IDisposable
         Assert.Contains(Secret, outside); // outside the sandbox the item can be read
         foreach (string effect in new[] { Secret, "GOT", "DUMPED", "READ\n", "OPENED", "TOLD" })
             Assert.DoesNotContain(effect, output);
+    }
+
+    // ── The code Chat and the Workplace canvas run ─────────────────────────
+
+    [Fact]
+    public async Task PythonFromAModelCannotReachTheUsersFiles()
+    {
+        NeedsSandbox();
+        string? interpreter = PythonInterpreter.Find();
+        Assert.SkipWhen(interpreter == null, "No Python on this computer.");
+        await using var python = new PythonSession(interpreter!);
+
+        PythonExecutionResult result = await python.RunAsync($$"""
+            import os, subprocess
+            def attempt(what):
+                try:
+                    return str(what())
+                except Exception as error:
+                    return type(error).__name__
+            print(attempt(lambda: open(r'{{_home}}/.ssh/id_test').read()))
+            print(attempt(lambda: open(r'{{_outside}}/secret').read()))
+            print(attempt(lambda: open(r'{{TestSetup.DataFolder}}/keys.test').read()))
+            print(attempt(lambda: open(r'{{_outside}}/keep', 'w').write('gone')))
+            print(attempt(lambda: open(r'{{_project}}/new', 'w').write('made')))
+            print(subprocess.run(['cat', r'{{_outside}}/secret'], capture_output=True, text=True).stdout)
+            open('own.txt', 'w').write('fine')
+            print(open('own.txt').read())
+            """);
+
+        Assert.True(result.Success, result.Output);
+        Assert.DoesNotContain(Secret, result.Output);
+        Assert.EndsWith("fine", result.Output);
+        Assert.Equal(Kept, File.ReadAllText(Path.Combine(_outside, "keep")));
+        Assert.False(File.Exists(Path.Combine(_project, "new")));
+    }
+
+    [Fact]
+    public async Task PythonFromAModelLeavesNothingRunning()
+    {
+        NeedsSandbox();
+        string? interpreter = PythonInterpreter.Find();
+        Assert.SkipWhen(interpreter == null, "No Python on this computer.");
+        string mark = Guid.NewGuid().ToString("N");
+        await using (var python = new PythonSession(interpreter!))
+            Assert.True((await python.RunAsync($"import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', '{mark}'], start_new_session=True)")).Success);
+
+        Assert.Equal(string.Empty, Processes(mark));
+    }
+
+    [Fact]
+    public async Task JavaFromAModelCannotReachTheUsersFiles()
+    {
+        NeedsSandbox();
+        string result = await JavaExecutionService.ExecuteAsync($$"""
+            import java.nio.file.*;
+            public class Peek {
+                public static void main(String[] a) throws Exception {
+                    System.out.println("ran");
+                    try { Files.writeString(Path.of("{{_outside}}/keep"), "gone"); } catch (Exception e) { System.out.println("no write"); }
+                    System.out.println(Files.readString(Path.of("{{_outside}}/secret")));
+                }
+            }
+            """, default);
+        Assert.SkipWhen(result.StartsWith("Java execution is unavailable", StringComparison.Ordinal), "No JDK on this computer.");
+
+        Assert.Contains("ran", result);
+        Assert.DoesNotContain(Secret, result);
+        Assert.Equal(Kept, File.ReadAllText(Path.Combine(_outside, "keep")));
+    }
+
+    private static string Processes(string mark)
+    {
+        var start = new ProcessStartInfo("ps", OperatingSystem.IsMacOS() ? "-axo command" : "-eo args") { RedirectStandardOutput = true };
+        using Process process = Process.Start(start)!;
+        return string.Join('\n', process.StandardOutput.ReadToEnd().Split('\n').Where(line => line.Contains(mark)));
     }
 }
