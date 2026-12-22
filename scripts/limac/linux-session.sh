@@ -314,6 +314,13 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
   run_app $LIMIT "$CASE/script.txt" AXIOM_WAYLAND="$WL" AXIOM_DEV_ENGINE="$ENGINE" "$@"
   check started "wait -> 4000"
   report INFO "$NAME/backend" "$(grep -m2 ' env -> ' "$CASE/dev.log" | tail -1 | cut -c14-400)"
+  # Whether Axiom follows the desktop's scale. GNOME may instead enlarge X11 windows itself, so there the pictures decide.
+  SAYS=$(grep -m1 ' env -> ' "$CASE/dev.log" | grep -o 'scaling=[^ ]*')
+  if [ "$SCALE" != 100 ]; then
+    if [ "$PART" = gnome ]; then report INFO "$NAME/scale" "asked $FACTOR, Axiom says $SAYS"
+    elif [ "$SAYS" = "scaling=$FACTOR" ]; then report PASS "$NAME/scale" "$SAYS"
+    else report FAIL "$NAME/scale" "asked $FACTOR, Axiom says ${SAYS:-nothing}"; fi
+  fi
   check chat "last -> assistant.*short answer"
   drawn webview-on-screen 03-webview-marked.png 255 0 255
   check canvas-open "canvas -> open=True.*refusal=none"
