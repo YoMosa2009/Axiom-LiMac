@@ -186,7 +186,7 @@ internal sealed class AtSpi : IDisposable
         32 => "ListItem",
         91 => "TreeItem",
         11 => "ComboBox",
-        40 or 77 or 79 => "Edit",
+        40 or 61 or 77 or 79 => "Edit",
         88 => "Hyperlink",
         39 or 99 => "Group",
         49 or 68 => "Pane",

@@ -125,17 +125,51 @@ public sealed unsafe class MacDesktop : IDesktop
 
     public DesktopWindow? WindowAt(int x, int y)
     {
-        foreach ((DesktopWindow window, long layer, double alpha) in All(onScreenOnly: true))
+        var all = All(onScreenOnly: true).Where(w => w.Alpha > 0).ToList();
+        // The window list cannot tell where a window is see-through (the Dock's covers the whole screen), so ask
+        // accessibility what a click there would reach.
+        int process = ProcessAt(x, y);
+        if (process == Environment.ProcessId && ProcessAt(x - 12, y - 12) is var beside && all.Any(w => w.Window.ProcessId == beside && w.Window.Names.Contains("Dock")))
+            process = beside; // The answer was Axiom's own pointer, over the Dock.
+        if (process > 0 && process != Environment.ProcessId)
+            return all.Where(w => w.Window.ProcessId == process && w.Window.Bounds.Contains(x, y)).Select(w => w.Window).FirstOrDefault()
+                ?? new DesktopWindow(0, "", AppCatalog.Display(Path.GetFileName(ProgramPath(process))), process, default) { Names = [Path.GetFileName(ProgramPath(process))] };
+        foreach ((DesktopWindow window, long layer, _) in all)
         {
             // The menu bar belongs to the front application; its layer and Window Server's are passed through to it.
-            if (alpha <= 0 || !window.Bounds.Contains(x, y) || window.Names.Contains("Window Server"))
+            if (!window.Bounds.Contains(x, y) || window.Names.Contains("Window Server"))
                 continue;
             if (window.ProcessId == Environment.ProcessId && layer > 0)
                 continue; // Axiom's click-through pointer and glow.
+            // The Dock's screen-wide window says nothing about what is under it: without an answer, send nothing.
+            if (window.Names.Contains("Dock") && window.Bounds == MonitorOf(window))
+                return process == Environment.ProcessId ? Below(all, x, y) : null;
             return window;
         }
         return null;
     }
+
+    private static DesktopWindow? Below(List<(DesktopWindow Window, long Layer, double Alpha)> all, int x, int y)
+        => all.Where(w => w.Layer == 0 && w.Window.Bounds.Contains(x, y)).Select(w => w.Window).FirstOrDefault();
+
+    /// <summary>The program whose control is at this point, or 0.</summary>
+    private static int ProcessAt(int x, int y)
+    {
+        nint system = SystemWide(), element = 0;
+        try
+        {
+            return system != 0 && AXUIElementCopyElementAtPosition(system, x, y, out element) == 0 && element != 0
+                && AXUIElementGetPid(element, out int process) == 0 ? process : 0;
+        }
+        finally
+        {
+            if (element != 0) CFRelease(element);
+            if (system != 0) CFRelease(system);
+        }
+    }
+
+    [DllImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
+    private static extern int AXUIElementCopyElementAtPosition(nint application, float x, float y, out nint element);
 
     private static int FrontProcess()
     {

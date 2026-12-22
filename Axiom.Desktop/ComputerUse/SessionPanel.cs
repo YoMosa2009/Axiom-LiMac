@@ -36,7 +36,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
     private readonly TextBlock _pending = Text("", 11.5, "NotebookTextBrush");
     private readonly Button _allow, _deny;
     private readonly TextBox _input = new() { PlaceholderText = "Add an instruction…", FontSize = 12, MaxHeight = 72, TextWrapping = TextWrapping.Wrap };
-    private readonly ToggleButton _voice = new() { Content = "Voice replies", FontSize = 11, Height = 30 };
+    private readonly ToggleButton _voice = new() { Content = "Voice", FontSize = 11, Height = 30 };
     private readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromSeconds(1) };
     private TaskCompletionSource<bool>? _answer;
     private DateTime _waitStarted;
@@ -56,7 +56,8 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
         Height = 520;
         MinWidth = 300;
         MinHeight = 360;
-        WindowDecorations = WindowDecorations.BorderOnly;
+        // No frame, as on Windows. A drawn one would be a black margin without a compositor.
+        WindowDecorations = WindowDecorations.None;
         ShowActivated = false;
         ShowInTaskbar = false;
         Topmost = true;
@@ -93,7 +94,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
         stop.Click += (_, _) => Stop();
         _voice.IsChecked = s_voiceOn && speech.IsAvailable;
         _voice.IsEnabled = speech.IsAvailable;
-        ToolTip.SetTip(_voice, speech.IsAvailable ? "Read the model's replies aloud" : "No speech program was found (spd-say, espeak-ng or say)");
+        ToolTip.SetTip(_voice, speech.IsAvailable ? "Voice replies: read the model's replies aloud" : "No speech program was found (spd-say, espeak-ng or say)");
         ToolTip.SetShowOnDisabled(_voice, true);
         _voice.IsCheckedChanged += (_, _) =>
         {
@@ -139,7 +140,15 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
             layout.Children.Add(control);
         }
         layout.Children.Add(transcript);
-        Content = layout;
+        var grip = new Border
+        {
+            Width = 14, Height = 14, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.BottomRightCorner),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        };
+        grip.PointerPressed += (_, e) => BeginResizeDrag(WindowEdge.SouthEast, e);
+        var frame = new Border { BorderThickness = new Thickness(1), Child = new Panel { Children = { layout, grip } } };
+        Paint(frame, Border.BorderBrushProperty, "NotebookBorderBrush");
+        Content = frame;
 
         _wait.Tick += (_, _) => Tick();
         AddHandler(KeyDownEvent, (_, e) =>

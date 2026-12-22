@@ -29,7 +29,10 @@ internal static unsafe partial class X
     [DllImport(LibX)] public static extern int XGetInputFocus(nint display, out nint focus, out int revertTo);
     [DllImport(LibX)] public static extern int XSetInputFocus(nint display, nint window, int revertTo, nint time);
     [DllImport(LibX)] public static extern int XRaiseWindow(nint display, nint window);
+    [DllImport(LibX)] public static extern int XChangeWindowAttributes(nint display, nint window, nuint mask, byte* attributes);
+    [DllImport(LibX)] public static extern int XChangeProperty(nint display, nint window, nint property, nint type, int format, int mode, nint* data, int count);
     [DllImport(LibX)] public static extern int XUnmapWindow(nint display, nint window);
+    [DllImport(LibX)] public static extern int XWithdrawWindow(nint display, nint window, int screen);
     [DllImport(LibX)] public static extern int XSendEvent(nint display, nint window, int propagate, nint mask, byte* xevent);
     [DllImport(LibX)] public static extern int XDisplayKeycodes(nint display, out int min, out int max);
     [DllImport(LibX)] public static extern nint XGetKeyboardMapping(nint display, byte first, int count, out int perKeycode);

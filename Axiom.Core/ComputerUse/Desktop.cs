@@ -92,6 +92,8 @@ public interface IDesktop : IScreenAndInput
 
     /// <summary>Takes one of Axiom's own windows off the screen now, before a picture or a click.</summary>
     void Hide(nint ownWindow);
+    /// <summary>Before the first show: keeps a pointer or glow window out of the window manager's hands.</summary>
+    void Overlay(nint ownWindow) { }
     /// <summary>Lets clicks pass through one of Axiom's own windows.</summary>
     void ClickThrough(nint ownWindow);
     /// <summary>Moves one of Axiom's own windows (top left corner); false where the toolkit does that in these units.</summary>

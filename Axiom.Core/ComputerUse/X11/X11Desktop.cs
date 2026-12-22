@@ -624,12 +624,42 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
     {
         if (ownWindow == 0)
             return;
-        // The toolkit's own request may still wait in its buffer; unmapping twice does no harm.
+        // The toolkit's own request may still wait in its buffer; withdrawing twice does no harm. The window
+        // manager acts on it later, so wait until it has let go of the window.
         lock (_gate)
         {
-            X.XUnmapWindow(_display, ownWindow);
+            X.XWithdrawWindow(_display, ownWindow, _screen);
             X.XSync(_display, 0);
         }
+        for (int tries = 0, gone = 0; tries < 50 && gone < 3; tries++)
+        {
+            Thread.Sleep(15);
+            gone = Windows().Any(window => window.Id == ownWindow) ? 0 : gone + 1;
+        }
+    }
+
+    public void Overlay(nint ownWindow)
+    {
+        // XSetWindowAttributes, of which only override_redirect (at 88) is read for this mask.
+        byte* attributes = stackalloc byte[112];
+        new Span<byte>(attributes, 112).Clear();
+        *(int*)(attributes + 88) = 1;
+        lock (_gate)
+        {
+            X.XChangeWindowAttributes(_display, ownWindow, 1 << 9, attributes);
+            X.XSync(_display, 0);
+        }
+    }
+
+    /// <summary>Nothing else keeps an override-redirect window above the others.</summary>
+    public bool Place(nint ownWindow, int x, int y)
+    {
+        lock (_gate)
+        {
+            X.XRaiseWindow(_display, ownWindow);
+            X.XFlush(_display);
+        }
+        return false;
     }
 
     public void ClickThrough(nint ownWindow)

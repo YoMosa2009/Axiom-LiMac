@@ -42,6 +42,7 @@ internal sealed class PointerWindow : Window, IComputerUsePointer
         // Without a compositor the window is cut to the arrow instead, and a halo would be a black box.
         halo.IsVisible = desktop.Composited;
         Content = new Canvas { Children = { halo, arrow } };
+        desktop.Overlay(OwnWindow.Handle(this));
         Opened += (_, _) => Prepare();
         if (halo.IsVisible)
             _ = Pulse().RunAsync(halo);

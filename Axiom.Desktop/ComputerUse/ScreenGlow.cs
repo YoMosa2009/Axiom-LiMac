@@ -63,6 +63,7 @@ internal sealed class ScreenGlow : IComputerUseGlow
         else
             glow.Background = new SolidColorBrush(accent);
         window.Content = glow;
+        _desktop.Overlay(OwnWindow.Handle(window));
         window.Opened += (_, _) =>
         {
             nint handle = OwnWindow.Handle(window);
