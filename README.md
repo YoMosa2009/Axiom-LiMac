@@ -1,3 +1,9 @@
+> [!WARNING]
+> **Development copy: Axiom for Linux and macOS, unfinished.** This repository is where the Linux and macOS versions are
+> built and tested. Anything offered here is a test build: features are missing, and it is not signed by Apple. For the
+> finished Windows app, go to [YoMosa2009/Axiom](https://github.com/YoMosa2009/Axiom). The text below describes the
+> Windows app. Licence: see [LICENSE](LICENSE); other software in the test builds: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 <div align="center">
 
 # Axiom

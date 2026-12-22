@@ -1,7 +1,8 @@
 """Looks for secrets and private details in everything a push would publish: every version of every file, commit
 messages, authors, branch and tag names.   python scripts/limac/scan.py REV... [--not REV...] [--files PATH...]
 Prints the kind and the place, never the value. Words that belong only to this PC (machine names, addresses) are read
-from .cache/private-words.txt, one per line, which is never committed. Ends with 1 when something was found."""
+from .cache/private-words.txt, one per line, which is never committed. Author addresses that Axiom's public history
+already shows are fine. Files that must stay on this PC count as a finding too. Ends with 1 when something was found."""
 import argparse, math, re, subprocess, sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -29,6 +30,7 @@ KINDS = {
     "SSH public key": r"\bssh-(?:ed25519|rsa) AAAA[0-9A-Za-z+/]{40,}",
     "email address": r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@(?!example\.|users\.noreply\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|io|work|edu|dev|me|co|us|uk|ca|de)\b",
     "folder of a person": r"(?i)\b[a-z]:[\\/]+users[\\/]+(?!public\b|default\b|you\b|name\b|username\b|\W)[\w.-]+|/(?:home|Users)/(?!runner\b|you\b|user\b|me\b|name\b|username\b|Shared\b)[a-z][\w.-]+",
+    "file that must stay on this PC": r"\x00\x00stays here",
     "private network address": r"\b(?:192\.168|10\.\d{1,3})\.\d{1,3}\.\d{1,3}\b",
 }
 SECRET = re.compile(r"""(?i)(?:secret|token|passw(?:or)?d|api[_-]?key|credential)\w*["']?\s*[:=]\s*["']([A-Za-z0-9+/=_.~-]{20,})["']""")
@@ -79,6 +81,8 @@ def everything():
             number, kind, size = out[at:end].decode().split()
             body = out[end + 1:end + 1 + int(size)]
             at = end + int(size) + 2
+            if names[number] in ("PROGRESS.md", "PORTING.md", "CLAUDE.md", "ROADMAP.md"):
+                yield b"\0\0stays here", names[number]
             if kind == "blob":
                 yield body, f"{names[number]} ({number[:8]})"
             elif kind in ("commit", "tag"):
@@ -91,10 +95,14 @@ def everything():
 
 if __name__ == "__main__":
     found, checked = defaultdict(set), 0
+    public = set(git("log", "--format=%ae%n%ce", "upstream/main").decode("utf-8", "replace").split()) | {"noreply@anthropic.com"}
+    public |= set(re.findall(r"[\w.+-]+@[\w.-]+\w", git("show", "upstream/main:README.md").decode("utf-8")))
     with ProcessPoolExecutor(4) as pool:
         for results in pool.map(look, everything(), chunksize=16):
             checked += 1
             for kind, value, place in results:
+                if value in public:
+                    continue
                 found[kind, value].add(place)
     for (kind, value), places in sorted(found.items(), key=lambda item: (item[0][0], sorted(item[1])[0])):
         shown = sorted(places)

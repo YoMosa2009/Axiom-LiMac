@@ -37,8 +37,9 @@ run_case() {
   export AXIOM_DEV_SCRIPT="$WORK/first"
   [ -z "$REAL_SCREEN" ] || (n=0; until grep -q works "$AXIOM_DATA_DIR/Updates/swap/log" 2> /dev/null || [ $n -ge 250 ]; do sleep 1; n=$((n + 1)); done; sleep 8; screenshot "$OUT/$CASE.png") &
   on_screen dbus-run-session -- sh -c '
-    "$0/Axiom" | grep -a --line-buffered "^DEV"
-    n=0; while [ $n -lt 90 ] && [ -e "$AXIOM_DATA_DIR/Updates/swap" ] && ! grep -aq "wait -> 17000" "$AXIOM_DATA_DIR/Updates/swap/output"; do sleep 1; n=$((n+1)); done; sleep 1' "$APP"
+    "$0/Axiom" > "$1" 2> /dev/null
+    n=0; while [ $n -lt 90 ] && [ -e "$AXIOM_DATA_DIR/Updates/swap" ] && ! grep -aq "wait -> 17000" "$AXIOM_DATA_DIR/Updates/swap/output"; do sleep 1; n=$((n+1)); done; sleep 1' "$APP" "$WORK/app.log"
+  grep -a "^DEV" "$WORK/app.log"
   kill $SERVER
   echo "--- the swap script"; cat "$AXIOM_DATA_DIR/Updates/swap/log"; echo "--- the copy it started"; grep -a "^DEV" "$AXIOM_DATA_DIR/Updates/swap/output"
   echo "--- the installed files"; sums "$APP" > "$WORK/after"; sums "$TOP/two/Axiom" > "$WORK/new"
