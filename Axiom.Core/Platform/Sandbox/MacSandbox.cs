@@ -63,23 +63,45 @@ internal static unsafe class MacSandbox
 
     /// <summary>
     /// Kills every process in one command's sandbox, also those that left its process group. Only that sandbox may write
-    /// <paramref name="inside"/> and may not write <paramref name="outside"/>.
+    /// <paramref name="inside"/> and may not write <paramref name="outside"/>. Both must exist.
     /// </summary>
     public static void KillAll(string inside, string outside)
     {
         for (int round = 0; round < 5; round++)
         {
             bool found = false;
-            foreach (Process process in Process.GetProcesses())
-                using (process)
-                    if (process.Id != Environment.ProcessId && MayWrite(process.Id, inside) && !MayWrite(process.Id, outside))
-                        found |= Libc.Kill(process.Id, 9) == 0;
+            foreach (int process in Carrying(inside, outside))
+                found |= Libc.Kill(process, 9) == 0;
             if (!found)
                 return;
         }
     }
 
-    private static bool MayWrite(int process, string path)
+    /// <summary>
+    /// The processes in that sandbox. None at all when the system's answers about Axiom itself, which has no sandbox, are
+    /// not what they must be: a wrong answer here would otherwise pick every process of the user.
+    /// </summary>
+    internal static List<int> Carrying(string inside, string outside)
+    {
+        int self = Environment.ProcessId;
+        if (!Path.Exists(inside) || !Path.Exists(outside) || IsConfined(self) || !MayWrite(self, inside) || !MayWrite(self, outside))
+            return [];
+        var found = new List<int>();
+        foreach (Process process in Process.GetProcesses())
+            using (process)
+                if (process.Id > 1 && process.Id != self && IsConfined(process.Id) && MayWrite(process.Id, inside) && !MayWrite(process.Id, outside))
+                    found.Add(process.Id);
+        return found;
+    }
+
+    /// <summary>Whether the process has any sandbox. 1 is yes; 0 is no and -1 an error, such as a process that has gone.</summary>
+    internal static bool IsConfined(int process)
+    {
+        nint check = NativeLibrary.GetExport(NativeLibrary.GetMainProgramHandle(), "sandbox_check");
+        return 1 == ((delegate* unmanaged<int, nint, int, int>)check)(process, 0, 0);
+    }
+
+    internal static bool MayWrite(int process, string path)
     {
         nint check = NativeLibrary.GetExport(NativeLibrary.GetMainProgramHandle(), "sandbox_check");
         nint operation = Marshal.StringToCoTaskMemUTF8("file-write-data"), file = Marshal.StringToCoTaskMemUTF8(path);

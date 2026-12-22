@@ -7,7 +7,16 @@ python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
 sw_vers; uname -m
 
 MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
-dotnet run --project Axiom.Core.Tests > "$OUT/core-tests.txt" 2>&1; grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
+limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; } # SECONDS COMMAND: macOS has no timeout command
+dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
+TESTS=$(ls Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
+# First only the question whether the clean-up after a command would find the right process. When it would not, the tests
+# that really kill stay out: they could end every program of the user, this script's parents included.
+limit 60 dotnet "$TESTS" -class Axiom.Core.Tests.MacSandboxProbeTests -showLiveOutput > "$OUT/probe.txt" 2>&1; PROBE=$?
+cat "$OUT/probe.txt"; SKIP=""
+[ $PROBE = 0 ] || { SKIP="-class- Axiom.Core.Tests.SandboxTests"; echo "== PROBE FAILED: sandbox tests left out"; }
+echo "== core tests"; limit 270 dotnet "$TESTS" $SKIP > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"
+grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
 python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script osx-arm64 >> "$OUT/packages.txt" 2>&1
 cat "$OUT/packages.txt"

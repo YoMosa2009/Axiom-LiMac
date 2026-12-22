@@ -309,9 +309,13 @@ public sealed partial class SandboxTests : IDisposable
         using Process process = Process.Start(start)!;
         process.StandardInput.Write(input);
         process.StandardInput.Close();
-        string output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        return output;
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        if (!process.WaitForExit(30_000))
+        {
+            process.Kill(entireProcessTree: true);
+            Assert.Fail("This did not end outside the sandbox: " + command);
+        }
+        return output.Result;
     }
 
     [Fact]

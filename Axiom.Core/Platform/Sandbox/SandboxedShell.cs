@@ -92,7 +92,10 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
                 SandboxPolicy policy = SandboxPolicy.Create(scope, Home, AppDataPaths.Root, temp);
                 Redirect(environment, policy, temp);
                 if (OperatingSystem.IsMacOS())
+                {
+                    File.WriteAllText(never, string.Empty); // asked about later, and only an existing file gets a true answer
                     line.AddRange(["--", MacSandbox.Tool, "-p", MacSandbox.Profile(policy), .. shell]);
+                }
                 else
                 {
                     line.InsertRange(0, [Unshare, .. Namespaces, "--"]);
@@ -106,6 +109,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             catch
             {
                 Delete(temp);
+                File.Delete(never);
                 throw;
             }
         }
@@ -233,7 +237,10 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         {
             Sweep();
             if (temp != null)
+            {
                 Delete(temp);
+                File.Delete(never!);
+            }
         }
     }
 }
