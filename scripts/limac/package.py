@@ -1,5 +1,5 @@
 """Builds the Linux and Mac packages, and the small update packages, into .out/ (git-ignored). From Git Bash, after env.sh:
-    python scripts/limac/package.py [--version 1.18.0.2] [--from 1.18.0.1] [--test] [linux-x64 linux-musl-x64 osx-arm64]
+    python scripts/limac/package.py [--version 1.18.0.2] [--from 1.18.0.1] [--test] [linux-x64 linux-musl-x64 osx-arm64 osx-x64]
 --from needs the payload of that version, which its own run left in .out/payload. --test makes a copy that looks for its
 updates among the development repo's builds. The Mac app is a plain folder in Apple's bundle layout and is signed here
 too, so no Mac is needed to make it."""
@@ -19,6 +19,7 @@ parser.add_argument("--dev-script", action="store_true", help="for test runs onl
 parser.add_argument("runtimes", nargs="*")
 OPTIONS = parser.parse_args()
 VERSION = OPTIONS.version
+CPU = {"osx-arm64": 0x0100000C, "osx-x64": 0x01000007}
 MACHO = {b"\xcf\xfa\xed\xfe": "64-bit", b"\xca\xfe\xba\xbe": "universal"}
 
 PLIST = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -62,22 +63,22 @@ def icon():
     return b"icns" + struct.pack(">I", len(parts) + 8) + parts
 
 
-def slices(data):
-    """The arm64 part of a Mach-O file, whether or not it also holds other processors."""
+def slices(data, wanted):
+    """The part of a Mach-O file for one processor, whether or not it also holds others."""
     if data[:4] == b"\xcf\xfa\xed\xfe":
-        return data if struct.unpack_from("<I", data, 4)[0] == 0x0100000C else None
+        return data if struct.unpack_from("<I", data, 4)[0] == wanted else None
     for i in range(struct.unpack_from(">I", data, 4)[0]):
         cpu, _, offset, size, _ = struct.unpack_from(">5I", data, 8 + i * 20)
-        if cpu == 0x0100000C:
+        if cpu == wanted:
             return data[offset:offset + size]
     return None
 
 
-def check_signature(path):
-    """Apple Silicon starts only signed code. Recomputes every page hash of the embedded signature."""
-    code = slices(path.read_bytes())
+def check_signature(path, runtime):
+    """Apple Silicon starts only signed code; an Intel Mac also checks a signature that is there. Recomputes every page hash of the embedded signature."""
+    code = slices(path.read_bytes(), CPU[runtime])
     if code is None:
-        return "no arm64 code"
+        return "NO CODE for " + runtime
     offset = 32
     for _ in range(struct.unpack_from("<I", code, 16)[0]):
         command, size = struct.unpack_from("<2I", code, offset)
@@ -217,7 +218,7 @@ def build(runtime, base):
             if path.is_file():
                 with path.open("rb") as file:
                     if file.read(4) in MACHO:
-                        lines.append(f"  {path.name}: {check_signature(path)}")
+                        lines.append(f"  {path.name}: {check_signature(path, runtime)}")
     return "\n".join(lines)
 
 
