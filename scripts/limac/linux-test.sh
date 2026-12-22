@@ -34,7 +34,7 @@ fedora)
   case $PART in
     gnome) LIST="$LIST gnome-shell mutter python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet xdg-desktop-portal-kde kscreen" ;;
-    tests) LIST="$LIST nodejs nodejs-npm make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
+    tests) LIST="$LIST nodejs nodejs-npm perl make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
     x11) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
   esac
   # shellcheck disable=SC2086
