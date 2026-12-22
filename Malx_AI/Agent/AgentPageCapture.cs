@@ -18,9 +18,6 @@ namespace Malx_AI.Agent
                 throw new ArgumentException("Page screenshots require a file:///, http:// or https:// URL.");
             if (uri.IsFile)
             {
-                // The capture browser runs outside the sandbox and follows links and file: addresses on its own.
-                if (ConfinedFiles.Needed(scope))
-                    throw new ArgumentException("A local page cannot be rendered for a project folder on this system. Serve it from a local server and use its http address, or check the file another way.");
                 if (uri.IsUnc || !scope.Allows(uri.LocalPath))
                     throw new ArgumentException("The page is outside the selected local project scope.");
                 if (!File.Exists(uri.LocalPath))
@@ -32,6 +29,13 @@ namespace Malx_AI.Agent
         public static async Task<AgentScreenshot> CaptureAsync(string url, AgentScope scope, CancellationToken token)
         {
             Uri uri = ResolveUrl(url, scope);
+            // The capture browser runs outside the sandbox and follows links and file: addresses on its own.
+            using ConfinedPageServer? local = uri.IsFile && ConfinedFiles.Needed(scope) ? new ConfinedPageServer(scope) : null;
+            if (local != null)
+            {
+                AgentScreenshot shot = await CaptureOnceAsync(new Uri(local.Address(uri)), token).ConfigureAwait(false);
+                return shot with { Description = local.Shown(shot.Description) };
+            }
             try
             {
                 return await CaptureOnceAsync(uri, token).ConfigureAwait(false);
@@ -51,9 +55,9 @@ namespace Malx_AI.Agent
             DetectedBrowserInfo? browser = BrowserControlService.GetInstalledBrowserCandidates()
                 .FirstOrDefault(b => b.BrowserId is "edge" or "chrome" or "brave");
             if (browser == null)
-                throw new InvalidOperationException("Background page capture requires an installed Edge, Chrome or Brave browser. No visible browser was opened.");
+                throw new InvalidOperationException($"Background page capture requires an installed {AgentShellHost.ForSystem("Edge, Chrome or Brave", "Edge, Chrome, Chromium or Brave")} browser. No visible browser was opened.");
 
-            string work = Path.Combine(Path.GetTempPath(), "AxiomPageCapture", Guid.NewGuid().ToString("N"));
+            string work = Path.Combine(BrowserControlService.ScratchFolder(browser.ExecutablePath, "AxiomPageCapture"), Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
             string png = Path.Combine(work, "page.png");
             var start = new ProcessStartInfo(browser.ExecutablePath)
@@ -63,8 +67,8 @@ namespace Malx_AI.Agent
             };
             foreach (string arg in new[] { "--headless=new", "--no-first-run", "--no-default-browser-check",
                 "--disable-extensions", "--disable-background-networking", "--hide-scrollbars",
-                "--window-size=1280,900", "--virtual-time-budget=2000",
-                "--user-data-dir=" + Path.Combine(work, "profile"), "--screenshot=" + png, uri.AbsoluteUri })
+                "--window-size=1280,900", "--virtual-time-budget=2000" }.Concat(BrowserControlService.SystemSwitches)
+                .Append("--user-data-dir=" + Path.Combine(work, "profile")).Append("--screenshot=" + png).Append(uri.AbsoluteUri))
                 start.ArgumentList.Add(arg);
 
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
