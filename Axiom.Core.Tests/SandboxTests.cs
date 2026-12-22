@@ -558,6 +558,21 @@ public sealed class SandboxTests : IDisposable
         Assert.False(File.Exists(In("ran")));
     }
 
+    // An installer starts outside the sandbox, so off Windows nothing is started, whatever the file is called.
+    [Fact]
+    public async Task TheBrowserToolStartsNoInstaller()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Installers are a Windows feature.");
+        File.WriteAllText(In("setup.exe"), $"#!/bin/sh\necho x > '{Out("written")}'\n");
+        File.SetUnixFileMode(In("setup.exe"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var browser = new BrowserControlService(downloadOverride: (_, _, _) => Task.FromResult(0L));
+        AgentToolResult result = await browser.ExecuteAsync("install", "https://example.invalid/setup.exe", In("setup.exe"), _project,
+            null, TestContext.Current.CancellationToken);
+        Assert.False(result.Succeeded);
+        Thread.Sleep(500);
+        OutsideIsUntouched();
+    }
+
     [Fact]
     public void TheMacKeychainIsOutOfReach()
     {
