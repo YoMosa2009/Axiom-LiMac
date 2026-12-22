@@ -202,11 +202,14 @@ internal sealed class AtSpi : IDisposable
         if (await WindowNodeAsync(window).ConfigureAwait(false) is not { } root)
             return [];
         var controls = new List<Control>();
-        var queue = new Queue<Node>([root]);
+        // Some toolkits (GTK 4) answer screen coordinates relative to their window.
+        Area frame = await OrAsync(ExtentsAsync(root), default).ConfigureAwait(false);
+        (int shiftX, int shiftY) = frame is { X: 0, Y: 0, Width: > 0 } ? (window.Bounds.X, window.Bounds.Y) : (0, 0);
+        var queue = new Queue<(Node Node, bool InDocument)>([(root, false)]);
         var clock = Stopwatch.StartNew();
         for (int visited = 0; queue.Count > 0 && visited < MaxNodes && clock.Elapsed < Budget; visited++)
         {
-            Node node = queue.Dequeue();
+            (Node node, bool inDocument) = queue.Dequeue();
             ulong states = await OrAsync(StatesAsync(node), 0UL).ConfigureAwait(false);
             bool Has(int bit) => (states & 1UL << bit) != 0;
             uint role = await OrAsync(RoleAsync(node), 0u).ConfigureAwait(false);
@@ -214,7 +217,7 @@ internal sealed class AtSpi : IDisposable
             if (visited > 0 && !Has(25) && role is not (37 or 38))
                 continue;
             foreach (Node child in await OrAsync(ChildrenAsync(node), []).ConfigureAwait(false))
-                queue.Enqueue(child);
+                queue.Enqueue((child, inDocument || RoleName(role) == "Document"));
             if (visited == 0 || RoleName(role) is not { } name)
                 continue;
 
@@ -229,7 +232,8 @@ internal sealed class AtSpi : IDisposable
                 address = await OrAsync(OnAsync(node, "org.a11y.atspi.Document", "GetAttributeValue", static (Message m, object? _) => m.GetBodyReader().ReadString(), "s",
                     (ref MessageWriter w) => w.WriteString("DocURL")), "").ConfigureAwait(false);
             }
-            controls.Add(new Control(name, await OrAsync(NameAsync(node), "").ConfigureAwait(false), await OrAsync(ExtentsAsync(node), default).ConfigureAwait(false))
+            Area bounds = await OrAsync(ExtentsAsync(node), default).ConfigureAwait(false);
+            controls.Add(new Control(name, await OrAsync(NameAsync(node), "").ConfigureAwait(false), bounds with { X = bounds.X + shiftX, Y = bounds.Y + shiftY })
             {
                 Value = value,
                 Address = address,
@@ -240,6 +244,7 @@ internal sealed class AtSpi : IDisposable
                 Focused = Has(12),
                 Editable = Has(7),
                 Password = role == 40,
+                InDocument = inDocument,
                 Id = node.Bus + node.Path,
                 Handle = node,
             });

@@ -15,6 +15,7 @@ internal static unsafe class Native
     [StructLayout(LayoutKind.Sequential)] public struct Rect(double x, double y, double width, double height) { public double X = x, Y = y, Width = width, Height = height; }
 
     [DllImport(CF)] public static extern void CFRelease(nint value);
+    [DllImport(CF)] public static extern nint CFHash(nint value);
     [DllImport(CF)] public static extern nint CFRetain(nint value);
     [DllImport(CF)] public static extern nint CFStringCreateWithCharacters(nint allocator, char* characters, nint length);
     [DllImport(CF)] public static extern nint CFStringGetLength(nint text);

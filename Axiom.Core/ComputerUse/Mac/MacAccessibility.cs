@@ -136,17 +136,18 @@ internal sealed unsafe class MacAccessibility : IDisposable
         nint window = Window(title);
         if (window == 0)
             return controls;
-        var queue = new Queue<nint>([window]);
+        var queue = new Queue<(nint Element, bool InDocument)>([(window, false)]);
         var clock = Stopwatch.StartNew();
         for (int visited = 0; queue.Count > 0 && visited < MaxNodes && clock.Elapsed < Budget; visited++)
         {
-            nint element = queue.Dequeue();
+            (nint element, bool inDocument) = queue.Dequeue();
+            string rawRole = String(element, "AXRole");
             foreach (nint child in Elements(element, "AXChildren"))
-                queue.Enqueue(child);
+                queue.Enqueue((child, inDocument || rawRole == "AXWebArea"));
             if (visited == 0)
                 continue;
             string subrole = String(element, "AXSubrole");
-            if (RoleName(String(element, "AXRole"), subrole) is not { } role)
+            if (RoleName(rawRole, subrole) is not { } role)
                 continue;
 
             string name = String(element, "AXTitle");
@@ -174,7 +175,9 @@ internal sealed unsafe class MacAccessibility : IDisposable
                 Focused = Bool(element, "AXFocused") == true,
                 Editable = role == "Edit",
                 Password = password,
-                Id = element.ToString("x"),
+                InDocument = inDocument,
+                // The same control gives the same hash each time it is read.
+                Id = CFHash(element).ToString("x"),
                 Handle = element,
             });
         }

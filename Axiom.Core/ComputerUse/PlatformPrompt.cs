@@ -1,0 +1,26 @@
+namespace Axiom.Core.ComputerUse;
+
+/// <summary>The shared prompts speak of Windows. These are the sentences that differ on Linux and macOS.</summary>
+internal static class PlatformPrompt
+{
+    public static IReadOnlyList<(string Windows, string Here)> Replacements(bool mac) =>
+    [
+        ("You operate a real Windows desktop", mac ? "You operate a real macOS desktop" : "You operate a real Linux desktop"),
+        ("(example: Microsoft Edge, File Explorer, Notepad). Never click taskbar icons.",
+            mac ? "(example: Safari, Finder, TextEdit). Never click Dock icons." : "(example: Firefox, Files, Text Editor). Never click taskbar or dock icons."),
+        ("- Allowed launch keys: Win+S (Search), Win+E (Explorer), Win+I (Settings), Win+D (Desktop). Win+R and Win+X are blocked.",
+            "- Open apps only with type=open. " + (mac ? "Keys that quit apps or open Spotlight" : "The Super key and keys that open launchers")
+            + " are blocked, and terminals, password prompts and permission dialogs cannot be operated."),
+        ("key uses combos like Enter, Tab, Ctrl+S, Win+E, Alt+Tab.",
+            "key uses combos like Enter, Tab, Ctrl+S, Alt+Tab." + (mac ? " On this Mac, Ctrl in a combo presses Command." : "")),
+        ("\"text\":\"Microsoft Edge\"}}. Do not click the taskbar.", mac ? "\"text\":\"Safari\"}}. Do not click the Dock." : "\"text\":\"Firefox\"}}. Do not click the taskbar."),
+        (" through Search; foreground verification is pending.", "; foreground verification is pending."),
+    ];
+
+    public static string Adapt(string prompt, bool mac)
+    {
+        foreach ((string windows, string here) in Replacements(mac))
+            prompt = prompt.Replace(windows, here, StringComparison.Ordinal);
+        return prompt;
+    }
+}

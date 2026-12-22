@@ -80,6 +80,7 @@
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseMention.cs" Link="Shared\ComputerUse\ComputerUseMention.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseCapability.cs" Link="Shared\ComputerUse\ComputerUseCapability.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseActionParser.cs" Link="Shared\ComputerUse\ComputerUseActionParser.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseSessionController.cs" Link="Shared\ComputerUse\ComputerUseSessionController.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseSafety.cs" Link="Shared\ComputerUse\ComputerUseSafety.cs" />
     <Compile Include="..\Malx_AI\UpdateCheckService.cs" Link="Shared\UpdateCheckService.cs" />
     <Compile Include="..\Malx_AI\UpdateReleaseParser.cs" Link="Shared\UpdateReleaseParser.cs" />

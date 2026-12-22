@@ -37,6 +37,8 @@ public sealed record Control(string Role, string Name, Area Bounds)
     public bool? Checked { get; init; }
     public bool Focused { get; init; }
     public bool Password { get; init; }
+    /// <summary>Part of a web page, not of the browser around it.</summary>
+    public bool InDocument { get; init; }
     public bool Editable { get; init; }
     public string Id { get; init; } = "";
     /// <summary>The loaded address of a web document.</summary>
