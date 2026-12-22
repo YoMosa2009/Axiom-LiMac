@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Axiom.Core.ComputerUse;
 using Axiom.Core.ComputerUse.Wayland;
+using Axiom.Core.ComputerUse.X11;
 using Axiom.Core.Platform;
 using Axiom.Core.Tests;
 using Axiom.Core.Workplace;
@@ -93,6 +94,65 @@ public class WaylandFormatTests
         Assert.False(permission.IsRemembered);
         await permission.Forgotten;
         Assert.Null(secrets.Load(WaylandPermission.SecretName));
+    }
+}
+
+/// <summary>Which window gets the keys on a desktop that only AT-SPI describes; no bus is needed to decide it.</summary>
+public class WaylandFrontWindowTests
+{
+    private const int Editor = 4_200_001, Other = 4_200_002, Shell = 4_200_003;
+
+    private static AtSpi.TopLevel Window(string app, int process, string title, bool active) => new(app + title, app, title, process, active, true);
+
+    /// <param name="below">The programs in which something inside a window has the focus; a value of null: no answer.</param>
+    private static string? Front(Dictionary<int, bool?> below, bool? overview = false, bool locked = false, string shell = "gnome-shell",
+        bool editorActive = true, bool otherActive = false)
+    {
+        var windows = new AtSpiWindows(
+            () => [Window("gedit", Editor, "Notes", editorActive), Window("files", Other, "Home", otherActive), Window(shell, Shell, "Main stage", false)],
+            // The shell's own window (GNOME's stage) always says it has the focus.
+            (process, belowWindows) => below.TryGetValue(process, out bool? answer) ? answer : process == Shell && !belowWindows,
+            () => locked, () => overview);
+        return windows.Front()?.Title;
+    }
+
+    [Fact]
+    public void GnomesFocusedStageLeavesTheKeyboardWithTheActiveWindow()
+        => Assert.Equal("Notes", Front(new() { [Editor] = true }));
+
+    [Fact]
+    public void AnOpenOverviewIsTheShells()
+        => Assert.Equal("Main stage", Front(new() { [Editor] = true }, overview: true));
+
+    [Fact]
+    public void ARunDialogSearchBoxOrMenuIsTheShells()
+        => Assert.Equal("Main stage", Front(new() { [Editor] = true, [Shell] = true }));
+
+    [Fact]
+    public void WhatCannotBeToldIsNobodys()
+    {
+        Assert.Null(Front(new() { [Editor] = true }, overview: null));
+        Assert.Null(Front(new() { [Editor] = true, [Shell] = null }));
+        Assert.Null(Front(new() { [Editor] = null }));
+        Assert.Null(Front(new() { [Editor] = false })); // Says it is active, but nothing in it has the keyboard.
+        Assert.Null(Front(new() { [Editor] = true }, editorActive: false));
+        Assert.Null(Front(new() { [Editor] = true, [Other] = true }, otherActive: true));
+    }
+
+    [Fact]
+    public void ALockedScreenIsNobodys()
+        => Assert.Null(Front(new() { [Editor] = true }, locked: true));
+
+    [Fact]
+    public void OtherShellsAreReadAsBefore()
+        => Assert.Equal("Main stage", Front(new() { [Editor] = true }, shell: "plasmashell"));
+
+    [Fact]
+    public void ARefusedRemoteControlNamesGnomesSwitch()
+    {
+        Assert.Contains("Allow Remote Interaction", WaylandDesktop.NotAllowed("ubuntu:GNOME"));
+        Assert.DoesNotContain("Allow Remote Interaction", WaylandDesktop.NotAllowed("KDE"));
+        Assert.Contains("not allowed", WaylandDesktop.NotAllowed("KDE"));
     }
 }
 
@@ -364,6 +424,43 @@ public class WaylandTests : IDisposable
         await Assert.ThrowsAsync<ComputerUseRefusedException>(() => Input.TypeAsync("secret", default));
         Assert.Throws<ComputerUseRefusedException>(() => Input.Press("Enter"));
         Assert.Empty(_portal.Sent);
+    }
+
+    [Fact]
+    public async Task OnGnomeTheStageHavingTheFocusIsNotTheShellHavingTheKeyboard()
+    {
+        Start();
+        var shell = new FakeGnomeShell(_bus!);
+        _fakes.Add(shell);
+        _accessibility.Add("gedit", Editor, "Notes", active: true);
+        (FakeAccessibility.Node stage, _) = _accessibility.Add("gnome-shell", Shell, "Main stage", active: false);
+        stage.States |= FakeAccessibility.Focused; // As GNOME says whenever nothing inside the shell has the focus.
+        Assert.Null(await Prepare());
+
+        Assert.Equal("Notes", _desktop.FrontWindow()!.Title);
+        await Input.TypeAsync("a", default);
+        Assert.Equal(2, _portal.Sent.Count);
+
+        shell.OverviewActive = true;
+        await Assert.ThrowsAsync<ComputerUseRefusedException>(() => Input.TypeAsync("b", default));
+        Assert.Equal(2, _portal.Sent.Count);
+    }
+
+    [Fact]
+    public async Task ALateEndOfAnEarlierSessionDoesNotEndTheNextOne()
+    {
+        Start();
+        Assert.Null(await Prepare());
+        string first = _portal.Session;
+        _desktop.Finish();
+        Assert.Null(await Prepare());
+        Assert.NotEqual(first, _portal.Session);
+
+        _portal.EndSharing(first);
+        await Task.Delay(500);
+
+        Assert.False(_desktop.Lost.IsCancellationRequested);
+        Assert.Null(_desktop.Prepare());
     }
 
     private static FakeKWin.Window[] Plasma() =>

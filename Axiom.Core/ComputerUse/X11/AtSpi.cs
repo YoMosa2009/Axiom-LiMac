@@ -181,7 +181,8 @@ internal sealed class AtSpi : IDisposable
     /// Whether anything showing inside this program has the keyboard. Null when that could not be found out in time,
     /// which the caller must not read as no.
     /// </summary>
-    public bool? HasFocusInside(int process)
+    /// <param name="belowWindows">Count only what is inside its windows, not a window itself.</param>
+    public bool? HasFocusInside(int process, bool belowWindows = false)
     {
         try
         {
@@ -196,7 +197,8 @@ internal sealed class AtSpi : IDisposable
                         level.Add(app);
                 }
                 var clock = Stopwatch.StartNew();
-                for (int visited = 0; level.Count > 0; )
+                // Depth 0 is the program, 1 its windows.
+                for (int visited = 0, depth = 0; level.Count > 0; depth++)
                 {
                     if (visited > MaxNodes || clock.Elapsed > Budget)
                         return null;
@@ -210,7 +212,7 @@ internal sealed class AtSpi : IDisposable
                         return (Focused: showing && (states & 1UL << 12) != 0,
                             Children: descend ? await ChildrenAsync(node).ConfigureAwait(false) : []);
                     })).ConfigureAwait(false);
-                    if (next.Any(found => found.Focused))
+                    if ((!belowWindows || depth >= 2) && next.Any(found => found.Focused))
                         return true;
                     visited += level.Count;
                     level = next.SelectMany(found => found.Children).ToList();

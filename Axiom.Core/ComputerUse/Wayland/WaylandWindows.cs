@@ -55,12 +55,29 @@ internal static class WindowNames
 
 /// <summary>
 /// Any Wayland desktop with accessibility: programs say through AT-SPI which of their windows is active. No positions.
-/// GNOME Shell's own dialogs and search do not take that away from the window below, so the shell is asked as well.
+/// A shell's own dialogs and search may not take that away from the window below, so the shell is asked as well.
+///
+/// GNOME Shell's stage says it has the keyboard whenever nothing else inside the shell has it (mutter: a stage without a
+/// key focus is its own), also while an application's window gets the keys. So for GNOME only what has the focus inside
+/// the stage counts, and then the window below is taken only when the overview is known to be closed, one application
+/// window says it is active and something in that program has the focus.
 /// </summary>
-internal sealed class AtSpiWindows(AtSpi atSpi, Func<bool> locked) : IWaylandWindows
+internal sealed class AtSpiWindows : IWaylandWindows
 {
     private static readonly HashSet<string> Shells = new(StringComparer.OrdinalIgnoreCase) { "gnome-shell", "cinnamon", "budgie-wm", "plasmashell" };
     private readonly Dictionary<string, nint> _ids = [];
+    private readonly AtSpi? _atSpi;
+    private readonly Func<IReadOnlyList<AtSpi.TopLevel>?> _topLevels;
+    private readonly Func<int, bool, bool?> _focusInside;
+    private readonly Func<bool> _locked;
+    private readonly Func<bool?> _overview;
+
+    /// <param name="overview">Whether GNOME's overview is open; null when that cannot be told.</param>
+    public AtSpiWindows(AtSpi atSpi, Func<bool> locked, Func<bool?> overview) : this(atSpi.TopLevels, atSpi.HasFocusInside, locked, overview)
+        => _atSpi = atSpi;
+
+    internal AtSpiWindows(Func<IReadOnlyList<AtSpi.TopLevel>?> topLevels, Func<int, bool, bool?> focusInside, Func<bool> locked, Func<bool?> overview)
+        => (_topLevels, _focusInside, _locked, _overview) = (topLevels, focusInside, locked, overview);
 
     public bool Positions => false;
 
@@ -76,25 +93,41 @@ internal sealed class AtSpiWindows(AtSpi atSpi, Func<bool> locked) : IWaylandWin
     private static bool IsShell(DesktopWindow window) => window.Names.Any(Shells.Contains);
 
     public IReadOnlyList<DesktopWindow> Windows()
-        => (atSpi.TopLevels() ?? []).Where(frame => frame.Showing).OrderByDescending(frame => frame.Active)
+        => (_topLevels() ?? []).Where(frame => frame.Showing).OrderByDescending(frame => frame.Active)
             .Select(Describe).Where(window => !IsShell(window) && window.Title.Length > 0).Take(64).ToList();
 
     public DesktopWindow? Front()
     {
-        if (locked() || atSpi.TopLevels() is not { } frames)
+        if (_locked() || _topLevels() is not { } frames)
             return null;
         var described = frames.Select(frame => (Frame: frame, Window: Describe(frame))).ToList();
+        DesktopWindow? gnome = null;
         foreach (var shell in described.Where(found => IsShell(found.Window)).DistinctBy(found => found.Frame.ProcessId))
         {
-            switch (atSpi.HasFocusInside(shell.Frame.ProcessId))
+            bool isGnome = shell.Window.Names.Contains("gnome-shell", StringComparer.OrdinalIgnoreCase);
+            if (isGnome)
+                gnome = shell.Window;
+            switch (_focusInside(shell.Frame.ProcessId, isGnome))
             {
                 case true: return shell.Window; // The guard refuses typing into the shell.
                 case null: return null;
             }
         }
+        if (gnome != null)
+        {
+            // The overview starts a search with the first key, before anything in it has the focus.
+            switch (_overview())
+            {
+                case true: return gnome;
+                case null: return null;
+            }
+        }
         var active = described.Where(found => found.Frame.Active && found.Frame.Showing && !IsShell(found.Window)).ToList();
         // Two windows that both claim to be active: one of them is wrong, and which is not known.
-        return active.Count == 1 ? active[0].Window : null;
+        if (active.Count != 1)
+            return null;
+        // On GNOME a window's claim alone is not enough: something in it must have the keyboard.
+        return gnome == null || _focusInside(active[0].Frame.ProcessId, true) == true ? active[0].Window : null;
     }
 
     public DesktopWindow? At(int x, int y) => null;
@@ -111,6 +144,6 @@ internal sealed class AtSpiWindows(AtSpi atSpi, Func<bool> locked) : IWaylandWin
         return false;
     }
 
-    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => atSpi.Controls(window, new AtSpi.Origin(null));
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => _atSpi?.Controls(window, new AtSpi.Origin(null)) ?? [];
     public void Dispose() { }
 }
