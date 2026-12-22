@@ -96,6 +96,8 @@ public interface IDesktop : IScreenAndInput
     /// <summary>Key names of <see cref="Keys"/>.</summary>
     bool Key(string key, bool down);
     bool TypeCharacter(int rune);
+    /// <summary>Why <paramref name="text"/> cannot be typed whole, naming what would be lost; null when it can.</summary>
+    string? TypingRefusal(string text) => null;
     bool Activate(DesktopWindow window);
 
     IReadOnlyList<ScreenControl> Controls(DesktopWindow window);

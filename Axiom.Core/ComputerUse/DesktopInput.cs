@@ -156,6 +156,7 @@ internal sealed class DesktopInput(IDesktop desktop)
         if (string.IsNullOrEmpty(text))
             return;
         DesktopWindow target = Keyboard();
+        Allow(desktop.TypingRefusal(text));
         int typed = 0;
         foreach (System.Text.Rune rune in text.EnumerateRunes())
         {
