@@ -1,0 +1,288 @@
+using System.Diagnostics;
+using Tmds.DBus.Protocol;
+
+namespace Axiom.Core.ComputerUse.X11;
+
+/// <summary>Reads a program's controls over AT-SPI, the accessibility bus of Linux desktops.</summary>
+internal sealed class AtSpi : IDisposable
+{
+    private const string Accessible = "org.a11y.atspi.Accessible", Registry = "org.a11y.atspi.Registry", RootPath = "/org/a11y/atspi/accessible/root";
+    private const int MaxNodes = 1500, MaxChildren = 400;
+    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(3), CallLimit = TimeSpan.FromSeconds(1);
+
+    private sealed record Node(string Bus, string Path);
+
+    private DBusConnection? _bus;
+
+    public void Dispose() => _bus?.Dispose();
+
+    // ── Calls ──────────────────────────────────────────────────────────
+    // The callers block the UI thread, so the work runs on the thread pool and every call has a time limit.
+
+    private static T Wait<T>(Func<Task<T>> call) => Task.Run(call).WaitAsync(TimeSpan.FromSeconds(6)).GetAwaiter().GetResult();
+
+    private async Task<DBusConnection?> ConnectAsync()
+    {
+        if (_bus != null)
+            return _bus;
+        if (DBusAddress.Session is not { } session)
+            return null;
+        string address;
+        using (var sessionBus = new DBusConnection(session))
+        {
+            await sessionBus.ConnectAsync().AsTask().WaitAsync(CallLimit).ConfigureAwait(false);
+            address = await CallAsync(sessionBus, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", null, null,
+                static (Message m, object? _) => m.GetBodyReader().ReadString()).ConfigureAwait(false);
+        }
+        var bus = new DBusConnection(address);
+        await bus.ConnectAsync().AsTask().WaitAsync(CallLimit).ConfigureAwait(false);
+        return _bus = bus;
+    }
+
+    private delegate void Body(ref MessageWriter writer);
+
+    private static async Task<T> CallAsync<T>(DBusConnection bus, string destination, string path, string face, string member,
+        string? signature, Body? body, MessageValueReader<T> read)
+    {
+        MessageBuffer Message()
+        {
+            MessageWriter writer = bus.GetMessageWriter();
+            writer.WriteMethodCallHeader(destination, path, face, member, signature);
+            body?.Invoke(ref writer);
+            MessageBuffer buffer = writer.CreateMessage();
+            writer.Dispose();
+            return buffer;
+        }
+        return await bus.CallMethodAsync(Message(), read, null).WaitAsync(CallLimit).ConfigureAwait(false);
+    }
+
+    private Task<T> OnAsync<T>(Node node, string face, string member, MessageValueReader<T> read, string? signature = null, Body? body = null)
+        => CallAsync(_bus!, node.Bus, node.Path, face, member, signature, body, read);
+
+    private static List<Node> ReadNodes(Message m, object? _)
+    {
+        Reader reader = m.GetBodyReader();
+        var nodes = new List<Node>();
+        ArrayEnd end = reader.ReadArrayStart(DBusType.Struct);
+        while (reader.HasNext(end) && nodes.Count < MaxChildren)
+        {
+            reader.AlignStruct();
+            nodes.Add(new Node(reader.ReadString(), reader.ReadObjectPath().ToString()));
+        }
+        return nodes;
+    }
+
+    private Task<List<Node>> ChildrenAsync(Node node) => OnAsync(node, Accessible, "GetChildren", ReadNodes);
+
+    private Task<uint> RoleAsync(Node node) => OnAsync(node, Accessible, "GetRole", static (Message m, object? _) => m.GetBodyReader().ReadUInt32());
+
+    private Task<ulong> StatesAsync(Node node) => OnAsync(node, Accessible, "GetState", static (Message m, object? _) =>
+    {
+        Reader reader = m.GetBodyReader();
+        uint[] words = reader.ReadArrayOfUInt32();
+        return (words.Length > 0 ? words[0] : 0UL) | (words.Length > 1 ? (ulong)words[1] << 32 : 0);
+    });
+
+    private Task<string> NameAsync(Node node) => OnAsync(node, "org.freedesktop.DBus.Properties", "Get",
+        static (Message m, object? _) => m.GetBodyReader().ReadVariantValue().GetString(), "ss", (ref MessageWriter w) =>
+        {
+            w.WriteString(Accessible);
+            w.WriteString("Name");
+        });
+
+    private Task<Area> ExtentsAsync(Node node) => OnAsync(node, "org.a11y.atspi.Component", "GetExtents", static (Message m, object? _) =>
+    {
+        Reader reader = m.GetBodyReader();
+        reader.AlignStruct();
+        return new Area(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
+    }, "u", (ref MessageWriter w) => w.WriteUInt32(0)); // screen coordinates
+
+    private static async Task<T> OrAsync<T>(Task<T> call, T otherwise)
+    {
+        // A control that will not answer one question is still usable.
+        try { return await call.ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return otherwise; }
+    }
+
+    // ── Finding the window ─────────────────────────────────────────────
+
+    private async Task<Node?> WindowNodeAsync(DesktopWindow window)
+    {
+        if (await ConnectAsync().ConfigureAwait(false) == null || window.ProcessId <= 0)
+            return null;
+        foreach (Node app in await ChildrenAsync(new Node(Registry, RootPath)).ConfigureAwait(false))
+        {
+            uint process = await OrAsync(CallAsync(_bus!, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+                "s", (ref MessageWriter w) => w.WriteString(app.Bus), static (Message m, object? _) => m.GetBodyReader().ReadUInt32()), 0u).ConfigureAwait(false);
+            if (process != window.ProcessId)
+                continue;
+            List<Node> frames = await OrAsync(ChildrenAsync(app), []).ConfigureAwait(false);
+            Node? active = null, named = null;
+            foreach (Node frame in frames)
+            {
+                if (window.Title.Length > 0 && await OrAsync(NameAsync(frame), "").ConfigureAwait(false) == window.Title)
+                    named ??= frame;
+                if ((await OrAsync(StatesAsync(frame), 0UL).ConfigureAwait(false) & 1UL << 1) != 0)
+                    active ??= frame;
+            }
+            return named ?? active ?? (frames.Count == 1 ? frames[0] : null);
+        }
+        return null;
+    }
+
+    // ── What the desktop asks for ──────────────────────────────────────
+
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window)
+    {
+        try { return Wait(() => WalkAsync(window)); }
+        // Accessibility is optional: a screenshot-only turn must stay usable.
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return []; }
+    }
+
+    public FocusKind Focus(DesktopWindow window)
+    {
+        try
+        {
+            return Wait(async () =>
+            {
+                if (await WindowNodeAsync(window).ConfigureAwait(false) is not { } root)
+                    return FocusKind.Unknown;
+                var queue = new Queue<Node>([root]);
+                var clock = Stopwatch.StartNew();
+                for (int visited = 0; queue.Count > 0 && visited < MaxNodes && clock.Elapsed < Budget; visited++)
+                {
+                    Node node = queue.Dequeue();
+                    ulong states = await OrAsync(StatesAsync(node), 0UL).ConfigureAwait(false);
+                    if (visited > 0 && (states & 1UL << 25) == 0)
+                        continue;
+                    if ((states & 1UL << 12) != 0)
+                    {
+                        uint role = await OrAsync(RoleAsync(node), 0u).ConfigureAwait(false);
+                        string name = await OrAsync(NameAsync(node), "").ConfigureAwait(false);
+                        if (role == 40)
+                            return FocusKind.Password;
+                        if (role == 60 || name.StartsWith("Terminal input", StringComparison.OrdinalIgnoreCase))
+                            return FocusKind.Terminal;
+                        // A window or document says it has the focus before the control inside it does.
+                        if (role is not (23 or 69 or 16 or 82 or 95 or 39 or 85))
+                            return role == 0 ? FocusKind.Unknown : FocusKind.Normal;
+                    }
+                    foreach (Node child in await OrAsync(ChildrenAsync(node), []).ConfigureAwait(false))
+                        queue.Enqueue(child);
+                }
+                return FocusKind.Unknown;
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return FocusKind.Unknown; }
+    }
+
+    private static string? RoleName(uint role) => role switch
+    {
+        43 or 62 or 129 => "Button",
+        7 or 8 => "CheckBox",
+        44 or 45 => "RadioButton",
+        33 or 35 => "MenuItem",
+        37 => "TabItem",
+        32 => "ListItem",
+        91 => "TreeItem",
+        11 => "ComboBox",
+        40 or 61 or 77 or 79 => "Edit",
+        88 => "Hyperlink",
+        39 or 99 => "Group",
+        49 or 68 => "Pane",
+        82 or >= 92 and <= 96 => "Document",
+        6 or 18 => "Custom",
+        27 => "Image",
+        29 or 83 or 116 => "Text",
+        _ => null,
+    };
+
+    private async Task<IReadOnlyList<ScreenControl>> WalkAsync(DesktopWindow window)
+    {
+        if (await WindowNodeAsync(window).ConfigureAwait(false) is not { } root)
+            return [];
+        var controls = new List<ScreenControl>();
+        // Some toolkits (GTK 4) answer screen coordinates relative to their window.
+        Area frame = await OrAsync(ExtentsAsync(root), default).ConfigureAwait(false);
+        (int shiftX, int shiftY) = frame is { X: 0, Y: 0, Width: > 0 } ? (window.Bounds.X, window.Bounds.Y) : (0, 0);
+        var queue = new Queue<(Node Node, bool InDocument)>([(root, false)]);
+        var clock = Stopwatch.StartNew();
+        for (int visited = 0; queue.Count > 0 && visited < MaxNodes && clock.Elapsed < Budget; visited++)
+        {
+            (Node node, bool inDocument) = queue.Dequeue();
+            ulong states = await OrAsync(StatesAsync(node), 0UL).ConfigureAwait(false);
+            bool Has(int bit) => (states & 1UL << bit) != 0;
+            uint role = await OrAsync(RoleAsync(node), 0u).ConfigureAwait(false);
+            // What is not showing has no showing children, except tabs, which are counted even when scrolled away.
+            if (visited > 0 && !Has(25) && role is not (37 or 38))
+                continue;
+            foreach (Node child in await OrAsync(ChildrenAsync(node), []).ConfigureAwait(false))
+                queue.Enqueue((child, inDocument || RoleName(role) == "Document"));
+            if (visited == 0 || RoleName(role) is not { } name)
+                continue;
+
+            string value = "", address = "";
+            if (name == "Edit" && role != 40)
+            {
+                value = await OrAsync(OnAsync(node, "org.a11y.atspi.Text", "GetText", static (Message m, object? _) => m.GetBodyReader().ReadString(), "ii",
+                    (ref MessageWriter w) => { w.WriteInt32(0); w.WriteInt32(-1); }), "").ConfigureAwait(false);
+            }
+            if (name == "Document")
+            {
+                address = await OrAsync(OnAsync(node, "org.a11y.atspi.Document", "GetAttributeValue", static (Message m, object? _) => m.GetBodyReader().ReadString(), "s",
+                    (ref MessageWriter w) => w.WriteString("DocURL")), "").ConfigureAwait(false);
+            }
+            Area bounds = await OrAsync(ExtentsAsync(node), default).ConfigureAwait(false);
+            controls.Add(new ScreenControl(name, await OrAsync(NameAsync(node), "").ConfigureAwait(false), bounds with { X = bounds.X + shiftX, Y = bounds.Y + shiftY })
+            {
+                Value = value,
+                Address = address,
+                Enabled = Has(8) || Has(24),
+                Showing = Has(25),
+                Selected = name is "TabItem" or "ListItem" or "TreeItem" or "RadioButton" ? Has(23) || Has(4) : null,
+                Checked = name == "CheckBox" || role == 62 ? Has(4) || Has(20) : null,
+                Focused = Has(12),
+                Editable = Has(7),
+                Password = role == 40,
+                InDocument = inDocument,
+                Id = node.Bus + node.Path,
+                Handle = node,
+            });
+        }
+        return controls;
+    }
+
+    public bool Invoke(ScreenControl control)
+    {
+        if (control.Handle is not Node node || _bus == null)
+            return false;
+        try { return Wait(() => OnAsync(node, "org.a11y.atspi.Action", "DoAction", static (Message m, object? _) => m.GetBodyReader().ReadBool(), "i", (ref MessageWriter w) => w.WriteInt32(0))); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+    }
+
+    public bool SetValue(ScreenControl control, string value)
+    {
+        if (control.Handle is not Node node || _bus == null || control.Password || !control.Editable)
+            return false;
+        try
+        {
+            return Wait(async () =>
+            {
+                if (!await OnAsync(node, "org.a11y.atspi.EditableText", "SetTextContents", static (Message m, object? _) => m.GetBodyReader().ReadBool(), "s",
+                        (ref MessageWriter w) => w.WriteString(value)).ConfigureAwait(false))
+                    return false;
+                // Browsers report the new text a moment later.
+                for (int attempt = 0; attempt < 10; attempt++)
+                {
+                    string now = await OnAsync(node, "org.a11y.atspi.Text", "GetText", static (Message m, object? _) => m.GetBodyReader().ReadString(), "ii",
+                        (ref MessageWriter w) => { w.WriteInt32(0); w.WriteInt32(-1); }).ConfigureAwait(false);
+                    if (now == value)
+                        return true;
+                    await Task.Delay(100).ConfigureAwait(false);
+                }
+                return false;
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+    }
+}

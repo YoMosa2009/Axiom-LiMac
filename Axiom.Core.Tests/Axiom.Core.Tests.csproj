@@ -16,6 +16,10 @@
     <ProjectReference Include="..\Axiom.Core\Axiom.Core.csproj" />
     <Compile Include="..\Malx_AI.Tests\DocumentRetrieverTests.cs" Link="Windows\DocumentRetrieverTests.cs" />
   </ItemGroup>
+  <!-- The Windows app's own Computer Use tests, run here against the same source files. -->
+  <ItemGroup>
+    <Compile Include="..\Malx_AI.Tests\ComputerUse*Tests.cs;..\Malx_AI.Tests\BrowserActionRiskTests.cs" Link="Shared\%(Filename).cs" />
+  </ItemGroup>
   <!-- Native llama.cpp for local models: CPU everywhere (Metal is inside the macOS arm64 build), Vulkan on Linux x64.
        Windows ships CUDA 12; its Linux build is a 194 MB download for every user, Vulkan is 19 MB and also drives AMD cards.
        The Vulkan package's build file copies its Linux files into any other system's build, hence the condition. -->

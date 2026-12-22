@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Malx_AI.ComputerUse
 {
-    internal static class ComputerUseSafety
+    internal static partial class ComputerUseSafety
     {
         private static readonly string[] HighRiskPhrases =
         [
@@ -31,6 +31,7 @@ namespace Malx_AI.ComputerUse
             string haystack = $"{action.Text} {action.Keys} {action.Summary} {action.Explanation}".ToLowerInvariant();
             bool highRiskText = HighRiskPhrases.Any(phrase => haystack.Contains(phrase, StringComparison.Ordinal));
             bool elevatedText = ElevatedPhrases.Any(phrase => haystack.Contains(phrase, StringComparison.Ordinal));
+            PlatformRisk(haystack, ref highRiskText, ref elevatedText);
             bool dangerousKeys = DangerousHotkeyRegex.IsMatch(action.Keys ?? string.Empty)
                 || DangerousHotkeyRegex.IsMatch(haystack);
 
@@ -64,6 +65,9 @@ namespace Malx_AI.ComputerUse
                         : FirstNonEmpty(model.Reason, reason)
             };
         }
+
+        /// <summary>Linux and macOS add their own names here (Axiom.Core). Absent on Windows.</summary>
+        static partial void PlatformRisk(string haystack, ref bool highRisk, ref bool elevated);
 
         public static string BuildRefusalObservation(ComputerUseAction action, ComputerUseSafetyVerdict verdict)
         {
