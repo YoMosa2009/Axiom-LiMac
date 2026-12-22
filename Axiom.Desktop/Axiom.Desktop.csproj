@@ -26,6 +26,11 @@
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <ProjectReference Include="..\Axiom.Core\Axiom.Core.csproj" />
   </ItemGroup>
+  <!-- Test builds only, to compare: Avalonia's native Wayland backend (MIT, experimental). Users get X11, through XWayland
+       on a Wayland desktop. -->
+  <ItemGroup Condition="'$(DevScript)' == 'true'">
+    <PackageReference Include="Avalonia.Wayland" Version="12.2.2" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Axiom.Core.Tests" />
     <AvaloniaResource Include="..\Malx_AI\Assets\Fonts\Geist-*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />

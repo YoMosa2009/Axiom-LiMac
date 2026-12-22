@@ -1,7 +1,9 @@
 #if DEV_SCRIPT
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Axiom.Desktop.Views;
@@ -331,9 +333,52 @@ internal static class DevScript
             case "canvasraw": // mode file: a page straight into a Canvas web view, for the attack test.
                 string[] raw = argument.Split(' ', 2);
                 return await CanvasAttackAsync(window, raw[0], raw[1]);
+            case "env": // Which windowing system, scale and web engine are really in use.
+                return Environment_(window);
+            case "secrets":
+                return window.Session.Platform.Secrets.Status;
+            case "host": // Something the test runner does from outside: it reads host.want and removes it when done.
+                return await HostAsync(argument);
+            case "drop": // A file dragged from another X11 program onto the middle of the message box (the runner does the dragging).
+                Control composer = window.FindControl<Control>("Composer")!;
+                Avalonia.PixelPoint middle = composer.PointToScreen(new Avalonia.Point(composer.Bounds.Width / 2, composer.Bounds.Height / 2));
+                return await HostAsync($"drop {middle.X} {middle.Y} {argument}");
+            case "input":
+                return window.FindControl<TextBox>("Input")!.Text;
+            case "files":
+                return window.Session.Chats.Current.AttachedDocuments.Count + " files, tray " + window.FindControl<WrapPanel>("Tray")!.Children.Count
+                    + " " + string.Join(" ", window.Session.Chats.Current.AttachedDocuments.Select(file => file.Name));
+            case "copy": // Text into the clipboard, as the app's Copy buttons do.
+                await window.Clipboard!.SetTextAsync(argument);
+                return argument;
+            case "clipboard":
+                return await window.Clipboard!.TryGetTextAsync() ?? "(no text)";
+            case "pick": // Presses the attach button and does not wait: a file dialog stays open.
+                window.FindControl<Button>("AttachButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                return "pressed";
+            case "notify": // Straight to the system's notification service, whether or not the window is in front.
+                return "sent=" + await Task.Run(() => window.Session.Platform.Notifier.Notify(argument, "From a test run.", () => Say("notification clicked")));
+            case "windowstate": // maximized | fullscreen | minimized | normal
+                window.WindowState = Enum.Parse<Avalonia.Controls.WindowState>(argument, ignoreCase: true);
+                await Task.Delay(1000);
+                return $"{window.WindowState} {window.Bounds.Width:F0}x{window.Bounds.Height:F0}";
             default:
                 return "unknown command";
         }
+    }
+
+    private static string Environment_(MainWindow window)
+    {
+        string screens = string.Join(" ", window.Screens.All.Select(screen => $"{screen.Bounds.Width}x{screen.Bounds.Height}@{screen.Scaling:0.###}"));
+        return $"window={window.TryGetPlatformHandle()?.HandleDescriptor ?? "none"} scaling={window.RenderScaling:0.###} size={window.ClientSize.Width:F0}x{window.ClientSize.Height:F0} "
+            + $"screens=[{screens}] transcript={window.Transcript?.EngineName ?? "none"} ready={window.Transcript?.IsReady}";
+    }
+
+    private static async Task<string> HostAsync(string request)
+    {
+        string file = Path.Combine(AppDataPaths.Root, "host.want");
+        await File.WriteAllTextAsync(file, request);
+        return request + " -> " + await UntilAsync(() => !File.Exists(file), 60);
     }
 
     private static async Task<string> ComposeAsync(TextBox input, string text)
@@ -489,10 +534,14 @@ internal static class DevScript
         return $"open={canvas.IsOpen} width={canvas.Bounds.Width:F0} kind={canvas.Artifact.Kind} status={canvas.StatusLine} refusal={canvas.Refusal ?? "none"}";
     }
 
-    /// <summary>AXIOM_DEV_ENGINE=gtk makes Linux use WebKitGTK although WPE WebKit is there.</summary>
+    /// <summary>AXIOM_DEV_ENGINE=gtk makes Linux use WebKitGTK although WPE WebKit is there; gtkoffscreen also has it draw
+    /// into Axiom's own window instead of a child window of its own.</summary>
     internal static void ChooseEngine(Avalonia.Controls.WebViewEnvironmentRequestedEventArgs e)
     {
-        if (e is Avalonia.Platform.LinuxWpeWebViewEnvironmentRequestedEventArgs wpe && Environment.GetEnvironmentVariable("AXIOM_DEV_ENGINE") == "gtk")
+        string? engine = Environment.GetEnvironmentVariable("AXIOM_DEV_ENGINE");
+        if (e is Avalonia.Platform.GtkWebViewEnvironmentRequestedEventArgs gtk && engine == "gtkoffscreen")
+            gtk.ExperimentalOffscreen = true;
+        if (e is Avalonia.Platform.LinuxWpeWebViewEnvironmentRequestedEventArgs wpe && engine is "gtk" or "gtkoffscreen")
 #pragma warning disable CS0618 // Test builds only; the replacement is set on the control, not here.
             wpe.PreferWebKitGtkInstead = true;
 #pragma warning restore CS0618

@@ -1,0 +1,393 @@
+#!/bin/sh
+# The part of linux-test.sh that runs as an ordinary user.
+#   linux-session.sh tests|gnome|kde|x11 OUTDIR            every step of a part
+#   linux-session.sh one tests|gnome|kde|x11 OUTDIR SCALE  inside one message bus: a desktop at one scale
+PART=$1 OUT=$2
+[ "$1" = one ] && { PART=$2 OUT=$3 SCALE=$4; }
+HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1
+report() { echo "$1 $2: $3" | tee -a "$OUT/report.txt"; } # PASS|FAIL|SKIP|INFO name detail
+KEY=test-key-not-real-123
+MODEL=http://127.0.0.1:18080/v1
+PHRASE="The weather today is sunny and warm."
+
+# ── Core tests ─────────────────────────────────────────────────────────
+core_tests() {
+  TESTS=$REPO/.cache/tests-linux
+  [ -e "$TESTS/Axiom.Core.Tests" ] || { report FAIL core-tests "the published tests are not there"; return; }
+  chmod +x "$TESTS/Axiom.Core.Tests"
+  # A recording for the speech engine's test, made by a speech synthesiser, not by a person.
+  espeak-ng -w "$HOME/spoken.wav" "$PHRASE" && python3 "$HERE/linux-desktop.py" resample "$HOME/spoken.wav" "$HOME/spoken16.wav" &&
+    export AXIOM_SPEECH_WAV="$HOME/spoken16.wav"
+  tar xzf "$REPO"/.out/Axiom-v1.18.0.1-linux-x64.tar.gz -C "$HOME" Axiom/Assets/SpeechModels && export AXIOM_SPEECH_MODELS="$HOME/Axiom/Assets/SpeechModels"
+  printf '\n' | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1
+  timeout 600 "$TESTS/Axiom.Core.Tests" > "$OUT/core-tests.txt" 2>&1; CODE=$?
+  SUMMARY=$(grep -E 'Total: ' "$OUT/core-tests.txt" | tail -1 | tr -s ' ')
+  if [ $CODE = 0 ]; then report PASS core-tests "as user $(id -u): $SUMMARY"; else report FAIL core-tests "exit $CODE as user $(id -u): $SUMMARY"; fi
+  grep -E '\[FAIL\]' "$OUT/core-tests.txt" | head -40
+}
+
+# ── The desktop ────────────────────────────────────────────────────────
+start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
+  FACTOR=$(awk "BEGIN { print $SCALE / 100 }")
+  case $PART in
+  gnome)
+    gsettings set org.gnome.shell welcome-dialog-last-shown-version '9999'
+    gsettings set org.gnome.desktop.notifications show-banners true
+    [ "$SCALE" = 125 ] && gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffer']"
+    EXTENSIONS=$(ls /usr/share/gnome-shell/extensions 2> /dev/null | grep -i appindicator | head -1)
+    [ -n "$EXTENSIONS" ] && gsettings set org.gnome.shell enabled-extensions "['$EXTENSIONS']"
+    report INFO "$SCALE/tray-extension" "${EXTENSIONS:-none}"
+    for FLAGS in "--headless --wayland --unsafe-mode" "--headless --unsafe-mode" "--headless"; do
+      # shellcheck disable=SC2086
+      gnome-shell $FLAGS --wayland-display=wayland-test --virtual-monitor 1920x1080 > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+      wait_for "[ -S $XDG_RUNTIME_DIR/wayland-test ]" 40 && kill -0 $COMPOSITOR 2> /dev/null && break
+      kill $COMPOSITOR 2> /dev/null; sleep 2; report INFO "$SCALE/gnome-shell" "did not start with $FLAGS: $(tail -2 "$LOG/compositor.txt" | tr '\n' ' ')"
+    done
+    export WAYLAND_DISPLAY=wayland-test
+    wait_for "gdbus introspect --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig" 30
+    wait_for "ls /tmp/.X11-unix/X*" 20
+    export DISPLAY=":$(ls /tmp/.X11-unix | sed -n 's/^X//p' | head -1)"
+    export XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2> /dev/null | head -1)"
+    sleep 3
+    [ "$SCALE" = 100 ] || python3 "$HERE/linux-desktop.py" scale "$FACTOR" > "$LOG/scale.txt" 2>&1
+    for DAEMON in /usr/libexec/gsd-xsettings /usr/lib/gnome-settings-daemon/gsd-xsettings; do # Tells X11 programs the scale.
+      [ -x $DAEMON ] && { $DAEMON > "$LOG/gsd-xsettings.txt" 2>&1 & break; }
+    done
+    hide_overview ;;
+  kde)
+    mkdir -p "$HOME/.config"
+    printf '[Wallet]\nEnabled=true\nFirst Use=false\n[org.freedesktop.secrets]\napiEnabled=true\n' > "$HOME/.config/kwalletrc"
+    printf '#!/bin/sh\nenv | grep -E "^(DISPLAY|XAUTHORITY)=" > %s\nsleep 100000\n' "$LOG/xenv" > "$HOME/xenv.sh"; chmod +x "$HOME/xenv.sh"
+    export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
+    kwin_wayland --virtual --socket wayland-test --width 1920 --height 1080 --scale "$FACTOR" --xwayland --no-lockscreen "$HOME/xenv.sh" \
+      > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+    wait_for "[ -s $LOG/xenv ]" 40
+    export WAYLAND_DISPLAY=wayland-test
+    # shellcheck disable=SC2046
+    [ -s "$LOG/xenv" ] && export $(cat "$LOG/xenv") ;;
+  x11)
+    Xvfb :99 -screen 0 1920x1080x24 > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
+    export DISPLAY=:99; wait_for "xdpyinfo" 20
+    echo "Xft.dpi: $((96 * SCALE / 100))" | xrdb -merge
+    openbox > "$LOG/openbox.txt" 2>&1 & ;;
+  esac
+  kill -0 $COMPOSITOR 2> /dev/null
+}
+
+hide_overview() { # GNOME starts in the Activities overview.
+  [ "$PART" = gnome ] && gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval 'Main.overview.hide()' > /dev/null 2>&1
+}
+
+wait_for() { N=0; while [ $N -lt "$2" ]; do sh -c "$1" > /dev/null 2>&1 && return 0; sleep 1; N=$((N + 1)); done; return 1; }
+
+services() {
+  dbus-update-activation-environment --all > /dev/null 2>&1
+  case $PART in
+  kde)
+    for D in kded6 kded5; do command -v $D > /dev/null && { $D > "$LOG/kded.txt" 2>&1 & break; }; done
+    command -v kcminit > /dev/null && { timeout 20 kcminit > "$LOG/kcminit.txt" 2>&1 & }
+    plasmashell > "$LOG/plasmashell.txt" 2>&1 & # The real panel, tray and notifications.
+    for D in kwalletd6 kwalletd5; do command -v $D > /dev/null && { $D > "$LOG/kwallet.txt" 2>&1 & report INFO "$SCALE/keyring" "$D"; break; }; done
+    sleep 8 ;;
+  *)
+    printf '\n' | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1; report INFO "$SCALE/keyring" "gnome-keyring, unlocked" ;;
+  esac
+  [ "$PART" = x11 ] && ! command -v notify-send > /dev/null && report INFO "$SCALE/notify" "no notify-send"
+  # Sound without a sound card: what is played into "speak" arrives at the default microphone.
+  pipewire > "$LOG/pipewire.txt" 2>&1 & sleep 1
+  wireplumber > "$LOG/wireplumber.txt" 2>&1 & sleep 1
+  pipewire-pulse > "$LOG/pipewire-pulse.txt" 2>&1 &
+  wait_for "pactl info" 15
+  pactl load-module module-null-sink sink_name=speak > /dev/null 2>&1
+  pactl load-module module-remap-source source_name=virtmic master=speak.monitor > /dev/null 2>&1
+  pactl set-default-source virtmic > /dev/null 2>&1
+  { pactl info; pactl list short sources; } > "$LOG/sound.txt" 2>&1
+  dbus-monitor --session "interface='org.freedesktop.portal.FileChooser'" "interface='org.freedesktop.Notifications'" > "$LOG/dbus.txt" 2>&1 &
+  { echo "xrdb:"; xrdb -query; echo "X screen:"; xdpyinfo | grep -E 'dimensions|resolution'; } > "$LOG/x.txt" 2>&1
+}
+
+# ── One start of the app ───────────────────────────────────────────────
+host_action() { # What the app's test script asks to be done from outside.
+  read -r ACTION ARGS < "$DATA/host.want"
+  case $ACTION in
+    clip-text) if [ "$PART" = x11 ]; then printf 'Text from outside' | timeout 5 xclip -selection clipboard -i > /dev/null 2>&1
+               else printf 'Text from outside' | timeout 5 wl-copy > /dev/null 2>&1; fi; echo "clip-text $?" ;;
+    clip-image) if [ "$PART" = x11 ]; then timeout 5 xclip -selection clipboard -t image/png -i "$ARGS" > /dev/null 2>&1
+               else timeout 5 wl-copy --type image/png < "$ARGS" > /dev/null 2>&1; fi; echo "clip-image $?" ;;
+    clip-read) if [ "$PART" = x11 ]; then GOT=$(timeout 5 xclip -selection clipboard -o 2>&1); else GOT=$(timeout 5 wl-paste --no-newline 2>&1); fi
+               echo "clip-read [$GOT]" ;;
+    drop) # shellcheck disable=SC2086
+          timeout 20 python3 "$HERE/linux-desktop.py" drop $ARGS 2>&1 ;;
+    speak) timeout 15 paplay --device=speak "$HOME/spoken.wav" 2>&1; echo "speak $?" ;;
+    tray) echo "tray items: $(gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher \
+            --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems 2>&1)" ;;
+    notify-owner) echo "notification service: $(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+            --method org.freedesktop.DBus.NameHasOwner org.freedesktop.Notifications 2>&1)" ;;
+  esac >> "$CASE/host.txt"
+  rm -f "$DATA/host.want"
+}
+
+run_app() { # SECONDS SCRIPT VARIABLE=value...
+  LIMIT=$1 SCRIPT=$2; shift 2
+  hide_overview; : > "$DATA/dev.log"
+  env "$@" AXIOM_DATA_DIR="$DATA" AXIOM_DEV_SCRIPT="$SCRIPT" AXIOM_UPDATE_FEED=http://127.0.0.1:9/none "$APP/Axiom" >> "$CASE/output.txt" 2>&1 & PID=$!
+  END=$(($(date +%s) + LIMIT))
+  while kill -0 $PID 2> /dev/null; do
+    for WANT in "$CASE"/*.want; do
+      [ -e "$WANT" ] || continue
+      python3 "$HERE/linux-desktop.py" shot "$PART" "${WANT%.want}" >> "$CASE/host.txt" 2>&1; rm -f "$WANT"
+    done
+    [ -s "$DATA/host.want" ] && host_action
+    [ "$(date +%s)" -lt $END ] || { echo "KILLED after $LIMIT s" >> "$CASE/output.txt"; kill -9 $PID; }
+    sleep 0.3
+  done
+  wait $PID; echo "exit $?" >> "$CASE/output.txt"
+  cat "$DATA/dev.log" >> "$CASE/dev.log"
+}
+
+check() { # NAME PATTERN: a line the app's test log must hold.
+  if LINE=$(grep -m1 -- "$2" "$CASE/dev.log"); then report PASS "$NAME/$1" "$(echo "$LINE" | cut -c1-240)"
+  else report FAIL "$NAME/$1" "no line with '$2'; last: $(tail -1 "$CASE/dev.log" | cut -c1-200)"; fi
+}
+drawn() { # NAME PICTURE R G B: a colour that must be on the screen.
+  if [ ! -e "$CASE/$2" ]; then report FAIL "$NAME/$1" "no picture $2"; return; fi
+  if FOUND=$(python3 "$HERE/linux-desktop.py" pixels "$CASE/$2" "$3" "$4" "$5"); then report PASS "$NAME/$1" "$FOUND"; else report FAIL "$NAME/$1" "$FOUND"; fi
+}
+
+look_script() {
+  cat <<END
+wait 4000
+env
+shot $CASE/01-greeting.png
+saveserver $MODEL llava-test $KEY
+wait 3000
+secrets
+send Say hello
+idle
+wait 1500
+last
+env
+script navigator.userAgent + ' dpr=' + devicePixelRatio + ' page=' + innerWidth + 'x' + innerHeight
+shot $CASE/02-reply.png
+script document.body.style.background = '#ff00ff'; 'marked'
+wait 1500
+shot $CASE/03-webview-marked.png
+script document.body.style.background = ''; 'unmarked'
+send @ProjectCanvas make a test page
+idle
+wait 3000
+canvas state
+shot $CASE/04-canvas.png
+canvas close
+size 640 520
+env
+shot $CASE/05-small.png
+size 1700 980
+env
+shot $CASE/06-large.png
+windowstate maximized
+env
+shot $CASE/07-maximized.png
+windowstate normal
+END
+}
+
+full_script() {
+  look_script
+  cat <<END
+attach $APP/Axiom.png $HOME/notes.md
+wait 500
+shot $CASE/08-attached.png
+send What is in the first attached image?
+idle
+wait 800
+last
+settings open
+wait 800
+shot $CASE/09-settings.png
+settings Connectors
+wait 700
+shot $CASE/10-connectors.png
+settings close
+page workplace
+wait 2500
+work folder $HOME/project-$$
+work send Make a greeting page.\nCALL write_file {"path":"index.html","content":"<h1>Hello</h1>\u000a"}
+work until idle
+wait 1500
+work cards
+shot $CASE/11-workplace.png
+page chat
+wait 500
+copy Text from Axiom
+wait 500
+host clip-read
+compose 
+host clip-text
+paste
+wait 1500
+input
+compose 
+host clip-image $APP/Axiom.png
+paste
+wait 2000
+files
+shot $CASE/12-pasted.png
+drop $HOME/dropped.txt
+wait 2000
+files
+shot $CASE/13-dropped.png
+background on
+wait 1500
+background look
+host tray
+shot $CASE/14-tray.png
+background hide
+wait 1500
+notify Axiom test notification
+wait 2500
+shot $CASE/15-notification.png
+host notify-owner
+background back
+background off
+wait 800
+compose 
+mic
+wait 2000
+host speak
+wait 4000
+shot $CASE/16-voice.png
+mic
+wait 20000
+input
+notice
+pick
+wait 6000
+shot $CASE/17-file-dialog.png
+END
+}
+
+case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABLE=value...]
+  NAME=$SCALE/$1; KIND=$2 WL=$3 ENGINE=$4; CASE=$OUT/$SCALE/$1; DATA=$HOME/data/$SCALE-$1; shift 4
+  [ "$ENGINE" = wpe ] && ENGINE= && [ -z "$HAS_WPE" ] && { report SKIP "$NAME" "WPE WebKit is not installed on this system"; return; }
+  [ "$(date +%s)" -lt "$DEADLINE" ] || { report SKIP "$NAME" "out of time"; return; }
+  mkdir -p "$CASE" "$DATA"
+  if [ "$KIND" = full ]; then full_script > "$CASE/script.txt"; LIMIT=200; else look_script > "$CASE/script.txt"; LIMIT=110; fi
+  SINCE=$(date +%s)
+  run_app $LIMIT "$CASE/script.txt" AXIOM_WAYLAND="$WL" AXIOM_DEV_ENGINE="$ENGINE" "$@"
+  check started "wait -> 4000"
+  report INFO "$NAME/backend" "$(grep -m2 ' env -> ' "$CASE/dev.log" | tail -1 | cut -c14-400)"
+  check chat "last -> assistant.*short answer"
+  drawn webview-on-screen 03-webview-marked.png 255 0 255
+  check canvas-open "canvas -> open=True.*refusal=none"
+  drawn canvas-on-screen 04-canvas.png 16 35 58
+  check finished " windowstate -> Normal"
+  grep -q 'FAILED' "$CASE/dev.log" && report FAIL "$NAME/commands" "$(grep -m3 'FAILED' "$CASE/dev.log" | tr '\n' ' ' | cut -c1-300)"
+  grep -q '^exit 0$' "$CASE/output.txt" || report FAIL "$NAME/exit" "$(grep -E '^exit|KILLED|Unhandled|Exception' "$CASE/output.txt" | head -3 | tr '\n' ' ' | cut -c1-300)"
+  if [ "$KIND" = full ]; then
+    check attach-and-picture "attach -> 2 files"
+    check workplace-file "work -> \\[.*index.html"
+    if grep -q 'clip-read \[Text from Axiom\]' "$CASE/host.txt"; then report PASS "$NAME/clipboard-out" "another program read what Axiom copied"
+    else report FAIL "$NAME/clipboard-out" "$(grep -m1 clip-read "$CASE/host.txt" | cut -c1-200)"; fi
+    check clipboard-in "input -> Text from outside"
+    if grep -m1 ' files -> ' "$CASE/dev.log" | grep -q 'files -> [1-9]'; then report PASS "$NAME/paste-picture" "$(grep -m1 ' files -> ' "$CASE/dev.log" | cut -c14-200)"
+    else report FAIL "$NAME/paste-picture" "$(grep -m1 ' files -> ' "$CASE/dev.log" | cut -c14-200)"; fi
+    if [ "$WL" = 1 ]; then report SKIP "$NAME/drag-and-drop" "a script cannot drag onto a native Wayland window without moving a pointer"
+    else check drag-and-drop "files -> .*dropped"; report INFO "$NAME/drag-and-drop" "$(grep -m1 '^xdnd' "$CASE/host.txt")"; fi
+    # Without a tray on the desktop, the right answer is that there is none.
+    TRAY=False; { [ "$PART" = kde ] || { [ "$PART" = gnome ] && [ -n "$EXTENSIONS" ]; }; } && TRAY=True
+    check tray "background -> .*tray=$TRAY"
+    report INFO "$NAME/tray" "$(grep -m1 '^tray items' "$CASE/host.txt" | cut -c1-240)"
+    if awk -v since="$SINCE" '/member=Notify$/ { split($0, p, /time=/); split(p[2], t, " "); if (t[1] >= since) found = 1 } END { exit !found }' "$LOG/dbus.txt" &&
+      grep -q 'notification service: (true' "$CASE/host.txt"
+    then report PASS "$NAME/notification" "handed to the desktop's notification service (the picture shows whether it came up)"
+    else report FAIL "$NAME/notification" "$(grep -m1 ' notify -> ' "$CASE/dev.log" | cut -c14-); $(grep -m1 '^notification service' "$CASE/host.txt")"; fi
+    check voice "input -> .*\(weather\|sunny\|warm\)"
+    if awk -v since="$SINCE" '/member=OpenFile/ { split($0, p, /time=/); split(p[2], t, " "); if (t[1] >= since) found = 1 } END { exit !found }' "$LOG/dbus.txt"
+    then report PASS "$NAME/file-dialog" "the portal was asked to open a file (the picture shows whether a window came)"
+    else report FAIL "$NAME/file-dialog" "no portal request seen on the message bus"; fi
+    printf 'wait 2000\nsecrets\nhaskey\n' > "$CASE/again.txt"
+    run_app 60 "$CASE/again.txt" AXIOM_WAYLAND="$WL" AXIOM_DEV_ENGINE="$ENGINE"
+    check key-after-restart "haskey -> ok"
+    PLAIN=$(grep -rla $KEY "$DATA" | tr '\n' ' ')
+    [ -z "$PLAIN" ] && report PASS "$NAME/key-not-in-files" "the test key is in no file of the data folder" || report FAIL "$NAME/key-not-in-files" "$PLAIN"
+  fi
+  cp -r "$DATA/logs" "$CASE/app-logs" 2> /dev/null
+}
+
+one_scale() {
+  LOG=$OUT/$SCALE/desktop; mkdir -p "$LOG"
+  case $PART in
+    gnome) export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome XDG_SESSION_TYPE=wayland; grep -q '^ID=ubuntu' /etc/os-release && export XDG_CURRENT_DESKTOP=ubuntu:GNOME ;;
+    kde) export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_DESKTOP=KDE XDG_SESSION_TYPE=wayland KDE_FULL_SESSION=true
+      KDE_SESSION_VERSION=6; command -v kded5 > /dev/null && ! command -v kded6 > /dev/null && KDE_SESSION_VERSION=5; export KDE_SESSION_VERSION ;;
+    x11) export XDG_CURRENT_DESKTOP=openbox XDG_SESSION_TYPE=x11 ;;
+  esac
+  export LIBGL_ALWAYS_SOFTWARE=1 # No graphics card here.
+  if ! start_compositor; then report FAIL "$SCALE/desktop" "did not start: $(tail -5 "$LOG/compositor.txt" | tr '\n' ' ' | cut -c1-400)"; return; fi
+  services
+  report PASS "$SCALE/desktop" "started; DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY $(cat "$LOG/scale.txt" 2> /dev/null | tail -1)"
+  python3 "$HERE/linux-desktop.py" shot "$PART" "$LOG/00-empty-desktop.png" > "$LOG/first-shot.txt" 2>&1 ||
+    report FAIL "$SCALE/screenshot" "$(tail -1 "$LOG/first-shot.txt" | cut -c1-300)"
+  HAS_WPE=; ls /usr/lib*/libWPEWebKit-2.0.so.1 /usr/lib/*/libWPEWebKit-2.0.so.1 2> /dev/null | grep -q . && HAS_WPE=1
+  # x = Avalonia on X11 (XWayland on a Wayland desktop), w = Avalonia's native Wayland backend.
+  # gtk = WebKitGTK in a child window (what most computers get), gtkoffscreen = WebKitGTK drawn by Axiom, wpe = WPE WebKit.
+  if [ "$PART" = x11 ]; then
+    if [ "$SCALE" = 100 ]; then case_run x-gtk full 0 gtk; case_run x-gtkoffscreen look 0 gtkoffscreen; case_run x-wpe look 0 wpe
+    else case_run x-gtk look 0 gtk; case_run x-gtkoffscreen look 0 gtkoffscreen; fi
+  elif [ "$SCALE" = 100 ]; then
+    case_run x-gtk full 0 gtk
+    case_run w-gtkoffscreen full 1 gtkoffscreen
+    case_run w-gtk look 1 gtk
+    case_run x-gtkoffscreen look 0 gtkoffscreen
+    case_run x-wpe look 0 wpe
+    case_run w-wpe look 1 wpe
+    case_run x-gtk-gdkwayland look 0 gtk GDK_BACKEND=wayland # As some desktops set it.
+  else
+    case_run x-gtk look 0 gtk
+    case_run w-gtkoffscreen look 1 gtkoffscreen
+    case_run x-gtkoffscreen look 0 gtkoffscreen
+    case_run w-wpe look 1 wpe
+  fi
+}
+
+# ── Parts ──────────────────────────────────────────────────────────────
+if [ "$1" = one ]; then
+  if [ "$PART" = tests ]; then core_tests; else one_scale; fi
+  exit 0
+fi
+
+if [ "$PART" = tests ]; then
+  timeout 900 dbus-run-session -- sh "$0" one tests "$OUT" 0
+  exit 0
+fi
+
+mkdir -p "$HOME/app" "$HOME/data"
+tar xzf "$REPO"/.out/Axiom-v1.18.0.1-linux-x64.tar.gz -C "$HOME/app" || { report FAIL package "no app package"; exit 0; }
+export APP="$HOME/app/Axiom"
+printf 'one\ntwo\n' > "$HOME/notes.md"; echo "A file that another program drags onto Axiom. It has enough letters to be read as text." > "$HOME/dropped.txt"
+espeak-ng -w "$HOME/spoken.wav" "$PHRASE" || report INFO voice "no speech synthesiser"
+python3 "$HERE/fake_server.py" 18080 > "$OUT/server.log" 2>&1 & SERVER=$!
+export DEADLINE="${DEADLINE:-$(($(date +%s) + 840))}"
+for SCALE in 100 125 200; do
+  # A fresh desktop for every scale, ended with everything it started.
+  timeout -k 10 ${SCALE_SECONDS:-600} dbus-run-session -- sh "$0" one "$PART" "$OUT" $SCALE || report FAIL "$SCALE/session" "ended with $?"
+  pkill -u "$(id -u)" -f 'gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom' 2> /dev/null
+  sleep 2; rm -f "$XDG_RUNTIME_DIR"/wayland-test* /tmp/.X*-lock /tmp/.X11-unix/X* 2> /dev/null
+done
+
+if [ "$PART" = x11 ]; then # Real updates between real packages; the script makes its own virtual screens.
+  if [ -e "$REPO"/.out/Axiom-v1.18.0.2-linux-x64.tar.gz ]; then
+    timeout 600 sh "$HERE/update-test.sh" "$REPO/.out" "$OUT/updates" linux-x64 > "$OUT/updates.txt" 2>&1
+    for U in delta full bad-delta bad-full cut broken; do
+      case $U in delta | full) WANT="exactly version 1.18.0.2" ;; *) WANT=unchanged ;; esac
+      # A bad or cut small package is followed by the full one, which is then expected to work.
+      [ $U = bad-delta ] && WANT="exactly version 1.18.0.2"
+      if grep -q "^$WANT" "$OUT/updates/$U.txt" 2> /dev/null; then report PASS "update/$U" "$WANT"
+      else report FAIL "update/$U" "$(grep -E '^(exactly|unchanged|MIXED)' "$OUT/updates/$U.txt" 2> /dev/null || echo no result) (expected $WANT)"; fi
+    done
+  else report SKIP update "the second package is not there"; fi
+fi
+kill $SERVER 2> /dev/null
+exit 0
