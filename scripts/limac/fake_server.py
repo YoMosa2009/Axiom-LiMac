@@ -76,10 +76,10 @@ class Handler(BaseHTTPRequestHandler):
         call = calls[len(results)] if len(results) < len(calls) else None
         for result in results:
             print("TOOL RESULT", json.dumps(result), flush=True)
-        self.send_response(500 if "FAIL" in last else 200)
+        self.send_response(500 if "FAIL" in last else 402 if "NOCREDIT" in last else 200)
         self.send_header("Content-Type", "text/event-stream" if request.get("stream") else "application/json")
         self.end_headers()
-        if "FAIL" in last:
+        if "FAIL" in last or "NOCREDIT" in last:
             self.wfile.write(b'{"error":{"message":"The test server failed on purpose."}}')
             return
         text = "counting " * 400 if "LONG" in last else REPLY

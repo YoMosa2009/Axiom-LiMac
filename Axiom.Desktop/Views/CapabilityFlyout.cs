@@ -62,7 +62,7 @@ internal sealed class CapabilityFlyout
         var body = new DockPanel { Children = { head } };
         if (createSkill != null)
         {
-            var create = new Button { Content = "＋  Create custom Skill", Height = 26, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, Theme = Look("QuietButton"), BorderThickness = new Thickness(1), FontSize = 11 };
+            var create = new Button { Content = "+  Create custom Skill", Height = 26, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, Theme = Look("QuietButton"), BorderThickness = new Thickness(1), FontSize = 11 };
             Paint(create, TemplatedControl.BorderBrushProperty, "BorderStrongBrush");
             create.Click += (_, _) => { _flyout.Hide(); createSkill(); };
             DockPanel.SetDock(create, Dock.Bottom);

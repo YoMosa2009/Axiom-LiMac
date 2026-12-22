@@ -115,6 +115,10 @@
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <!-- Behind the round corners of menus where the desktop cannot draw see-through windows. White otherwise. -->
+    <Style Selector="PopupRoot"><Setter Property="TransparencyBackgroundFallback" Value="{DynamicResource NotebookSurfaceBrush}" /></Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /></Style>
     <Style Selector="Path.icon">
       <Setter Property="Stretch" Value="Uniform" />
       <Setter Property="Width" Value="13" />
