@@ -597,7 +597,10 @@ public sealed partial class LocalChatEngine
                 DropKept();
                 var made = new KeptContext(LlamaContextFactory.CreateContext(model, parameters));
                 if (isolated)
+                {
+                    own?.Dispose();
                     own = made;
+                }
                 else
                     _kept = made;
                 return made;
@@ -605,7 +608,7 @@ public sealed partial class LocalChatEngine
             try
             {
                 KeptContext? current = isolated ? null : _kept;
-                int CountTokens(string text) => (current ??= Fresh()).Context.Tokenize(text ?? string.Empty, addBos: true, special: true).Length;
+                int CountTokens(string text) => model.Tokenize(text ?? string.Empty, true, true, Encoding.UTF8).Length;
 
                 string stage;
                 int promptTokens;
@@ -622,7 +625,7 @@ public sealed partial class LocalChatEngine
                     {
                         int reserve = EffortPolicy.LocalGenerationReserve(request.Params.MaxTokens, request.ContextSize);
                         maySeed = CountTokens(BuildStrictChatMlPrompt(request.SystemPrompt, turns, request.ModelUserText)) <= request.ContextSize - reserve - 64;
-                        if (maySeed && current!.StrictSignature == Signature("strict-chatml", request.SystemPrompt, turns))
+                        if (maySeed && current?.StrictSignature == Signature("strict-chatml", request.SystemPrompt, turns))
                         {
                             prompt = BuildStrictChatMlContinuationPrompt(request.ModelUserText);
                             ContinuedTurns++;
