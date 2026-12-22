@@ -13,7 +13,7 @@ internal sealed class DesktopCamera(IDesktop desktop, ICaptureEncoder encoder)
         "dock", "window server", "notificationcenter",
     };
 
-    private static bool IsShell(DesktopWindow window) => window.Names.Append(window.App).Any(Shells.Contains);
+    internal static bool IsShell(DesktopWindow window) => window.Names.Append(window.App).Any(Shells.Contains);
 
     /// <summary><paramref name="details"/> off skips the controls, when only the picture is compared.</summary>
     public ComputerUseCapture Capture(int detailLevel, string application, bool details = true)

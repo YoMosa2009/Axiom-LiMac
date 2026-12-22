@@ -109,6 +109,8 @@ internal sealed partial class AgentWorkspace
             }
             finally
             {
+                // The background browser ends with the run.
+                await Task.Run(_browser.CloseAsync);
                 FinishRun();
             }
         }
@@ -339,7 +341,8 @@ internal sealed partial class AgentWorkspace
 
         AgentRunJournal journal = _runningJournal = BeginJournal(backup);
         var tools = new AgentToolExecutor(scope, backup, _backgroundTasks, _browserControl, readBudgetChars: observation - 256,
-            screenshotDirectory: Path.Combine(AppDataPaths.Root, "WorkplaceCaptures"), workplaceToolAsync: RunWorkplaceToolAsync)
+            screenshotDirectory: Path.Combine(AppDataPaths.Root, "WorkplaceCaptures"), workplaceToolAsync: RunWorkplaceToolAsync,
+            windowCaptureAsync: CaptureWindowAsync)
         {
             DocumentTextReader = async (path, ct) => (await Task.Run(() => ChatAttachmentImportService.ImportAsync(path), ct).ConfigureAwait(false)).Attachment.Content,
             ModelImageEncoder = EncodePicture,

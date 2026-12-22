@@ -19,29 +19,49 @@ internal sealed class AgentBackgroundBrowser(Func<string, CancellationToken, Tas
     private readonly HeadlessBrowserSession _browser = new();
     private HeadlessBrowserSession.PageSnapshot? _page;
     private Timer? _idleTimer;
+    private ConfinedPageServer? _localPages;
 
     /// <summary>The last page went to the user's own browser instead.</summary>
     public bool ShownToUser { get; set; }
 
     public bool HasPage => _browser.HasPage;
 
-    public async Task<AgentToolResult> OpenAsync(string rawUrl, CancellationToken token)
+    /// <summary>Ends the browser now; the next open starts a new one.</summary>
+    public async Task CloseAsync()
+    {
+        _page = null;
+        await _browser.DisposeAsync();
+        _localPages?.Dispose();
+        _localPages = null;
+    }
+
+    /// <param name="scope">Linux and macOS: the folder limit a local page is held to.</param>
+    public async Task<AgentToolResult> OpenAsync(string rawUrl, CancellationToken token, AgentScope? scope = null)
     {
         string url = BrowserControlService.NormalizeHttpUrl(rawUrl);
         if (string.IsNullOrWhiteSpace(url))
             url = BrowserControlService.LocalPageUrl(rawUrl) ?? string.Empty;
         if (string.IsNullOrWhiteSpace(url))
             return AgentToolResult.Fail("A valid http:// or https:// URL, or the path of a local .html/.htm/.svg/.pdf file, is required for browser_control action 'open'.");
+        bool confined = scope != null && url.StartsWith("file:", StringComparison.Ordinal) && ConfinedFiles.Needed(scope);
+        if (confined && !scope!.Allows(new Uri(url).LocalPath))
+            return AgentToolResult.Fail("The page is outside the selected local project scope.");
         if (HeadlessBrowserSession.FindBrowser() == null)
         {
             // No Chromium browser to run in the background: fall back to the visible browser.
-            return openForUser(url);
+            AgentToolResult opened = openForUser(url);
+            if (OperatingSystem.IsWindows())
+                return opened;
+            const string missing = "No Edge, Chrome, Chromium or Brave browser was found, so no page can load in the background. ";
+            return opened.Succeeded ? opened with { Output = missing + opened.Output } : opened with { Error = missing + opened.Error };
         }
 
         try
         {
             ShownToUser = false;
-            _page = await _browser.OpenAsync(url, token);
+            _localPages?.Dispose();
+            _browser.LocalPages = _localPages = confined ? new ConfinedPageServer(scope!) : null;
+            _page = await _browser.OpenAsync(_localPages?.Address(new Uri(url)) ?? url, token);
             KeepOpen();
             return AgentToolResult.Ok(HeadlessBrowserSession.Describe(_page, includeText: true, maxTextChars: 4000)
                 + "\n\nThe page is open in Axiom's background browser; the user's screen did not change. "

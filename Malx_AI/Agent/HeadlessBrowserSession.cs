@@ -45,6 +45,9 @@ namespace Malx_AI.Agent
         private string? _profileDirectory;
         private int _nextId;
 
+        /// <summary>Linux and macOS: the loopback addresses of a local page are shown as the file: addresses they are.</summary>
+        internal ConfinedPageServer? LocalPages { get; set; }
+
         /// <summary>The page currently loaded, or null before the first open.</summary>
         public string? CurrentUrl { get; private set; }
 
@@ -105,7 +108,6 @@ namespace Malx_AI.Agent
                     return "missing";
                 await Task.Delay(400, token).ConfigureAwait(false);
                 await WaitForLoadAsync(token).ConfigureAwait(false);
-                CurrentUrl = await EvaluateStringAsync("location.href", token).ConfigureAwait(false);
                 return string.Equals(before, CurrentUrl, StringComparison.Ordinal) ? "ok" : "navigated";
             }
             finally
@@ -294,11 +296,13 @@ namespace Malx_AI.Agent
 
         private async Task<PageSnapshot> SnapshotCoreAsync(CancellationToken token)
         {
-            string json = await EvaluateStringAsync(SnapshotScript, token).ConfigureAwait(false);
+            string json = Shown(await EvaluateStringAsync(SnapshotScript, token).ConfigureAwait(false));
             PageSnapshot snapshot = ParseSnapshot(json);
             CurrentUrl = snapshot.Url;
             return snapshot;
         }
+
+        private string Shown(string text) => LocalPages?.Shown(text) ?? text;
 
         internal static PageSnapshot ParseSnapshot(string json)
         {
@@ -345,8 +349,8 @@ namespace Malx_AI.Agent
             await DisposeCoreAsync().ConfigureAwait(false);
 
             DetectedBrowserInfo browser = FindBrowser()
-                ?? throw new InvalidOperationException("The background browser needs Edge, Chrome or Brave installed. No window was opened.");
-            _profileDirectory = Path.Combine(Path.GetTempPath(), "AxiomHeadless", Guid.NewGuid().ToString("N"));
+                ?? throw new InvalidOperationException($"The background browser needs {AgentShellHost.ForSystem("Edge, Chrome or Brave", "Edge, Chrome, Chromium or Brave")} installed. No window was opened.");
+            _profileDirectory = Path.Combine(BrowserControlService.ScratchFolder(browser.ExecutablePath, "AxiomHeadless"), Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_profileDirectory);
             var start = new ProcessStartInfo(browser.ExecutablePath)
             {
@@ -355,8 +359,8 @@ namespace Malx_AI.Agent
             };
             foreach (string arg in new[] { "--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--disable-sync", "--hide-scrollbars", "--mute-audio", "--window-size=1280,900",
-                "--user-data-dir=" + _profileDirectory, "about:blank" })
+                "--disable-sync", "--hide-scrollbars", "--mute-audio", "--window-size=1280,900" }.Concat(BrowserControlService.SystemSwitches)
+                .Append("--user-data-dir=" + _profileDirectory).Append("about:blank"))
                 start.ArgumentList.Add(arg);
             _process = Process.Start(start) ?? throw new InvalidOperationException("The background browser did not start.");
             _process.OutputDataReceived += (_, _) => { };
@@ -424,6 +428,9 @@ namespace Malx_AI.Agent
             _ = Task.Run(() => ReceiveLoopAsync(_socket, _receiveLoop.Token));
             await SendAsync("Page.enable", new JsonObject(), token).ConfigureAwait(false);
             await SendAsync("Runtime.enable", new JsonObject(), token).ConfigureAwait(false);
+            // A page must not drop files into the user's folders, past the limit on where the agent writes.
+            if (!OperatingSystem.IsWindows())
+                await SendAsync("Page.setDownloadBehavior", new JsonObject { ["behavior"] = "deny" }, token).ConfigureAwait(false);
         }
 
         private async Task WaitForLoadAsync(CancellationToken token)
@@ -438,7 +445,7 @@ namespace Malx_AI.Agent
             }
             // Give script-built pages a moment to render their first content.
             await Task.Delay(300, token).ConfigureAwait(false);
-            CurrentUrl = await EvaluateStringAsync("location.href", token).ConfigureAwait(false);
+            CurrentUrl = Shown(await EvaluateStringAsync("location.href", token).ConfigureAwait(false));
         }
 
         private async Task<string> EvaluateStringAsync(string expression, CancellationToken token)

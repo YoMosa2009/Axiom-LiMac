@@ -6,9 +6,12 @@ namespace Axiom.Desktop.ComputerUse;
 /// <summary>Puts @ComputerUse together for this app: the desktop, the windows of a session and speech.</summary>
 internal static class ComputerUseFeature
 {
+    public static IDesktop DesktopOf(PlatformServices platform) =>
+        platform.ScreenAndInput as IDesktop ?? new UnavailableDesktop(platform.ScreenAndInput.Status);
+
     public static ComputerUseAgent CreateAgent(PlatformServices platform)
     {
-        IDesktop desktop = platform.ScreenAndInput as IDesktop ?? new UnavailableDesktop(platform.ScreenAndInput.Status);
+        IDesktop desktop = DesktopOf(platform);
         return new ComputerUseAgent(desktop, new Views(desktop, new SpokenReplies(platform.Speech)), new SkiaCaptureEncoder());
     }
 

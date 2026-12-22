@@ -68,6 +68,9 @@ public interface ICaptureEncoder
 {
     /// <summary>The picture scaled to this size, with the coordinate grid drawn on it, as JPEG.</summary>
     byte[] Encode(Picture picture, int width, int height, long quality);
+
+    /// <summary>The picture scaled to this size as PNG, without the grid.</summary>
+    byte[] Png(Picture picture, int width, int height);
 }
 
 /// <summary>Where the yellow coordinate guides go, as in the Windows app.</summary>

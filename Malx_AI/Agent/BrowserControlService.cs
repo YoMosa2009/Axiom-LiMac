@@ -63,7 +63,8 @@ namespace Malx_AI.Agent
             {
                 DetectedBrowserInfo? preferred = defaultProgId.ToLowerInvariant() switch
                 {
-                    string s when s.Contains("chrome", StringComparison.Ordinal) => candidates.FirstOrDefault(c => c.BrowserId == "chrome"),
+                    string s when s.Contains("chrome", StringComparison.Ordinal) || (!OperatingSystem.IsWindows() && s.Contains("chromium", StringComparison.Ordinal))
+                        => candidates.FirstOrDefault(c => c.BrowserId == "chrome"),
                     string s when s.Contains("edge", StringComparison.Ordinal) => candidates.FirstOrDefault(c => c.BrowserId == "edge"),
                     string s when s.Contains("firefox", StringComparison.Ordinal) => candidates.FirstOrDefault(c => c.BrowserId == "firefox"),
                     string s when s.Contains("brave", StringComparison.Ordinal) => candidates.FirstOrDefault(c => c.BrowserId == "brave"),
@@ -74,7 +75,8 @@ namespace Malx_AI.Agent
                     return preferred;
             }
 
-            if (candidates.Count > 0)
+            // Elsewhere a link opens in the system's default browser, so another one must not be named here.
+            if (candidates.Count > 0 && OperatingSystem.IsWindows())
                 return candidates[0];
 
             // Fallback when no desktop executable is located (e.g. headless/CI environment)
@@ -88,6 +90,9 @@ namespace Malx_AI.Agent
 
         internal static List<DetectedBrowserInfo> GetInstalledBrowserCandidates()
         {
+            if (!OperatingSystem.IsWindows())
+                return UnixBrowsers(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), OperatingSystem.IsMacOS(), File.Exists);
+
             string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -125,8 +130,7 @@ namespace Malx_AI.Agent
             var found = new List<DetectedBrowserInfo>();
             foreach (var spec in specs)
             {
-                // Off Windows these come out relative, and a file of that name in the current folder must not be started.
-                string? exe = spec.Paths.FirstOrDefault(path => (OperatingSystem.IsWindows() || Path.IsPathFullyQualified(path)) && File.Exists(path));
+                string? exe = spec.Paths.FirstOrDefault(File.Exists);
                 if (!string.IsNullOrWhiteSpace(exe))
                 {
                     found.Add(new DetectedBrowserInfo(spec.Id, spec.Name, exe, spec.SearchEngine, spec.SearchTemplate));
@@ -135,10 +139,85 @@ namespace Malx_AI.Agent
             return found;
         }
 
+        /// <summary>
+        /// Linux and macOS: the browsers at their usual places, never looked up through PATH or the current folder. Chromium
+        /// counts as "chrome" (the same engine and switches).
+        /// </summary>
+        internal static List<DetectedBrowserInfo> UnixBrowsers(string home, bool mac, Func<string, bool> exists)
+        {
+            var specs = new (string Id, string Name, string SearchEngine, string SearchTemplate, string[] Programs, string App, string[] Flatpaks)[]
+            {
+                ("edge", "Microsoft Edge", "Bing", "https://www.bing.com/search?q={query}",
+                    ["/usr/bin/microsoft-edge", "/usr/bin/microsoft-edge-stable", "/opt/microsoft/msedge/msedge"], "Microsoft Edge", ["com.microsoft.Edge"]),
+                ("chrome", "Google Chrome", "Google", "https://www.google.com/search?q={query}",
+                    ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"], "Google Chrome", ["com.google.Chrome"]),
+                // The snap comes first: on Ubuntu /usr/bin/chromium-browser only starts it, and needs the snap's folders.
+                ("chrome", "Chromium", "Google", "https://www.google.com/search?q={query}",
+                    ["/snap/bin/chromium", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/local/bin/chromium", "/run/current-system/sw/bin/chromium"],
+                    "Chromium", ["org.chromium.Chromium", "io.github.ungoogled_software.ungoogled_chromium"]),
+                ("brave", "Brave", "Brave Search", "https://search.brave.com/search?q={query}",
+                    ["/usr/bin/brave-browser", "/usr/bin/brave", "/opt/brave.com/brave/brave-browser", "/snap/bin/brave"], "Brave Browser", ["com.brave.Browser"]),
+                ("firefox", "Mozilla Firefox", "Google", "https://www.google.com/search?q={query}",
+                    ["/snap/bin/firefox", "/usr/bin/firefox", "/usr/bin/firefox-esr"], "Firefox", ["org.mozilla.firefox"]),
+                ("opera", "Opera", "Google", "https://www.google.com/search?q={query}",
+                    ["/usr/bin/opera", "/snap/bin/opera"], "Opera", ["com.opera.Opera"]),
+            };
+
+            var found = new List<DetectedBrowserInfo>();
+            foreach (var spec in specs)
+            {
+                IEnumerable<string> paths = mac
+                    ? new[] { "/Applications", home + "/Applications" }.Select(folder =>
+                        $"{folder}/{spec.App}.app/Contents/MacOS/{(spec.App == "Firefox" ? "firefox" : spec.App)}")
+                    : spec.Programs.Concat(spec.Flatpaks.SelectMany(id =>
+                        new[] { "/var/lib/flatpak/exports/bin/" + id, home + "/.local/share/flatpak/exports/bin/" + id }));
+                if (paths.FirstOrDefault(exists) is { } exe)
+                    found.Add(new DetectedBrowserInfo(spec.Id, spec.Name, exe, spec.SearchEngine, spec.SearchTemplate));
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// Where a background browser's temporary files go. A Snap or Flatpak browser has a /tmp of its own, so its files go
+        /// to the folder it shares with the system.
+        /// </summary>
+        internal static string ScratchFolder(string executable, string name) => ScratchFolder(executable, name,
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+        internal static string ScratchFolder(string executable, string name, string home) =>
+            executable.StartsWith("/snap/bin/", StringComparison.Ordinal) ? $"{home}/snap/{Path.GetFileName(executable)}/common/{name}"
+            : executable.Contains("/flatpak/exports/bin/", StringComparison.Ordinal) ? $"{home}/.var/app/{Path.GetFileName(executable)}/cache/{name}"
+            : Path.Combine(Path.GetTempPath(), name);
+
+        /// <summary>
+        /// Switches every background browser gets on Linux and macOS: its throwaway profile must never ask for the keyring or
+        /// keychain, and it leaves no crash reporter behind.
+        /// </summary>
+        internal static string[] SystemSwitches => OperatingSystem.IsWindows() ? []
+            : ["--password-store=basic", "--use-mock-keychain", "--disable-breakpad", "--disable-crash-reporter"];
+
+        /// <summary>The default browser for https on Linux, as a desktop file name.</summary>
+        private static string? ReadLinuxDefaultBrowser()
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (string list in new[] { home + "/.config/mimeapps.list", home + "/.local/share/applications/mimeapps.list",
+                "/etc/xdg/mimeapps.list", "/usr/share/applications/mimeapps.list" })
+            {
+                try
+                {
+                    string? line = File.Exists(list) ? File.ReadLines(list).FirstOrDefault(l => l.StartsWith("x-scheme-handler/https=", StringComparison.Ordinal)) : null;
+                    if (line != null)
+                        return line[(line.IndexOf('=') + 1)..].Split(';')[0];
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return null;
+        }
+
         private static string? TryReadDefaultHttpsProgId()
         {
             if (!OperatingSystem.IsWindows())
-                return null;
+                return OperatingSystem.IsLinux() ? ReadLinuxDefaultBrowser() : null;
 
             try
             {
@@ -207,7 +286,8 @@ namespace Malx_AI.Agent
 
             try
             {
-                if (!string.IsNullOrWhiteSpace(browser.ExecutablePath) && File.Exists(browser.ExecutablePath))
+                // On Linux and macOS the system opens it (xdg-open, open), in the browser the user chose.
+                if (OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(browser.ExecutablePath) && File.Exists(browser.ExecutablePath))
                 {
                     Process.Start(new ProcessStartInfo
                     {
@@ -530,7 +610,8 @@ namespace Malx_AI.Agent
         internal static string NormalizeHttpUrl(string? raw)
         {
             string value = (raw ?? string.Empty).Trim();
-            if (value.Length == 0)
+            // "/home/x/page.html" is a file there, not a host name that lost its scheme.
+            if (value.Length == 0 || (!OperatingSystem.IsWindows() && value.StartsWith('/')))
                 return string.Empty;
             if (!value.Contains("://", StringComparison.Ordinal) && value.Contains('.', StringComparison.Ordinal) && !value.Any(char.IsWhiteSpace))
                 value = "https://" + value;

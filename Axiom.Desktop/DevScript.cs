@@ -16,6 +16,7 @@ namespace Axiom.Desktop;
 internal static class DevScript
 {
     private static CustomSkillWindow? _skillDialog;
+    private static ScreenshotViewerWindow? _viewer;
 
     public static void Start(MainWindow window, IClassicDesktopStyleApplicationLifetime app)
     {
@@ -397,6 +398,28 @@ internal static class DevScript
             case "mode":
                 agent.SetReviewMode(Enum.Parse<Malx_AI.Agent.CommandReviewMode>(rest));
                 return rest;
+            case "viewer": // Opens the newest screenshot of the agent; then "draw", "undo", "redo", "done" or "shut".
+                _viewer = page.OpenScreenshot(agent.Cards.Where(card => card.Role != "user").SelectMany(Axiom.Core.Workplace.WorkplaceTranscript.OpenablePictures).Last());
+                _viewer?.Show(Owner());
+                await Task.Delay(800);
+                return _viewer == null ? "no picture" : "open";
+            case "draw": // A zigzag with the chosen pen.
+                _viewer!.ToggleDrawing();
+                _viewer.Draw([new(40, 40), new(220, 160), new(380, 60), new(520, 200)]);
+                return "drawn";
+            case "undo":
+                _viewer!.Undo();
+                return "ok";
+            case "redo":
+                _viewer!.Redo();
+                return "ok";
+            case "done":
+                _viewer!.Finish();
+                await Task.Delay(1000);
+                return string.Join(" | ", agent.Files.Where(file => file.IsPending).Select(file => file.Document.Name));
+            case "shut":
+                _viewer?.Close();
+                return "closed";
             case "tap":
                 if (page.FindControl<Button>(rest) is Avalonia.Controls.Primitives.ToggleButton toggle)
                     toggle.IsChecked = toggle.IsChecked != true;
