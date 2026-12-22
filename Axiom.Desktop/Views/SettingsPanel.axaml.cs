@@ -16,6 +16,7 @@ public sealed partial class SettingsPanel : UserControl
     internal void Attach(AppSession session, UpdateController updates)
     {
         _session = session;
+        Inference.Attach(session);
         VersionLabel.Text = "Version " + updates.VersionText;
         UpdateStatus.Text = updates.Status;
         updates.Changed += () =>
@@ -55,6 +56,7 @@ public sealed partial class SettingsPanel : UserControl
     {
         if (_session == null)
             return;
+        Inference.Load();
         KeyBox.Text = _session.OpenRouterKey;
         UrlBox.Text = _session.Settings.Get(SettingsStore.CustomEndpointUrlSetting);
         ModelBox.Text = _session.Settings.Get(SettingsStore.CustomEndpointModelSetting);

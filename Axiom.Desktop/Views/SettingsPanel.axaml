@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.SettingsPanel" Background="{DynamicResource NotebookBackgroundBrush}">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:local="using:Axiom.Desktop.Views" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.SettingsPanel" Background="{DynamicResource NotebookBackgroundBrush}">
   <UserControl.Styles>
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource NotebookBackgroundBrush}" />
@@ -10,6 +10,7 @@
     <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="13" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="TextBlock.label"><Setter Property="FontSize" Value="11" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Margin" Value="0,4,0,0" /></Style>
     <Style Selector="TextBlock.note"><Setter Property="FontSize" Value="11" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Foreground" Value="{DynamicResource DarkSecondaryBrush}" /></Style>
+    <Style Selector="TextBlock.value"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource PrimaryAccentBrush}" /></Style>
     <Style Selector="Button.action"><Setter Property="Height" Value="32" /><Setter Property="MinWidth" Value="90" /></Style>
   </UserControl.Styles>
   <Border MaxWidth="980" Margin="28,26" Padding="24,18" CornerRadius="16" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
@@ -21,6 +22,7 @@
       </DockPanel>
       <ScrollViewer>
         <StackPanel Spacing="16" Margin="0,0,8,0">
+          <local:InferenceCard x:Name="Inference" />
           <Border Classes="card">
             <StackPanel Spacing="6">
               <TextBlock Classes="title" Text="OpenRouter (Bring Your Own Key)" />

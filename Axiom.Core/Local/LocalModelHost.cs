@@ -10,6 +10,8 @@ public static class LocalModelHost
 
     public static void Initialize()
     {
+        // Per-model sampling overrides the user wrote, the same file as on Windows.
+        OpenRouterChatService.ModelSettingsUserFilePath = Path.Combine(AppDataPaths.Root, "model_settings.json");
         if (!OperatingSystem.IsWindows())
         {
             HardwareProfiler.GraphicsProbe = HardwareProbes.GraphicsProfile;

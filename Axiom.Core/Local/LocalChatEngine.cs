@@ -42,7 +42,35 @@ public sealed class LocalChatEngine
     /// <summary>Raised on the UI thread when a model was loaded or unloaded.</summary>
     public event Action? Changed;
 
+    /// <summary>The graphics card could not be used and the model runs on the processor instead.</summary>
+    public event Action? GpuFailed;
+
     // ── Loading ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Loads the model again after the CPU or GPU choice changed. Choosing the graphics card is a deliberate retry, so
+    /// earlier crashes are forgotten. Failures are reported through <see cref="Warning"/>.
+    /// </summary>
+    public async Task ReloadAsync()
+    {
+        bool gpu = InferenceBackendService.CurrentMode == InferenceComputeMode.GpuAccelerated;
+        Say($"Processing mode set to {(gpu ? "GPU Accelerated" : "CPU Only")}.");
+        if (!IsLoaded || IsLoading || _gemma4Path != null)
+            return;
+        string path = ModelPath;
+        if (gpu)
+            NativeCrashLedger.RegisterCleanRun(path);
+        Say($"Reloading model for {(gpu ? "GPU Accelerated" : "CPU Only")} mode...");
+        try
+        {
+            await LoadAsync(path);
+        }
+        catch (Exception ex)
+        {
+            await BackendLogService.LogErrorAsync("LocalChatEngine.ModeSwitch", ex);
+            Warning?.Invoke($"Reload failed: {ex.Message}");
+        }
+    }
 
     /// <summary>Loads a GGUF file. Throws <see cref="InvalidOperationException"/> with a message for the user.</summary>
     public async Task LoadAsync(string modelPath)
@@ -85,6 +113,7 @@ public sealed class LocalChatEngine
             }
             catch (Exception ex)
             {
+                bool gpuFailed = plan.UsingGpu;
                 await BackendLogService.LogErrorAsync(plan.UsingGpu ? "LocalChatEngine.GPUInit" : "LocalChatEngine.ModelInit", ex);
                 Say(plan.UsingGpu
                     ? $"GPU init failed ({ex.Message}). Retrying with CPU fallback..."
@@ -99,6 +128,11 @@ public sealed class LocalChatEngine
                     throw new InvalidOperationException($"The model could not be loaded: {again.GetBaseException().Message}", again);
                 }
                 Say("Fallback mode active: CPU");
+                if (gpuFailed)
+                {
+                    InferenceBackendService.CurrentMode = InferenceComputeMode.CpuOnly;
+                    GpuFailed?.Invoke();
+                }
             }
 
             (ModelName, ModelPath, Plan) = (name, modelPath, plan);

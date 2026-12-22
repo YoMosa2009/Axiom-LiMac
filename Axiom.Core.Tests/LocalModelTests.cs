@@ -55,6 +55,35 @@ public sealed class LocalModelTests : IDisposable
     }
 
     [Fact]
+    public async Task AModelThatKeptCrashingTheCardLoadsOnTheProcessorUntilTheCardIsChosenAgain()
+    {
+        string path = Model("crashed.gguf");
+        for (int i = 0; i < 3; i++)
+            NativeCrashLedger.RecordFromCrashMarker($"Stage:decode | Backend:Vulkan | Ctx:8192 | Model:crashed | ModelPath:{path}");
+        var engine = new LocalChatEngine();
+        var warnings = new List<string>();
+        engine.Warning += warnings.Add;
+        try
+        {
+            InferenceBackendService.CurrentMode = InferenceComputeMode.GpuAccelerated;
+            await engine.LoadAsync(path);
+            Assert.Equal("CPU", engine.Plan!.BackendName);
+            Assert.Equal(InferenceComputeMode.CpuOnly, InferenceBackendService.CurrentMode);
+            Assert.Contains(warnings, warning => warning.Contains("crashed repeatedly"));
+
+            InferenceBackendService.CurrentMode = InferenceComputeMode.GpuAccelerated; // the settings box
+            await engine.ReloadAsync();
+            Assert.Equal(0, NativeCrashLedger.GetGpuStrikes(path));
+            Assert.True(engine.IsLoaded);
+        }
+        finally
+        {
+            InferenceBackendService.CurrentMode = InferenceComputeMode.CpuOnly;
+            await engine.UnloadAsync();
+        }
+    }
+
+    [Fact]
     public async Task StopRemovesTheHalfReply()
     {
         var engine = new LocalChatEngine();

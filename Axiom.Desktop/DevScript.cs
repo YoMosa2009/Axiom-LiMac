@@ -90,6 +90,15 @@ internal static class DevScript
             case "last": // The newest message.
                 var newest = window.Session.Chats.Current.Messages.LastOrDefault();
                 return newest == null ? "none" : $"{newest.Role} [{newest.ModelLabel}] {newest.Content.ReplaceLineEndings(" ")}";
+            case "mode": // cpu or gpu, as the settings box does.
+                await window.Session.SetProcessingModeAsync(argument == "gpu" ? InferenceComputeMode.GpuAccelerated : InferenceComputeMode.CpuOnly);
+                return $"loaded={window.Session.Local.IsLoaded} backend={window.Session.Local.Plan?.BackendName} mode={InferenceBackendService.CurrentMode}";
+            case "set": // temperature, minp or prompt
+                string[] setting = argument.Split(' ', 2);
+                if (setting[0] == "temperature") window.Session.LocalTemperature = double.Parse(setting[1], System.Globalization.CultureInfo.InvariantCulture);
+                else if (setting[0] == "minp") window.Session.LocalMinP = double.Parse(setting[1], System.Globalization.CultureInfo.InvariantCulture);
+                else window.Session.SystemPrompt = setting[1];
+                return argument;
             case "notice":
                 return window.FindControl<TextBlock>("NoticeText")!.Text;
             case "stop":

@@ -12,9 +12,18 @@ public sealed partial class MainWindow
     private void InitializeLocalModels()
     {
         ImportModelButton.Click += (_, _) => _ = PickModelAsync();
+        _session.Local.Settings = () => new LocalChatSettings(_session.SystemPrompt, (float)_session.LocalTemperature, (float)_session.LocalMinP);
+        // A card that could not be used is not tried again at the next start.
+        _session.Local.GpuFailed += () => _session.Settings.Set(LocalModelHost.ProcessingModeSetting, "cpu");
+        _session.Local.Changed += () =>
+        {
+            // The slider shows the context that was really allocated.
+            if (_session.Local.Plan is { } plan)
+                _session.LocalContextLength = Math.Clamp((double)plan.Parameters.ContextSize, 512, 32768);
+            _session.RaiseModelChanged();
+        };
         _session.Local.Status += text => Dispatcher.UIThread.Post(() => ShowStatus(text));
         _session.Local.Warning += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
-        _session.Local.Changed += UpdateComposer;
         Closed += (_, _) => NativeDecodeForensics.MarkCleanShutdown();
         Opened += (_, _) =>
         {
