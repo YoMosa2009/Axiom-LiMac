@@ -356,6 +356,11 @@ internal static class DevScript
                 return $"[{agent.Title}] " + string.Join(" || ", agent.Cards.Select(card => $"{card.Role}: {card.Content.ReplaceLineEndings(" / ")} {(card.HasFileChanges ? $"<{card.FileChangesTitle} {card.AddedLinesLabel} {card.RemovedLinesLabel} undo={card.CanUndoFileChanges}>" : string.Empty)}"));
             case "script": // In the page, as a click there would.
                 return await page.Transcript!.RunScriptAsync(rest);
+            case "goalmenu":
+                page.StartGoalText();
+                return "ok";
+            case "goal":
+                return agent.Goal == null ? "none" : $"{agent.Goal.Status} {agent.Goal.RunsUsed}/{agent.Goal.MaxRuns} {agent.Goal.StatusReason} | {page.FindControl<TextBlock>("GoalStatus")!.Text}";
             case "input":
                 return page.FindControl<TextBox>("Input")!.Text;
             case "review": // Comments on the first changed line of the last change, and sends it.
