@@ -42,4 +42,34 @@
     <PackageReference Include="LLamaSharp.Backend.Cpu" Version="0.26.0" />
     <PackageReference Include="LLamaSharp.Backend.Vulkan.Linux" Version="0.26.0" Condition="'$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'linux-x64'" />
   </ItemGroup>
+  <!-- Voice typing: Whisper's native libraries. Its build files copy every system's (Windows too) into any build, so the target
+       below keeps the one being built. The CPU build has no musl variant, and Vulkan and the no-AVX fallback exist for x64 only. -->
+  <ItemGroup>
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime.NoAvx" Version="1.9.1" Condition="'$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'linux-x64'" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" Condition="'$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'linux-x64'" />
+  </ItemGroup>
+  <Target Name="KeepOwnSpeechLibraries" BeforeTargets="AssignTargetPaths" Condition="'$(RuntimeIdentifier)' != ''">
+    <PropertyGroup>
+      <_SpeechSystem>$(RuntimeIdentifier.Replace('osx-', 'macos-'))/</_SpeechSystem>
+    </PropertyGroup>
+    <ItemGroup>
+      <None Remove="@(None)" Condition="$([System.String]::new('%(None.Identity)').Contains('whisper')) And !$([System.String]::new('%(None.TargetPath)').Contains('$(_SpeechSystem)'))" />
+    </ItemGroup>
+  </Target>
+  <!-- The Windows build's speech models (Malx_AI.csproj, IncludeSpeechModel), from where it keeps them; package.py fetches them
+       when they are not there. Left out where the engine cannot run (musl). -->
+  <PropertyGroup>
+    <SpeechModelDir Condition="'$(SpeechModelDir)' == ''">$(MSBuildProjectDirectory)/../Malx_AI/obj/speech-model</SpeechModelDir>
+  </PropertyGroup>
+  <ItemGroup Condition="!$(RuntimeIdentifier.Contains('musl'))">
+    <Content Include="$(SpeechModelDir)/ggml-*.bin" Link="Assets/SpeechModels/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- The embedding model for retrieval, from where the Windows build takes it (git-ignored; MIT, BAAI bge-small-en-v1.5). -->
+  <PropertyGroup>
+    <EmbeddingModelDir Condition="'$(EmbeddingModelDir)' == ''">$(MSBuildProjectDirectory)/../Malx_AI/EmbeddingModels</EmbeddingModelDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(EmbeddingModelDir)/**/*.gguf;$(EmbeddingModelDir)/**/LICENSE*;$(EmbeddingModelDir)/**/NOTICE*;$(EmbeddingModelDir)/**/*.md" Link="EmbeddingModels/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

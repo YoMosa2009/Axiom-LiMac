@@ -12,8 +12,14 @@ namespace Malx_AI
     /// attachment must never depend on the original drag/drop path still existing after the user
     /// closes the app, moves a file, or removes an external drive.
     /// </summary>
-    public static class ProjectKnowledgeStorage
+    public static partial class ProjectKnowledgeStorage
     {
+        // File names differ by case alone on Linux (and on some Mac disks); elsewhere nothing changes.
+        private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        // The Linux and macOS build lists a folder itself, so that links cannot lead out of it (Axiom.Core).
+        static partial void ListFiles(string folder, ref IEnumerable<string>? files);
+
         private const string StorageFolderName = "WorkplaceKnowledgeBases";
 
         public static string GetProjectRoot(string projectId)
@@ -84,7 +90,9 @@ namespace Malx_AI
                         continue;
 
                     string rootName = Path.GetFileName(rawPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                    foreach (string file in Directory.EnumerateFiles(rawPath, "*", SearchOption.AllDirectories))
+                    IEnumerable<string>? files = null;
+                    ListFiles(rawPath, ref files);
+                    foreach (string file in files ?? Directory.EnumerateFiles(rawPath, "*", SearchOption.AllDirectories))
                     {
                         string relative = Path.Combine(rootName, Path.GetRelativePath(rawPath, file));
                         results.Add(new ProjectKnowledgeSourceFile(file, relative));
@@ -101,7 +109,7 @@ namespace Malx_AI
             }
 
             return results
-                .GroupBy(file => Path.GetFullPath(file.SourcePath), StringComparer.OrdinalIgnoreCase)
+                .GroupBy(file => Path.GetFullPath(file.SourcePath), StringComparer.FromComparison(PathComparison))
                 .Select(group => group.First())
                 .ToList();
         }
@@ -115,7 +123,7 @@ namespace Malx_AI
             {
                 string projectRoot = Path.GetFullPath(GetProjectRoot(projectId));
                 string candidate = Path.GetFullPath(storedPath);
-                if (!candidate.StartsWith(projectRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                if (!candidate.StartsWith(projectRoot + Path.DirectorySeparatorChar, PathComparison))
                     return;
 
                 if (File.Exists(candidate))
@@ -140,7 +148,7 @@ namespace Malx_AI
             {
                 string projectRoot = Path.GetFullPath(GetProjectRoot(projectId));
                 string candidate = Path.GetFullPath(candidatePath);
-                return candidate.StartsWith(projectRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                return candidate.StartsWith(projectRoot + Path.DirectorySeparatorChar, PathComparison);
             }
             catch (IOException)
             {
@@ -191,7 +199,7 @@ namespace Malx_AI
                 return false;
 
             // Same full path is necessarily the staged copy already used by this project.
-            return string.Equals(Path.GetFullPath(source), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase)
+            return string.Equals(Path.GetFullPath(source), Path.GetFullPath(destination), PathComparison)
                 || CryptographicOperations.FixedTimeEquals(ComputeSha256(source), ComputeSha256(destination));
         }
 

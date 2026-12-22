@@ -141,6 +141,7 @@
                     <TextBlock x:Name="WebWord" Text="Web" VerticalAlignment="Center" />
                   </StackPanel>
                 </ToggleButton>
+                <ToggleButton x:Name="MicButton" Margin="6,0,0,0" Theme="{StaticResource QuietToggle}" />
                 <Button x:Name="StopButton" Classes="square" Theme="{StaticResource QuietButton}" CornerRadius="15" Margin="6,0,0,0" IsVisible="False" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Stop" AutomationProperties.Name="Stop">
                   <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="{Binding $parent[Button].Foreground}" />
                 </Button>

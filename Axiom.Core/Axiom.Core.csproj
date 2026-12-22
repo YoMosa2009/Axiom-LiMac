@@ -18,6 +18,8 @@
     <PackageReference Include="Markdig" Version="0.37.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
+    <!-- Voice typing (PORTING.md 2.28). The native runtimes are referenced by the programs, like llama.cpp's. -->
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,6 +30,8 @@
   <ItemGroup>
     <Compile Include="..\Malx_AI\DocumentChunker.cs" Link="Shared\DocumentChunker.cs" />
     <Compile Include="..\Malx_AI\DocumentRetriever.cs" Link="Shared\DocumentRetriever.cs" />
+    <Compile Include="..\Malx_AI\SemanticProjectMemory.cs" Link="Shared\SemanticProjectMemory.cs" />
+    <Compile Include="..\Malx_AI\LocalSemanticEmbeddingService.cs" Link="Shared\LocalSemanticEmbeddingService.cs" />
     <Compile Include="..\Malx_AI\WebSearchService.cs" Link="Shared\WebSearchService.cs" />
     <Compile Include="..\Malx_AI\ReasoningParser.cs" Link="Shared\ReasoningParser.cs" />
     <Compile Include="..\Malx_AI\MarkdownParser.cs" Link="Shared\MarkdownParser.cs" />

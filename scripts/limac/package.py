@@ -3,7 +3,7 @@
 --from needs the payload of that version, which its own run left in .out/payload. --test makes a copy that looks for its
 updates among the development repo's builds. The Mac app is a plain folder in Apple's bundle layout and is signed here
 too, so no Mac is needed to make it."""
-import argparse, hashlib, io, json, os, re, shutil, struct, subprocess, tarfile, zipfile
+import argparse, hashlib, io, json, os, re, shutil, struct, subprocess, tarfile, urllib.request, zipfile
 from pathlib import Path
 import macsign, musl_libs
 
@@ -36,11 +36,37 @@ PLIST = f"""<?xml version="1.0" encoding="UTF-8"?>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Voice typing turns what you say into text in the prompt box. The audio stays on this Mac.</string>
 </dict></plist>
 """
 
 
+# The same files, place and checksums as Malx_AI.csproj (IncludeSpeechModel).
+MODELS = ROOT / "Malx_AI" / "obj" / "speech-model"
+MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
+SPEECH_MODELS = {"ggml-base-q5_1.bin": "422F1AE452ADE6F30A004D7E5C6A43195E4433BC370BF23FAC9CC591F01A8898",
+                 "ggml-small-q5_1.bin": "AE85E4A935D7A567BD102FE55AFC16BB595BDB618E11B2FC7591BC08120411BB"}
+
+
+def speech_models():
+    MODELS.mkdir(parents=True, exist_ok=True)
+    for name, sha256 in SPEECH_MODELS.items():
+        path = MODELS / name
+        if not path.is_file():
+            print("fetching", name, flush=True)
+            urllib.request.urlretrieve(MODEL_URL + name, path)
+        with path.open("rb") as file:
+            if hashlib.file_digest(file, "sha256").hexdigest().upper() != sha256:
+                path.unlink()
+                raise SystemExit(f"{name} did not match its SHA-256 and was deleted; run again")
+
+
 def publish(runtime):
+    if "musl" not in runtime:
+        speech_models()
+    # Not downloadable by the build, as on Windows. Without it retrieval ranks by keywords only.
+    if not list((ROOT / "Malx_AI" / "EmbeddingModels").glob("*.gguf")):
+        print("WARNING: no embedding model in Malx_AI/EmbeddingModels, so this package gets none", flush=True)
     folder = ROOT / ".cache" / "publish" / runtime
     shutil.rmtree(folder, ignore_errors=True)
     subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none", f"-p:Version={VERSION}",
