@@ -99,7 +99,8 @@ def everything():
 if __name__ == "__main__":
     found, checked = defaultdict(set), 0
     public = set(git("log", "--format=%ae%n%ce", "upstream/main").decode("utf-8", "replace").split()) | {"noreply@anthropic.com"}
-    public |= set(re.findall(r"[\w.+-]+@[\w.-]+\w", git("show", "upstream/main:README.md").decode("utf-8")))
+    for shown in ("README.md", "Malx_AI/FeedbackDelivery.cs"):  # Where Axiom's public code names its own addresses.
+        public |= set(re.findall(r"[\w.+-]+@[\w.-]+\w", git("show", "upstream/main:" + shown).decode("utf-8")))
     with ProcessPoolExecutor(4) as pool:
         for results in pool.map(look, everything(), chunksize=4):
             checked += 1
