@@ -1,11 +1,14 @@
+using System.Security.Cryptography;
 using System.Text;
+using Axiom.Core.Chat;
 using Axiom.Core.Platform;
 using LLama;
 using LLama.Common;
+using LLama.Sampling;
 using LLama.Transformers;
 using Malx_AI;
-using static Malx_AI.ChatDocumentContext;
 using static Malx_AI.ChatReplyText;
+using static Malx_AI.ChatToolSet;
 using static Malx_AI.LocalChatPrompting;
 
 namespace Axiom.Core.Local;
@@ -15,8 +18,8 @@ public sealed record LocalChatSettings(string SystemPrompt, float Temperature, f
 
 /// <summary>
 /// A model on this computer: load, answer, unload. Follows ImportModelFromPathAsync and the local half of
-/// SendUserMessageFromInputCoreAsync in the Windows app. Not here yet: tools, web search, Skills, Canvas,
-/// pictures (PORTING.md), and keeping what the model already read for the next turn, so a long chat is read again each time.
+/// SendUserMessageFromInputCoreAsync in the Windows app; what the model is given is built in <see cref="LocalRequest"/>.
+/// Not here yet: pictures (PORTING.md).
 /// </summary>
 public sealed partial class LocalChatEngine
 {
@@ -34,6 +37,9 @@ public sealed partial class LocalChatEngine
     public InferenceBackendPlan? Plan { get; private set; }
 
     public PersonaMemoryService? Persona { get; set; }
+    public AxiomCapabilityRegistry? Skills { get; set; }
+    public ICanvasPane? Canvas { get; set; }
+    public Func<bool> WebSearchEnabled { get; set; } = () => false;
 
     public Func<LocalChatSettings> Settings { get; set; } = () => new LocalChatSettings(LocalModelDefaults.SystemPrompt, 0.7f, 0.05f);
 
@@ -41,6 +47,8 @@ public sealed partial class LocalChatEngine
     public event Action<string>? Status;
     /// <summary>Warnings that stay in the chat, such as a model moved off the graphics card after a crash.</summary>
     public event Action<string>? Warning;
+    /// <summary>What a tool is doing right now, or null when it has finished. Not raised on the UI thread.</summary>
+    public event Action<string?>? Activity;
     /// <summary>Raised on the UI thread when a model was loaded or unloaded.</summary>
     public event Action? Changed;
 
@@ -178,6 +186,7 @@ public sealed partial class LocalChatEngine
             return;
         await InferenceBackendService.RunScopedExclusiveAsync(InferenceBackendService.NormalChatScope, () => Task.Run(() =>
         {
+            DropKept();
             _model?.Dispose();
             _model = null;
             _params = null;
@@ -237,9 +246,14 @@ public sealed partial class LocalChatEngine
 
     // ── A turn ─────────────────────────────────────────────────────────────
 
-    private sealed record Turn(
-        string SystemPrompt, List<ChatMessage> History, List<PromptInjectionBlockInfo> Injections, string UserText,
-        string ModelUserText, InferenceParams Params, bool Thinking, int ContextSize, LocalChatSettings Settings);
+    private readonly WebSearchService _webSearch = new();
+    private Func<string, CancellationToken, Task<string>>? _searchWeb;
+    internal Func<string, CancellationToken, Task<string>> SearchWeb
+    {
+        get => _searchWeb ?? _webSearch.SearchTopSnippetsForNormalChatAsync;
+        set => _searchWeb = value;
+    }
+    internal Func<string?> FindPython { get; set; } = PythonInterpreter.Find;
 
     /// <summary>
     /// Sends the last user message in <paramref name="messages"/> and adds the reply to the same list.
@@ -252,24 +266,40 @@ public sealed partial class LocalChatEngine
 
         ChatMessage[] all = messages.ToArray();
         string userText = all.Last(message => message.Role == "user").Content;
-        LocalChatSettings settings = Settings();
-        files = files.ToArray();
-        string persona = Persona == null ? string.Empty : await Persona.GetModelContextAsync(token);
-        Turn turn = await Task.Run(() => Prepare(all, userText, files, settings, persona), token);
+        LocalCanvas? canvas = null;
+        if (Canvas is { } pane)
+            UiThread.Invoke(() => canvas = new LocalCanvas(pane.Artifact, pane.PageSize));
+        var input = new LocalRequestInput(ModelName, ModelPath, ContextTokens, Settings(), all)
+        {
+            Files = files.ToArray(),
+            Persona = Persona == null ? string.Empty : await Persona.GetModelContextAsync(token),
+            WebContext = await BuildWebContextAsync(userText, all, token),
+            Skills = Skills,
+            Canvas = canvas,
+        };
+        LocalRequest request = await Task.Run(() => LocalRequest.Build(input), token);
 
-        var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = ModelName, IsThinkingInProgress = turn.Thinking, IsStreaming = true };
+        var reply = new ChatMessage("assistant", string.Empty)
+        {
+            ModelLabel = ModelName, IsThinkingInProgress = request.Thinking, IsStreaming = true, IsCanvasDeliveryTurn = request.RoutesToCanvas,
+        };
         UiThread.Invoke(() => messages.Add(reply));
+        await using var python = new TurnPython();
         try
         {
+            if (!string.IsNullOrWhiteSpace(request.Sandbox.CalculatorSignal))
+                UiThread.Invoke(() => messages.Add(new ChatMessage("system", request.Sandbox.CalculatorSignal)));
+            request = await RunAskedForCodeAsync(request, python, token);
+
             var response = new StringBuilder();
-            var (parsed, answer) = await GenerateAsync(turn, response, reply, token);
+            var (parsed, answer) = await AnswerAsync(request, response, reply, python, token);
             if (string.IsNullOrWhiteSpace(answer))
             {
                 // Once more, as on Windows, when nothing was left after the reasoning was taken out.
                 await BackendLogService.LogEventAsync("Qwen3EmptyResponseAfterStrip", $"Retrying after empty response strip. Prompt:{userText}");
                 response.Clear();
                 UiThread.Invoke(() => reply.Content = string.Empty);
-                (parsed, answer) = await GenerateAsync(turn, response, reply, token);
+                (parsed, answer) = await AnswerAsync(request, response, reply, python, token);
             }
             UiThread.Invoke(() =>
             {
@@ -279,10 +309,14 @@ public sealed partial class LocalChatEngine
                 reply.ThinkingContent = parsed.HasThinking ? parsed.ThinkingContent : string.Empty;
                 reply.IsThinkingInProgress = false;
                 reply.IsStreaming = false;
+                if (canvas != null && Canvas is { } shown)
+                    CloudChatEngine.ShowReplyArtifact(shown, reply, answer, request.RoutesToCanvas, request.CanvasDirective, Say);
             });
+            SeedPrefix(request, response.ToString(), answer);
         }
         catch (Exception ex)
         {
+            await DropKeptAsync();
             UiThread.Invoke(() =>
             {
                 reply.IsThinkingInProgress = false;
@@ -296,104 +330,174 @@ public sealed partial class LocalChatEngine
             _ = BackendLogService.LogErrorAsync("LocalChatEngine.Send", ex);
             throw new InvalidOperationException($"Inference error: {ex.GetBaseException().Message}", ex);
         }
+        finally
+        {
+            ShowActivity(null);
+        }
     }
 
-    /// <summary>PrepareNormalChatRequestContextAsync of the Windows app, without the parts that are not ported.</summary>
-    private Turn Prepare(ChatMessage[] all, string userText, IReadOnlyList<ChatDocumentAttachment> files, LocalChatSettings settings, string persona)
+    /// <summary>The search the Windows app runs before the model answers, when the user wants the web used.</summary>
+    private async Task<string> BuildWebContextAsync(string userText, IReadOnlyList<ChatMessage> history, CancellationToken token)
     {
-        var capability = LocalModelCapabilityProfile.FromModel(string.IsNullOrWhiteSpace(ModelPath) ? ModelName : ModelPath);
-        bool subOneB = capability.IsSubOneB;
-        int contextSize = (int)(_params?.ContextSize ?? (uint)GetDefaultContextForModel(ModelPath));
+        if (!(WebSearchEnabled() || ContainsExplicitWebSearchRequest(userText) || Skills?.ShouldUseWebResearch(userText) == true))
+            return string.Empty;
 
-        ThinkingGateDecision gate = EvaluateThinkingGate(userText, true);
-        bool thinking = !subOneB && (gate.UseThinking || EffortPolicy.RequestsReasoning(userEnabled: false));
-        _ = BackendLogService.LogEventAsync("ThinkingGate", $"Score:{gate.Score}\nDecision:{gate.Decision}\nToggle:Automatic\nPrompt:{userText}");
-
-        ChatMessage[] earlier = all[..^1];
-        string documentContext = BuildPersistentDocumentContextBlock(userText, isCloudMode: false, files, all, contextSize);
-        bool documentAttached = !string.IsNullOrWhiteSpace(documentContext);
-
-        string prompt = CloudChatPrompts.AppendSystemInstruction(settings.SystemPrompt, EffortPolicy.BuildSystemInstruction());
-        // Sub-1B models skip the notes: their prompts are deliberately minimal and they copy stray text.
-        if (!subOneB)
-            prompt = CloudChatPrompts.AppendSystemInstruction(prompt, persona);
-        if (files.Count > 0)
-            prompt += "\n\n" + BuildAttachedDocumentMemoryBlock(files, userText, imagesAreVisible: false);
-        if (thinking)
-            prompt = prompt.TrimEnd() + "\n\n" + LocalThinkingInstruction + "\n" + ReasoningParser.FinalAnswerDelimiter;
-        prompt = CloudChatPrompts.AppendSystemInstruction(prompt, CloudChatPrompts.LocalMathLatexInstruction);
-        if (subOneB)
-            prompt = BuildSubOneBNormalChatSystemPrompt(prompt, hasWebContext: false, documentAttached);
-        prompt = ApplyThinkSwitch(prompt, thinking);
-
-        List<ChatMessage> history = SelectRelevantChatHistory(userText, all.Select(CloneMessageForInferenceContext).ToList(), contextSize, files,
-            keepsContext: _ => false,
-            similarity: (left, right) => ComputeWordOverlapRatio(ExtractSignificantWords(left ?? string.Empty), ExtractSignificantWords(right ?? string.Empty)));
-        if (subOneB)
-            history = ReduceHistoryForSubOneB(history);
-        else if (capability.IsCompactClass)
-            history = ReduceHistoryForCompactLocalModel(history);
-
-        if (!subOneB)
+        string contextual = ConversationSearchContext.BuildContextualSearchPrompt(userText, BuildNormalChatSearchTurns(history));
+        if (string.IsNullOrWhiteSpace(contextual))
+            contextual = userText.Trim();
+        try
         {
-            string rules = ConstraintLedger.BuildBlock(earlier.Where(message => message.Role == "user").Select(message => message.Content),
-                capability.IsCompactClass ? 600 : ConstraintLedger.DefaultMaxChars);
-            if (rules.Length > 0)
-                prompt += "\n\n" + rules;
+            ShowActivity("Searching the web");
+            await BackendLogService.LogEventAsync("MainWindow.WebSearch", $"Prompt:{userText}\nContextualPrompt:{contextual}");
+            string data = await SearchWeb(contextual, token);
+            return IsUsableWebData(data) ? _webSearch.PreparePromptContext(data, 2200) : string.Empty;
+        }
+        catch (OperationCanceledException ex) when (token.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("Generation stopped by user.", ex);
+        }
+        catch (Exception ex)
+        {
+            await BackendLogService.LogEventAsync("ToolFailReadOnly", $"Tool:WebSearch\nPrompt:{userText}\nError:{ex.Message}");
+            return string.Empty;
+        }
+        finally
+        {
+            ShowActivity(null);
+        }
+    }
+
+    // ── Code the turn runs ─────────────────────────────────────────────────
+
+    /// <summary>One turn's Python, started only when something is to be run.</summary>
+    private sealed class TurnPython : IAsyncDisposable
+    {
+        public PythonSession? Session { get; set; }
+        public ValueTask DisposeAsync() => Session?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    /// <summary>Python and Java the user put in the message run before the model answers, which then sees the result.</summary>
+    private async Task<LocalRequest> RunAskedForCodeAsync(LocalRequest request, TurnPython python, CancellationToken token)
+    {
+        string text = request.ModelUserText;
+        if (request.Sandbox.IsEligible && !string.IsNullOrWhiteSpace(request.Sandbox.ExplicitPythonCode))
+        {
+            PythonCodeExecutionOutcome outcome = await RunPythonAsync(request.Sandbox.ExplicitPythonCode, request, python, token);
+            if (!string.IsNullOrWhiteSpace(outcome.ExecutionResult))
+                text += "\n\n" + outcome.ExecutionResult;
+        }
+        if (request.GenericCanvasTurn && JavaExecutionService.TryExtractExplicitCode(request.UserText, out string java))
+        {
+            ShowActivity("Running Java");
+            text += "\n\n[[JAVA RESULT]]\n" + await JavaExecutionService.ExecuteAsync(java, token) + "\n[[END JAVA RESULT]]";
+            ShowActivity(null);
+        }
+        return text == request.ModelUserText ? request : request with { ModelUserText = text };
+    }
+
+    private async Task<PythonCodeExecutionOutcome> RunPythonAsync(string code, LocalRequest request, TurnPython python, CancellationToken token)
+    {
+        if (python.Session == null)
+        {
+            if (FindPython() is not { } interpreter)
+            {
+                Warning?.Invoke(PythonInterpreter.MissingMessage);
+                return new PythonCodeExecutionOutcome();
+            }
+            python.Session = new PythonSession(interpreter);
         }
 
-        bool gemma4 = IsGemma4Model(ModelName);
-        List<string> antiPrompts = BuildLocalAntiPrompts(gemma4, subOneB);
-        int maxTokens = ComputeLocalMaxGenerationTokens(contextSize, documentAttached);
-        if (subOneB)
-            maxTokens = Math.Min(maxTokens, documentAttached ? 768 : 512);
-        maxTokens = EffortPolicy.ScaleGenerationTokens(maxTokens, capability, Math.Max(512, contextSize / 3));
-        InferenceParams parameters = IsQwen3Model(ModelName)
-            ? ModelInferenceProfiles.CreateQwen3InferenceParams(thinking, maxTokens, antiPrompts)
-            : subOneB
-                ? CreateSubOneBInferenceParams(maxTokens, antiPrompts)
-                : CreateGenericInferenceParams(maxTokens, antiPrompts, settings.Temperature, settings.MinP);
-
-        // The document rides in the user turn: some chat templates silently drop the system message.
-        string modelUserText = userText;
-        if (documentAttached)
-            modelUserText = AttachedDocumentRequiredReferenceInstruction
-                + "\n\n" + documentContext.Trim()
-                + "\n\n--- End of attached document content ---\n\n"
-                + "Question: " + modelUserText;
-        string reference = AttachmentReferenceResolver.BuildResolutionBlock(userText, BuildChatAttachmentIndex(files));
-        if (!string.IsNullOrWhiteSpace(reference))
-            modelUserText += "\n\n" + reference;
-        if (subOneB)
-            modelUserText = BuildSubOneBNormalChatUserTurn(modelUserText);
-
-        return new Turn(prompt, history, CollectPromptInjectionInfos(history), userText, modelUserText, parameters, thinking, contextSize, settings);
+        ShowActivity("Running Python");
+        PythonSession session = python.Session;
+        PythonCodeExecutionOutcome outcome = await PythonSandboxCode.ExecuteAndRepairAsync(code, request.UserText,
+            run => session.RunAsync(LocalSandbox.WithPreamble(request.Sandbox.PythonPreamble, run), token: token),
+            correctionPrompt =>
+            {
+                string prior = session.PriorOutput.Trim();
+                string block = prior.Length == 0 ? string.Empty : "\n\n[Prior computation results]\n" + prior + "\n[/Prior computation results]";
+                string system = (CloudChatPrompts.BuildDefaultAssistantSystemPrompt() + "\n\n"
+                    + BuildCloudCodingSystemInstruction("python code repair for an online python compiler") + block
+                    + "\n\nReturn only a corrected Python code block.").Trim();
+                return CorrectAsync(system, correctionPrompt + block, token);
+            },
+            message => BackendLogService.LogEventAsync("MainWindow.PythonSandbox", message));
+        ShowActivity(null);
+        return outcome;
     }
+
+    /// <summary>A single question to the model on the side, for a script that failed.</summary>
+    private async Task<string> CorrectAsync(string systemPrompt, string userText, CancellationToken token)
+    {
+        List<string> antiPrompts = ["<|im_end|>", "<|endoftext|>", "<|im_start|>", "<|eot_id|>", "<|start_header_id|>"];
+        if (IsGemma4Model(ModelName))
+            antiPrompts.AddRange([Gemma4Formatter.TurnClose, "<|/channel|>"]);
+        InferenceParams parameters = IsQwen3Model(ModelName)
+            ? ModelInferenceProfiles.CreateQwen3InferenceParams(false, 200, antiPrompts)
+            : new InferenceParams
+            {
+                MaxTokens = 200,
+                AntiPrompts = antiPrompts,
+                SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0.2f, MinP = 0.05f, TopP = 1.0f, TopK = -1, RepeatPenalty = 1.05f }
+            };
+        var request = new LocalRequest(ApplyThinkSwitch(systemPrompt, thinking: false), [], [], userText, userText, parameters, false, ContextTokens,
+            new LocalChatSettings(systemPrompt, 0.2f, 0.05f));
+        var response = new StringBuilder();
+        await GenerateRawAsync(request, response, new ChatMessage("assistant", string.Empty), keep: false, gemmaTokens: 200, token);
+        return CleanOutputTokens(response.ToString()).Trim();
+    }
+
+    private void ShowActivity(string? label) => Activity?.Invoke(label);
+
+    // ── Generating ─────────────────────────────────────────────────────────
 
     private string ApplyThinkSwitch(string prompt, bool thinking) =>
         IsQwen3Model(ModelPath) || IsQwen3Model(ModelName) ? AppendQwen3ThinkSwitch(prompt, thinking) : prompt;
 
-    private async Task<(ReasoningParser.ParsedResponse Parsed, string Answer)> GenerateAsync(Turn turn, StringBuilder response, ChatMessage reply, CancellationToken token)
+    /// <summary>One chat reply: generated, separated from its reasoning, and with its code run.</summary>
+    private async Task<(ReasoningParser.ParsedResponse Parsed, string Answer)> AnswerAsync(LocalRequest request, StringBuilder response,
+        ChatMessage reply, TurnPython python, CancellationToken token)
     {
-        if (_gemma4Path is { } gemma)
-        {
-            List<(string Role, string Content)> turns = WithoutCurrent(BuildGemma4HistoryTurns(turn.History), turn.UserText);
-            response.Append(await LocalGemmaCliRunner.InferAsync(gemma, Gemma4Formatter.BuildPrompt(turn.SystemPrompt, turns, turn.ModelUserText, false),
-                2048, turn.Settings.Temperature, turn.Settings.MinP, [Gemma4Formatter.TurnClose, "<|/channel|>"], token));
-        }
-        else
-            await DecodeAsync(turn, response, reply, token);
+        await GenerateRawAsync(request, response, reply, keep: true, request.HasWebContext ? request.Params.MaxTokens : 2048, token);
+        EnsureGenerated(response);
+        var (parsed, answer) = Separate(request, response.ToString());
+        bool runPython = request.Sandbox.IsEligible
+            || IsPythonCodingRequest(request.UserText)
+            || response.ToString().Contains("```python", StringComparison.OrdinalIgnoreCase);
+        if (runPython && !string.IsNullOrWhiteSpace(answer))
+            answer = StripThinkBlocksAndLeadingBlankLines(await LocalSandbox.AppendResultsAsync(answer, code => RunPythonAsync(code, request, python, token)));
+        return (parsed, answer);
+    }
 
+    private (ReasoningParser.ParsedResponse Parsed, string Answer) Separate(LocalRequest request, string raw)
+    {
+        string cleaned = CleanOutputTokens(raw);
+        string source = request.Thinking ? cleaned : StripThinkBlocksAndLeadingBlankLines(cleaned);
+        ReasoningParser.ParsedResponse parsed = request.Thinking && !IsQwen3Model(ModelName)
+            ? ReasoningParser.ParseFinalAnswerDelimited(source)
+            : ReasoningParser.Parse(source, IsGemma4Model(ModelName));
+        return (parsed, StripThinkBlocksAndLeadingBlankLines(SanitizeAssistantOutput(parsed.Answer, request.CalculatorContext.Length > 0)));
+    }
+
+    private static void EnsureGenerated(StringBuilder response)
+    {
         if (response.Length == 0)
             throw new InvalidOperationException("No response generated - the prompt likely exceeded the context window. " +
                 "Try starting a New Chat, removing imported documents, or increasing context length in Settings.");
+    }
 
-        string cleaned = CleanOutputTokens(response.ToString());
-        string source = turn.Thinking ? cleaned : StripThinkBlocksAndLeadingBlankLines(cleaned);
-        ReasoningParser.ParsedResponse parsed = turn.Thinking && !IsQwen3Model(ModelName)
-            ? ReasoningParser.ParseFinalAnswerDelimited(source)
-            : ReasoningParser.Parse(source, IsGemma4Model(ModelName));
-        return (parsed, StripThinkBlocksAndLeadingBlankLines(SanitizeAssistantOutput(parsed.Answer, calculatorUsed: false)));
+    private async Task GenerateRawAsync(LocalRequest request, StringBuilder response, ChatMessage reply, bool keep, int gemmaTokens, CancellationToken token)
+    {
+        if (_gemma4Path is { } gemma)
+        {
+            List<(string Role, string Content)> turns = request.HasWebContext
+                ? []
+                : WithoutCurrent(BuildGemma4HistoryTurns(request.History), request.UserText);
+            response.Append(await LocalGemmaCliRunner.InferAsync(gemma, Gemma4Formatter.BuildPrompt(request.SystemPrompt, turns, request.ModelUserText, false),
+                gemmaTokens, request.Settings.Temperature, request.Settings.MinP,
+                [Gemma4Formatter.TurnClose, "<|/channel|>"], token));
+        }
+        else
+            await DecodeAsync(request, response, reply, keep, token);
     }
 
     private static List<(string Role, string Content)> WithoutCurrent(List<(string Role, string Content)> turns, string userText)
@@ -403,63 +507,204 @@ public sealed partial class LocalChatEngine
         return turns;
     }
 
-    private Task DecodeAsync(Turn turn, StringBuilder response, ChatMessage reply, CancellationToken token) =>
+    // ── What the model already read ────────────────────────────────────────
+
+    /// <summary>A context kept between turns, so that a long chat is not read again each time.</summary>
+    private sealed class KeptContext(LLamaContext context) : IDisposable
+    {
+        public LLamaContext Context { get; } = context;
+        public InteractiveExecutor Executor { get; } = new(context);
+        public LLama.ChatSession? Session { get; set; }
+        // What the context holds, when the next turn may continue from it.
+        public string? SessionSignature { get; set; }
+        public string? StrictSignature { get; set; }
+        public bool MaySeed { get; set; }
+        public void Dispose() => Context.Dispose();
+    }
+
+    private KeptContext? _kept;
+
+    /// <summary>How many turns continued from what the model had already read.</summary>
+    internal int ContinuedTurns { get; private set; }
+
+    /// <summary>Only under the decode gate.</summary>
+    private void DropKept()
+    {
+        _kept?.Dispose();
+        _kept = null;
+    }
+
+    private Task DropKeptAsync() => InferenceBackendService.RunScopedExclusiveAsync(InferenceBackendService.NormalChatScope, () =>
+    {
+        DropKept();
+        return Task.CompletedTask;
+    });
+
+    private string Signature(string kind, string systemPrompt, IEnumerable<(string Role, string Content)> turns)
+    {
+        var text = new StringBuilder();
+        foreach (string part in new[] { kind, ModelPath, ContextTokens.ToString(), systemPrompt }.Concat(turns.SelectMany(turn => new[] { turn.Role, turn.Content })))
+            text.Append(part.Length).Append(':').Append(part).Append('\n');
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
+    private string SessionSignatureOf(string systemPrompt, IEnumerable<ChatMessage> history) =>
+        Signature("chat-session", systemPrompt, NormalizeMessagesForChatSession(history).Select(message => (message.Role, message.Content)));
+
+    /// <summary>After a clean turn whose context holds exactly what the chat shows, the next turn may continue from it.</summary>
+    private void SeedPrefix(LocalRequest request, string raw, string answer)
+    {
+        if (_kept is not { } kept)
+            return;
+        bool matches = kept.MaySeed
+            && !request.Thinking
+            && !request.HasWebContext
+            && !request.DocumentAttached
+            && request.CalculatorContext.Length == 0
+            && request.Injections.Count == 0
+            && request.ModelUserText == request.UserText
+            && !string.IsNullOrWhiteSpace(answer)
+            && CleanOutputTokens(raw).Trim() == answer.Trim();
+        kept.MaySeed = false;
+        (kept.SessionSignature, kept.StrictSignature) = (null, null);
+        if (!matches)
+            return;
+        List<ChatMessage> next = NormalizeMessagesForChatSession(request.History);
+        next.Add(new ChatMessage("user", request.UserText));
+        next.Add(new ChatMessage("assistant", answer));
+        if (IsStrictChatMlModel(ModelName) && !IsGemma4Model(ModelName))
+            kept.StrictSignature = Signature("strict-chatml", request.SystemPrompt, BuildChatMlHistoryTurns(next));
+        else if (!IsGemma4Model(ModelName))
+            kept.SessionSignature = SessionSignatureOf(request.SystemPrompt, next);
+    }
+
+    private Task DecodeAsync(LocalRequest request, StringBuilder response, ChatMessage reply, bool keep, CancellationToken token) =>
         InferenceBackendService.RunScopedExclusiveAsync(InferenceBackendService.NormalChatScope, () => Task.Run(async () =>
         {
             // Read under the gate: an unload may have won the race.
             if (_model is not { } model || _params is not { } parameters)
                 throw new InvalidOperationException("The model was unloaded.");
-            using LLamaContext context = LlamaContextFactory.CreateContext(model, parameters);
-            var executor = new InteractiveExecutor(context);
-            int CountTokens(string text) => context.Tokenize(text ?? string.Empty, addBos: true, special: true).Length;
+            bool gemma4 = IsGemma4Model(ModelName);
+            bool strict = IsStrictChatMlModel(ModelName) || gemma4;
+            // A turn with web sources, or a question on the side, gets a context of its own.
+            bool isolated = !keep || request.HasWebContext;
+            if (!keep)
+                DropKept(); // two contexts at once can be more than the memory holds
 
-            string stage;
-            int promptTokens;
-            Func<IAsyncEnumerable<string>> stream;
-            Func<Task> prime = () => Task.CompletedTask;
-            if (IsStrictChatMlModel(ModelName) || IsGemma4Model(ModelName))
+            KeptContext? own = null;
+            KeptContext Fresh()
             {
-                bool gemma4 = IsGemma4Model(ModelName);
-                List<(string Role, string Content)> turns = WithoutCurrent(
-                    gemma4 ? BuildGemma4HistoryTurns(turn.History) : BuildChatMlHistoryTurns(turn.History), turn.UserText);
-                string prompt = FitLocalPromptToContextWindow(turn.SystemPrompt, turns, turn.ModelUserText, gemma4, turn.Params, turn.ContextSize, CountTokens);
-                prompt = ApplyPreInferenceContextReduction(prompt, turn.Injections, turn.UserText);
-                (stage, promptTokens) = ("NormalChat.StrictPrompt", CountTokens(prompt));
-                stream = () => executor.InferAsync(prompt, turn.Params, token);
+                DropKept();
+                var made = new KeptContext(LlamaContextFactory.CreateContext(model, parameters));
+                if (isolated)
+                {
+                    own?.Dispose();
+                    own = made;
+                }
+                else
+                    _kept = made;
+                return made;
             }
-            else
-            {
-                ChatSessionPromptPlan plan = FitChatSessionPlanToContextWindow(turn.SystemPrompt, turn.History, turn.ModelUserText, turn.Params, turn.ContextSize, CountTokens);
-                var session = new LLama.ChatSession(executor);
-                session.WithHistoryTransform(new PromptTemplateTransformer(model, withAssistant: true));
-                session.AddSystemMessage(FoundationSystemPrompt.Apply(plan.SystemPrompt));
-                (stage, promptTokens) = ("NormalChat.SessionTurn", plan.EstimatedPromptTokens);
-                // A question whose reply was stopped has no answer, and the session refuses two user messages in a row.
-                if (plan.HistoryMessages is [.., { Role: "user" }])
-                    plan.HistoryMessages.RemoveAt(plan.HistoryMessages.Count - 1);
-                prime = () => ReplayAsync(session, plan.HistoryMessages, token);
-                stream = () => session.ChatAsync(new ChatHistory.Message(AuthorRole.User, plan.UserMessage), plan.InferenceParams, token);
-            }
-
-            // An oversized decode aborts llama.cpp natively and takes the whole app with it.
-            if (promptTokens > turn.ContextSize - 192)
-            {
-                _ = BackendLogService.LogEventAsync("LocalDecodeRefused", $"Stage:{stage}\nPromptTokens:{promptTokens}\nCtx:{turn.ContextSize}\nModel:{ModelName}");
-                throw new InvalidOperationException(
-                    $"This request needs ~{promptTokens:N0} prompt tokens but the loaded model's context window is {turn.ContextSize:N0}. " +
-                    "The decode was stopped before it could crash the local backend — try a New Chat, remove or shrink attachments, " +
-                    "or load the model with a larger context size.");
-            }
-
-            NativeDecodeForensics.BeginDecode(stage, promptTokens, turn.ContextSize, ModelName);
             try
             {
-                await prime();
-                await StreamAsync(stream(), response, reply, turn.Thinking, token);
+                KeptContext? current = isolated ? null : _kept;
+                int CountTokens(string text) => model.Tokenize(text ?? string.Empty, true, true, Encoding.UTF8).Length;
+
+                string stage;
+                int promptTokens;
+                Func<IAsyncEnumerable<string>> stream;
+                Func<Task> prime = () => Task.CompletedTask;
+                if (strict)
+                {
+                    List<(string Role, string Content)> turns = isolated
+                        ? []
+                        : WithoutCurrent(gemma4 ? BuildGemma4HistoryTurns(request.History) : BuildChatMlHistoryTurns(request.History), request.UserText);
+                    string? prompt = null;
+                    bool maySeed = false;
+                    if (!isolated && !gemma4 && request.Injections.Count == 0)
+                    {
+                        int reserve = EffortPolicy.LocalGenerationReserve(request.Params.MaxTokens, request.ContextSize);
+                        maySeed = CountTokens(BuildStrictChatMlPrompt(request.SystemPrompt, turns, request.ModelUserText)) <= request.ContextSize - reserve - 64;
+                        if (maySeed && current?.StrictSignature == Signature("strict-chatml", request.SystemPrompt, turns))
+                        {
+                            prompt = BuildStrictChatMlContinuationPrompt(request.ModelUserText);
+                            ContinuedTurns++;
+                            _ = BackendLogService.LogEventAsync("NormalChatPrefixReuse", $"Path:StrictChatML\nHistoryTurns:{turns.Count}");
+                        }
+                    }
+                    bool continued = prompt != null;
+                    prompt ??= FitLocalPromptToContextWindow(request.SystemPrompt, turns, request.ModelUserText, gemma4, request.Params, request.ContextSize, CountTokens);
+                    if (!continued)
+                    {
+                        current = Fresh();
+                        if (!request.HasWebContext)
+                            prompt = ApplyPreInferenceContextReduction(prompt, request.Injections, request.UserText);
+                    }
+                    KeptContext used = current!;
+                    (used.StrictSignature, used.MaySeed) = (null, maySeed);
+                    (stage, promptTokens) = (request.HasWebContext ? "NormalChat.IsolatedStrictPrompt" : continued ? "NormalChat.StrictPromptIncremental" : "NormalChat.StrictPrompt",
+                        CountTokens(prompt));
+                    stream = () => used.Executor.InferAsync(prompt, request.Params, token);
+                }
+                else
+                {
+                    ChatSessionPromptPlan plan = FitChatSessionPlanToContextWindow(request.SystemPrompt, isolated ? [] : request.History,
+                        request.ModelUserText, request.Params, request.ContextSize, CountTokens);
+                    // A question whose reply was stopped has no answer, and the session refuses two user messages in a row.
+                    List<ChatMessage> history = plan.HistoryMessages is [.., { Role: "user" }] ? plan.HistoryMessages[..^1] : plan.HistoryMessages;
+                    string wanted = SessionSignatureOf(plan.SystemPrompt, plan.HistoryMessages);
+                    bool maySeed = !isolated && wanted == SessionSignatureOf(request.SystemPrompt, request.History) && plan.UserMessage == request.ModelUserText;
+                    bool continued = !isolated && current?.Session != null && current.SessionSignature == wanted;
+                    if (continued)
+                    {
+                        ContinuedTurns++;
+                        _ = BackendLogService.LogEventAsync("NormalChatPrefixReuse",
+                            $"Path:ChatSession\nHistoryMessages:{history.Count}\nPromptTokens:{plan.EstimatedPromptTokens}");
+                    }
+                    else
+                    {
+                        current = Fresh();
+                        var session = new LLama.ChatSession(current.Executor);
+                        session.WithHistoryTransform(new PromptTemplateTransformer(model, withAssistant: true));
+                        session.AddSystemMessage(request.HasWebContext ? plan.SystemPrompt : FoundationSystemPrompt.Apply(plan.SystemPrompt));
+                        current.Session = session;
+                        prime = () => ReplayAsync(session, history, token);
+                    }
+                    KeptContext used = current!;
+                    (used.SessionSignature, used.MaySeed) = (null, maySeed);
+                    (stage, promptTokens) = (request.HasWebContext ? "NormalChat.IsolatedSessionTurn" : "NormalChat.SessionTurn", plan.EstimatedPromptTokens);
+                    stream = () => used.Session!.ChatAsync(new ChatHistory.Message(AuthorRole.User, plan.UserMessage), plan.InferenceParams, token);
+                }
+
+                // An oversized decode aborts llama.cpp natively and takes the whole app with it.
+                if (promptTokens > request.ContextSize - 192)
+                {
+                    _ = BackendLogService.LogEventAsync("LocalDecodeRefused", $"Stage:{stage}\nPromptTokens:{promptTokens}\nCtx:{request.ContextSize}\nModel:{ModelName}");
+                    throw new InvalidOperationException(
+                        $"This request needs ~{promptTokens:N0} prompt tokens but the loaded model's context window is {request.ContextSize:N0}. " +
+                        "The decode was stopped before it could crash the local backend — try a New Chat, remove or shrink attachments, " +
+                        "or load the model with a larger context size.");
+                }
+
+                NativeDecodeForensics.BeginDecode(stage, promptTokens, request.ContextSize, ModelName);
+                try
+                {
+                    await prime();
+                    await StreamAsync(stream(), response, reply, request.Thinking, token);
+                }
+                finally
+                {
+                    NativeDecodeForensics.EndDecode();
+                }
+            }
+            catch
+            {
+                DropKept(); // a half-read context must not be continued from
+                throw;
             }
             finally
             {
-                NativeDecodeForensics.EndDecode();
+                own?.Dispose();
             }
         }, token));
 
