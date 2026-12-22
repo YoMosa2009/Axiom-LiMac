@@ -62,6 +62,15 @@ script document.querySelectorAll('article').length + ' messages, ' + navigator.u
 settings open
 shot $OUT/4-settings.png
 settings close
+background on
+wait 1500
+shot $OUT/4-menu-bar.png
+background hide
+wait 1500
+shot $OUT/4-hidden.png
+background back
+wait 1000
+background off
 wait 300
 END
 echo "== chat"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/chat.txt"; watch_until "$DATA" "wait -> 300" 75; sleep 2

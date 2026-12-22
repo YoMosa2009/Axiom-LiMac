@@ -159,10 +159,14 @@ public sealed partial class MainWindow : Window
     {
         if (Screens.Primary is not { } screen)
             return;
-        Width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling);
-        Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling);
-        MinWidth = Math.Min(MinWidth, Width);
-        MinHeight = Math.Min(MinHeight, Height);
+        // As the Windows app: 94 % of the screen at most, which here also leaves room for the title bar around it.
+        double width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling * 0.94);
+        double height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling * 0.94);
+        // The smallest size first: it would push a smaller size back up.
+        MinWidth = Math.Min(MinWidth, width);
+        MinHeight = Math.Min(MinHeight, height);
+        Width = width;
+        Height = height;
     }
 
     /// <summary>Linux has no web view of its own; without WebKit the app says which package to install.</summary>
