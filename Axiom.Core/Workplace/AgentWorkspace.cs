@@ -227,6 +227,7 @@ internal sealed partial class AgentWorkspace
                 CloudModelId = _cloud.NormalizeSelectableModelId(saved.SingleModel.CloudModelId);
         }
 
+        RestoreGoal(saved.Goal);
         Files.Clear();
         Files.AddRange(saved.Documents.Select(document => new WorkplaceFile(document) { IsPending = false }));
         Cards.Clear();
@@ -255,6 +256,7 @@ internal sealed partial class AgentWorkspace
         saved.ProjectFolderPath = ProjectFolder;
         saved.ProjectKnowledgeBaseId = _knowledgeBaseId;
         saved.CommandReviewMode = ReviewMode.ToString();
+        saved.Goal = Goal;
         saved.SingleModelMode = true;
         saved.CloudModeEnabled = HasChosenModel && UsesCloudService;
         saved.HybridLocalCouncilSelected = Backend == WorkplaceBackend.Hybrid;

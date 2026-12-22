@@ -33,11 +33,15 @@ internal sealed partial class AgentWorkspace
     /// Sends <paramref name="text"/>: it starts a run, answers an open question, or reaches the running agent at its
     /// next step. Returns false when nothing was sent, so that the text stays in the message box.
     /// </summary>
-    /// <param name="forModel">What the model reads, when that is more than the card shows (review comments).</param>
-    public async Task<bool> SendAsync(string text, string? forModel = null)
+    /// <param name="forModel">What the model reads, when that is more than the card shows (review comments, a goal).</param>
+    /// <param name="title">The session's title if this is its first message; made from the text otherwise.</param>
+    public async Task<bool> SendAsync(string text, string? forModel = null, string? title = null)
     {
         text = text.Trim();
-        List<WorkplaceFile> pending = Files.Where(file => file.IsPending).ToList();
+        if (forModel == null && WorkplaceGoals.TryParseCommand(text, out GoalCommand? command) && command != null)
+            return RunGoalCommand(command);
+        // Files wait for a message the user writes.
+        List<WorkplaceFile> pending = forModel == null ? Files.Where(file => file.IsPending).ToList() : [];
         if (Question != null && text.Length > 0)
         {
             Question.AnswerWith(text);
@@ -71,12 +75,12 @@ internal sealed partial class AgentWorkspace
         Failure = null;
         IsRunning = true;
         _browser.ShownToUser = false;
-        SetTitleFrom(text);
+        SetTitleFrom(title ?? text);
         ReportActivity("Working");
         pending.ForEach(file => file.IsPending = false);
         AddCard("user", text, pictures);
-        text = forModel ?? text;
         _history.Add(("user", text));
+        text = forModel ?? text;
         Save(); // The question outlives a crash, and the list shows the new title.
         Changed?.Invoke();
         using var evidence = new ConversationEvidence(AppDataPaths.Root, "workplace-" + _knowledgeBaseId,
@@ -114,6 +118,9 @@ internal sealed partial class AgentWorkspace
     /// <summary>Ends a running task and its background commands before the app closes.</summary>
     public async Task CloseAsync()
     {
+        _closing = true;
+        if (Goal != null)
+            WorkplaceGoals.RestoreAfterRestart(Goal);
         Stop();
         for (int i = 0; i < 100 && IsRunning; i++)
             await Task.Delay(50);
@@ -365,6 +372,7 @@ internal sealed partial class AgentWorkspace
             EndJournal(backup, journal);
         }
 
+        _lastResult = result;
         task.Plan = session.Plan;
         task.StoppedOnStepLimit = result.StoppedOnStepLimit;
         task.LastStatusMessage = result.FinalMessage;

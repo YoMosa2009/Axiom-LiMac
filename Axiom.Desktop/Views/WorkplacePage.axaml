@@ -89,6 +89,19 @@
         </DockPanel>
       </StackPanel>
     </Border>
+    <Border x:Name="GoalBar" Classes="card" DockPanel.Dock="Bottom" IsVisible="False" Padding="12,8" AutomationProperties.Name="Goal">
+      <DockPanel>
+        <Ellipse x:Name="GoalDot" Width="8" Height="8" Margin="2,0,10,0" VerticalAlignment="Center" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="10,0,0,0" VerticalAlignment="Center">
+          <Button x:Name="GoalPauseResume" Height="26" Padding="10,0" FontSize="11" Theme="{StaticResource SubtleButton}" />
+          <Button x:Name="GoalRemove" Width="26" Height="26" Padding="0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Remove this goal" AutomationProperties.Name="Remove goal"><Path Classes="icon" Width="8" Height="8" Data="M0,0 L8,8 M8,0 L0,8" /></Button>
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="GoalText" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="GoalStatus" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
     <Panel>
       <ContentControl x:Name="TranscriptHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
       <StackPanel x:Name="Greeting" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" IsVisible="False">

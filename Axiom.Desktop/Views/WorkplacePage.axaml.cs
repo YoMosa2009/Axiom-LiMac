@@ -61,6 +61,14 @@ public sealed partial class WorkplacePage : UserControl
 
         ShowSidebarButton.Click += (_, _) => SidebarRequested?.Invoke();
         SendButton.Click += (_, _) => _ = SendAsync();
+        GoalPauseResume.Click += (_, _) =>
+        {
+            if (_workspace.Goal?.Status == WorkplaceGoalStatus.Active)
+                _workspace.PauseGoal();
+            else
+                _workspace.ResumeGoal();
+        };
+        GoalRemove.Click += (_, _) => _workspace.ClearGoal();
         StopButton.Click += (_, _) => _workspace.Stop();
         ModelButton.Click += (_, _) => OpenModelMenu();
         EffortButton.Click += (_, _) => MainWindow.OpenEffortMenu(EffortButton);
@@ -113,6 +121,7 @@ public sealed partial class WorkplacePage : UserControl
         FillTray();
         ShowGreeting();
         ShowActivity();
+        ShowGoal();
         ShowFailure();
         ShowApproval();
         ShowQuestion();
@@ -154,6 +163,34 @@ public sealed partial class WorkplacePage : UserControl
             ContextText.Text = $"{Math.Clamp(used * 100d / window, 0, 100):0}% context";
             ToolTip.SetTip(ContextText, $"{used:N0} of {window:N0} tokens of the model's context were used by the last request.");
         }
+    }
+
+    private void ShowGoal()
+    {
+        WorkplaceGoalState? goal = _workspace.Goal;
+        GoalBar.IsVisible = goal != null;
+        if (goal == null)
+            return;
+        GoalText.Text = "Goal: " + WorkplaceGoals.Preview(goal.Objective, 140);
+        ToolTip.SetTip(GoalText, goal.Objective + (string.IsNullOrWhiteSpace(goal.DoneWhen) ? string.Empty : "\nDone when: " + goal.DoneWhen));
+        bool active = goal.Status == WorkplaceGoalStatus.Active;
+        GoalStatus.Text = WorkplaceGoals.StatusLabel(goal) + (active || string.IsNullOrWhiteSpace(goal.StatusReason) ? string.Empty : " · " + goal.StatusReason);
+        ToolTip.SetTip(GoalStatus, goal.Progress.Count == 0 ? null : string.Join("\n", goal.Progress));
+        GoalDot[!Avalonia.Controls.Shapes.Shape.FillProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
+            goal.Status switch { WorkplaceGoalStatus.Active => "PrimaryAccentBrush", WorkplaceGoalStatus.Complete => "SuccessBrush", _ => "WarningBrush" });
+        GoalPauseResume.IsVisible = goal.Status != WorkplaceGoalStatus.Complete;
+        GoalPauseResume.Content = active ? "Pause" : "Resume";
+        Avalonia.Automation.AutomationProperties.SetName(GoalPauseResume, active ? "Pause goal" : "Resume goal");
+    }
+
+    /// <summary>"Set a goal…" of the + menu: starts "/goal " in the box for the user to finish.</summary>
+    internal void StartGoalText()
+    {
+        string current = (Input.Text ?? string.Empty).Trim();
+        if (!current.StartsWith("/goal", StringComparison.OrdinalIgnoreCase))
+            Input.Text = "/goal " + current;
+        Input.CaretIndex = Input.Text!.Length;
+        Input.Focus();
     }
 
     // ── Failure, approval, question ────────────────────────────────────────
@@ -396,7 +433,7 @@ public sealed partial class WorkplacePage : UserControl
     private async Task SendReviewAsync(IReadOnlyList<DiffLineComment> comments)
     {
         string prompt = DiffReview.BuildPrompt(comments);
-        if (!await _workspace.SendAsync(DiffReview.BuildDisplay(comments), prompt) && string.IsNullOrWhiteSpace(Input.Text))
+        if (!await _workspace.SendAsync(DiffReview.BuildDisplay(comments), prompt, "Review comments") && string.IsNullOrWhiteSpace(Input.Text))
             Input.Text = prompt;
     }
 
@@ -440,7 +477,7 @@ public sealed partial class WorkplacePage : UserControl
         var menu = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
         menu.Items.Add(Item("Select Project", () => OpenProjectFlyout(PlusButton), enabled: !_workspace.IsRunning));
         menu.Items.Add(Item("Attach Files…", () => _ = PickFilesAsync()));
-        menu.Items.Add(Item("Set a goal…", () => { }, "Goals are not in this build yet", enabled: false));
+        menu.Items.Add(Item("Set a goal…", StartGoalText, "Work toward one goal over several runs until it is done and checked"));
         menu.Items.Add(new Separator());
         menu.Items.Add(review);
         AxiomCapabilityRegistry registry = AxiomCapabilityRegistry.Shared;

@@ -296,4 +296,63 @@ public sealed class WorkplaceTests
         sessions.Delete(session.Id);
         Assert.DoesNotContain(used, sessions.Folders());
     }
+
+    [Fact]
+    public async Task AGoalRunsUntilItIsDoneAndChecked()
+    {
+        using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Wrote the first file."]), Call("read_file", """{"path":"a.txt"}"""), new Reply(["All there.\nGOAL COMPLETE: read a.txt back"]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        workplace.GoalPause = TimeSpan.FromMilliseconds(10);
+
+        Assert.True(await workplace.SendAsync("/goal write a file, done when a.txt exists"));
+        await Until(() => workplace.Goal!.Status != WorkplaceGoalStatus.Active);
+
+        Assert.Equal(WorkplaceGoalStatus.Complete, workplace.Goal!.Status);
+        Assert.Equal(2, workplace.Goal.RunsUsed);
+        Assert.Equal("a.txt exists", workplace.Goal.DoneWhen);
+        Assert.Contains("run 1 of", Sent(server, 0));
+        Assert.Contains("Run 1: Wrote the first file.", Sent(server, 2));
+        Assert.StartsWith("Continue goal", workplace.Cards.First(card => card.Role == "user").Content);
+        Assert.StartsWith("Goal done in 2 runs. Checked: read a.txt back", workplace.Cards[^1].Content);
+        Assert.DoesNotContain("goal", workplace.Title, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PausingAGoalStopsItsRunAndItWaitsForResume()
+    {
+        using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Finished."]), new Reply(["GOAL COMPLETE: looked"]), new Reply(["GOAL COMPLETE: looked"]));
+        AgentWorkspace workplace = WorkplaceFor(server, CommandReviewMode.ManualReview);
+        workplace.GoalPause = TimeSpan.FromMilliseconds(10);
+        await workplace.SendAsync("/goal write a file");
+        await Until(() => workplace.Approval != null);
+        Assert.False(await workplace.SendAsync("/goal something else"));
+
+        await workplace.SendAsync("/goal pause");
+        await Until(() => !workplace.IsRunning && workplace.Goal!.RunsUsed == 1);
+        Assert.Equal(WorkplaceGoalStatus.Paused, workplace.Goal!.Status);
+        Assert.False(File.Exists(Path.Combine(_folder, "a.txt")));
+
+        int before = server.Requests.Count;
+        await workplace.SendAsync("/goal resume");
+        await Until(() => server.Requests.Count > before);
+        Assert.Contains("is now resumed", Sent(server, before));
+    }
+
+    [Fact]
+    public async Task AGoalThatWasWorkingWhenAxiomClosedComesBackPaused()
+    {
+        using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Finished."]));
+        AgentWorkspace workplace = WorkplaceFor(server, CommandReviewMode.ManualReview);
+        await workplace.SendAsync("/goal write a file");
+        await Until(() => workplace.Approval != null);
+        int id = workplace.Sessions.Current.Id;
+
+        await workplace.CloseAsync();
+
+        var again = new AgentWorkspace(new OpenRouterChatService(), new LocalChatEngine(), new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json")));
+        Assert.True(again.Open(id));
+        Assert.Equal(WorkplaceGoalStatus.Paused, again.Goal!.Status);
+        Assert.Contains("Axiom was closed", again.Goal.StatusReason);
+        Assert.False(again.IsRunning);
+    }
 }
