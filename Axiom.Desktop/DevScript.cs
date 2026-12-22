@@ -99,6 +99,22 @@ internal static class DevScript
                 else if (setting[0] == "minp") window.Session.LocalMinP = double.Parse(setting[1], System.Globalization.CultureInfo.InvariantCulture);
                 else window.Session.SystemPrompt = setting[1];
                 return argument;
+            case "fakemodel": // url name size sha256: what the guide offers to download, from a local server.
+                string[] file = argument.Split(' ');
+                FirstRunGuideWindow.Models = [new ModelDownloadRecommendation(new ModelDownloadManifest(file[0],
+                    Path.Combine(AppDataPaths.LocalModels, file[1]), long.Parse(file[2]), file[3]), Path.GetFileNameWithoutExtension(file[1]), string.Empty)];
+                return file[1];
+            case "firstrun": // What happens at a start without a test script.
+                return $"shown={await window.ShowFirstRunGuideIfNeededAsync()}";
+            case "guide": // Opens the model page, as the sidebar button does.
+                _ = window.OpenGuideAsync(startOnModelPage: true);
+                return "opened";
+            case "press": // A button of the open dialog, by name.
+                Button button = window.OwnedWindows.Last().FindControl<Button>(argument)!;
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                return argument;
+            case "read": // A line of text in the open dialog, by name.
+                return window.OwnedWindows.LastOrDefault()?.FindControl<TextBlock>(argument)?.Text ?? "(no dialog)";
             case "notice":
                 return window.FindControl<TextBlock>("NoticeText")!.Text;
             case "stop":

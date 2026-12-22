@@ -55,6 +55,7 @@ public sealed partial class MainWindow : Window
         Settings.Closed += () => ShowSettings(false);
         SettingsButton.Click += (_, _) => ShowSettings(true);
         InitializeLocalModels();
+        InitializeFirstRunGuide();
         NewChatButton.Click += (_, _) => NewChat();
         ChatTab.Click += (_, _) => ShowPage(ChatTab);
         WorkplaceTab.Click += (_, _) => ShowPage(WorkplaceTab);
@@ -96,7 +97,7 @@ public sealed partial class MainWindow : Window
             Dispatcher.UIThread.Post(StartUpdates, DispatcherPriority.Background);
         };
         FitToScreen();
-        _ = session.LoadKeysAsync();
+        _keysLoaded = session.LoadKeysAsync();
     }
 
     internal AppSession Session => _session;

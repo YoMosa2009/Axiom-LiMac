@@ -113,9 +113,9 @@ namespace Malx_AI
             ModelDownloadRecommendation selected = Recommendations[Math.Max(0, index)];
             LocalModelFitResult fit = LocalModelFitAdvisor.Assess(candidates[Math.Max(0, index)], fitHardware);
 
-            string gpuSummary = hardware.HasNvidiaGpu && fitHardware.TotalVramGb > 0
+            string gpuSummary = hardware.HasUsableGpu && fitHardware.TotalVramGb > 0
                 ? $"{hardware.PrimaryGpuName} with {fitHardware.TotalVramGb:F0} GB"
-                : hardware.HasNvidiaGpu
+                : hardware.HasUsableGpu
                     ? $"{hardware.PrimaryGpuName} (memory size unavailable)"
                     : "no graphics card Axiom can use";
             string reason =
@@ -129,7 +129,7 @@ namespace Malx_AI
             => new(
                 hardware.AvailableRamGb,
                 hardware.TotalVramGb > 0 ? hardware.TotalVramGb : hardware.AvailableVramGb,
-                hardware.HasNvidiaGpu,
+                hardware.HasUsableGpu, // an NVIDIA card on Windows; also AMD and Apple silicon elsewhere
                 hardware.LogicalProcessorCount);
 
         internal static LocalModelFitCandidate ToFitCandidate(ModelDownloadRecommendation model)

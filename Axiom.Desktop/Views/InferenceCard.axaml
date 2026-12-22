@@ -1,12 +1,4 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.InferenceCard">
-  <UserControl.Resources>
-    <DynamicResource x:Key="SliderTrackValueFill" ResourceKey="PrimaryAccentBrush" />
-    <DynamicResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="PrimaryAccentBrush" />
-    <DynamicResource x:Key="SliderTrackValueFillPressed" ResourceKey="PrimaryAccentBrush" />
-    <DynamicResource x:Key="SliderThumbBackground" ResourceKey="PrimaryAccentBrush" />
-    <DynamicResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="PrimaryAccentBrush" />
-    <DynamicResource x:Key="SliderThumbBackgroundPressed" ResourceKey="PrimaryAccentBrush" />
-  </UserControl.Resources>
   <Border Classes="card">
     <StackPanel Spacing="8">
       <TextBlock Classes="title" Text="Inference Settings" />

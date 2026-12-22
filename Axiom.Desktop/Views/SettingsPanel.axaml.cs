@@ -9,6 +9,15 @@ public sealed partial class SettingsPanel : UserControl
 {
     private AppSession? _session;
 
+    internal void FocusOpenRouterKey() => BringTo(KeyBox);
+    internal void FocusServerAddress() => BringTo(UrlBox);
+
+    private static void BringTo(Control box) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        box.Focus();
+        box.BringIntoView();
+    }, Avalonia.Threading.DispatcherPriority.Background);
+
     public SettingsPanel() => InitializeComponent();
 
     public event Action? Closed;
