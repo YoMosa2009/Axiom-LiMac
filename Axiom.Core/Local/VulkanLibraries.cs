@@ -1,0 +1,28 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
+using LLama.Native;
+
+namespace Axiom.Core.Local;
+
+/// <summary>
+/// The Vulkan build of llama.cpp has no processor part of its own, so that one comes from the CPU build for this
+/// processor. Loading them in dependency order lets the system's loader find each by name. They stay loaded.
+/// </summary>
+internal static class VulkanLibraries
+{
+    public static void Use(NativeLibraryConfig config)
+    {
+        string native = Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native");
+        string vulkan = Path.Combine(native, "vulkan");
+        string level = Avx512F.IsSupported ? "avx512" : Avx2.IsSupported ? "avx2" : Avx.IsSupported ? "avx" : "noavx";
+        foreach (string library in new[]
+        {
+            Path.Combine(vulkan, "libggml-base.so"),
+            Path.Combine(native, level, "libggml-cpu.so"),
+            Path.Combine(vulkan, "libggml-vulkan.so"),
+            Path.Combine(vulkan, "libggml.so"),
+        })
+            NativeLibrary.Load(library);
+        config.WithLibrary(Path.Combine(vulkan, "libllama.so"));
+    }
+}

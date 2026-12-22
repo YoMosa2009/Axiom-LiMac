@@ -146,7 +146,7 @@ namespace Malx_AI
 
         /// <summary>
         /// Parses a crash marker left by NativeDecodeForensics and records a GPU strike when the
-        /// dead session was running on CUDA. Returns the model display name ONLY when a strike
+        /// dead session was running on the graphics card. Returns the model display name ONLY when a strike
         /// was actually recorded (so callers can honestly say it will load on CPU), else null.
         /// </summary>
         public static string? RecordFromCrashMarker(string? marker)
@@ -160,7 +160,8 @@ namespace Malx_AI
             string model = MarkerField(marker, "Model:");
             int.TryParse(MarkerField(marker, "Ctx:"), out int ctx);
 
-            if (string.Equals(backend, "CUDA", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(modelPath))
+            // "CUDA" on Windows; "Vulkan" or "Metal" in the Linux and macOS app.
+            if (backend.Length > 0 && !string.Equals(backend, "CPU", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(modelPath))
             {
                 RecordGpuCrash(modelPath, stage, ctx);
                 return string.IsNullOrWhiteSpace(model) ? Path.GetFileName(modelPath) : model;

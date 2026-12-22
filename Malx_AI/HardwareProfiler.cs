@@ -14,6 +14,11 @@ namespace Malx_AI
         public long AvailableVramBytes { get; set; }
         public bool HasNvidiaGpu { get; set; }
         public bool HasAmdGpu { get; set; }
+        private bool? _hasUsableGpu;
+        /// <summary>A card the loaded backend can put layers on. With the Windows CUDA build that is an NVIDIA card.</summary>
+        public bool HasUsableGpu { get => _hasUsableGpu ?? HasNvidiaGpu; set => _hasUsableGpu = value; }
+        /// <summary>Graphics memory is part of the RAM (Apple silicon), so the two are not added up.</summary>
+        public bool UnifiedMemory { get; set; }
         public string PrimaryGpuName { get; set; } = "Unknown";
         public int LogicalProcessorCount { get; set; }
         /// <summary>
@@ -38,6 +43,11 @@ namespace Malx_AI
             "nvidia-smi",
             @"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"
         };
+
+        // The Linux and macOS app sets these; without them the Windows probes below run.
+        internal static Func<HardwareProfile>? GraphicsProbe;
+        internal static Func<long>? FreeGpuMemoryProbe;
+        internal static Func<int>? PhysicalCoreProbe;
 
         private static readonly object _probeLock = new();
         private static HardwareProfile? _cachedGpuIdentity;
@@ -68,6 +78,8 @@ namespace Malx_AI
             {
                 HasNvidiaGpu = gpuIdentity.HasNvidiaGpu,
                 HasAmdGpu = gpuIdentity.HasAmdGpu,
+                HasUsableGpu = gpuIdentity.HasUsableGpu,
+                UnifiedMemory = gpuIdentity.UnifiedMemory,
                 PrimaryGpuName = gpuIdentity.PrimaryGpuName,
                 GpuComputeCapability = gpuIdentity.GpuComputeCapability,
                 TotalVramBytes = gpuIdentity.TotalVramBytes,
@@ -90,7 +102,7 @@ namespace Malx_AI
             GgufModelMetadata? meta = GgufMetadataReader.TryRead(modelPath);
 
             bool largeModel = fileBytes > 8L * 1024 * 1024 * 1024;
-            bool gpuCandidate = allowGpu && profile.HasNvidiaGpu;
+            bool gpuCandidate = allowGpu && profile.HasUsableGpu;
 
             // Flash Attention is only enabled on GPUs/models where it is numerically safe;
             // an oversold FA path produces gibberish and crashes (see ShouldEnableFlashAttention).
@@ -295,7 +307,7 @@ namespace Malx_AI
             }
 
             long ramPool = (long)(profile.AvailableRamBytes * 0.70);
-            long memPool = gpuCandidate && profile.AvailableVramBytes > 0
+            long memPool = gpuCandidate && profile.AvailableVramBytes > 0 && !profile.UnifiedMemory
                 ? profile.AvailableVramBytes + ramPool
                 : ramPool;
 
@@ -403,12 +415,12 @@ namespace Malx_AI
 
         public static string GetRecommendedModeLabel(HardwareProfile profile)
         {
-            if (profile.HasNvidiaGpu)
+            if (profile.HasUsableGpu)
             {
                 return "GPU Accelerated (Recommended)";
             }
 
-            if (profile.HasAmdGpu)
+            if (profile.HasAmdGpu && NativeBackendInit.GpuBackendName == "CUDA")
             {
                 return "CPU Only (Recommended for AMD on CUDA build)";
             }
@@ -418,6 +430,9 @@ namespace Malx_AI
 
         private static HardwareProfile ProbeGraphicsHardware()
         {
+            if (GraphicsProbe is { } probe)
+                return probe();
+
             var profile = new HardwareProfile();
 
             try
@@ -766,7 +781,7 @@ namespace Malx_AI
 
         // Physical core count probed once. nvidia-smi-style external probe is the
         // pattern already used in this class; fall back to a safe heuristic.
-        private static readonly Lazy<int> PhysicalCoreCount = new(ProbePhysicalCoreCount);
+        private static readonly Lazy<int> PhysicalCoreCount = new(() => PhysicalCoreProbe?.Invoke() ?? ProbePhysicalCoreCount());
 
         private static int ProbePhysicalCoreCount()
         {
@@ -799,7 +814,7 @@ namespace Malx_AI
             return logical >= 8 ? logical / 2 : Math.Max(1, logical - 1);
         }
 
-        private static long GetFreeGpuMemoryBytes() => QueryLargestNvidiaMemoryBytes("memory.free");
+        private static long GetFreeGpuMemoryBytes() => FreeGpuMemoryProbe?.Invoke() ?? QueryLargestNvidiaMemoryBytes("memory.free");
 
         /// <summary>Largest per-GPU value of an nvidia-smi memory field (MiB), in bytes; 0 if unavailable.</summary>
         private static long QueryLargestNvidiaMemoryBytes(string field)

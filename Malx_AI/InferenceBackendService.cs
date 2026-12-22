@@ -122,7 +122,7 @@ namespace Malx_AI
             // NativeBackendInit.Configure() was already called in App.xaml.cs at startup.
             // The native library is locked in by this point. We only allow GPU layers
             // if the backend was actually configured for CUDA at startup.
-            bool allowGpu = gpuRequested && profile.HasNvidiaGpu && NativeBackendInit.GpuConfigured;
+            bool allowGpu = gpuRequested && profile.HasUsableGpu && NativeBackendInit.GpuConfigured;
 
             if (gpuRequested && !NativeBackendInit.GpuConfigured)
             {
@@ -131,7 +131,7 @@ namespace Malx_AI
 
             var parameters = HardwareProfiler.BuildSafeModelParams(modelPath, requestedContext, profile, allowGpu);
 
-            string backend = parameters.GpuLayerCount > 0 ? "CUDA" : "CPU";
+            string backend = parameters.GpuLayerCount > 0 ? NativeBackendInit.GpuBackendName : "CPU";
             string reason = parameters.GpuLayerCount > 0
                 ? $"GPU mode active on {profile.PrimaryGpuName} (compute {profile.GpuComputeCapability:0.0}, FlashAttn {(parameters.FlashAttention == true ? "on" : "off")})."
                 : BuildCpuReason(mode, profile, gpuRuntimeAvailable);
@@ -157,7 +157,7 @@ namespace Malx_AI
             var profile = HardwareProfiler.Capture();
             var parameters = HardwareProfiler.BuildParamsForCachedWeights(modelPath, requestedContext, profile, cachedGpuLayerCount);
 
-            string backend = parameters.GpuLayerCount > 0 ? "CUDA" : "CPU";
+            string backend = parameters.GpuLayerCount > 0 ? NativeBackendInit.GpuBackendName : "CPU";
             string reason = parameters.GpuLayerCount > 0
                 ? $"Reusing cached weights on {profile.PrimaryGpuName} ({parameters.GpuLayerCount} GPU layers)."
                 : "Reusing cached CPU weights.";
@@ -225,11 +225,14 @@ namespace Malx_AI
 
             if (!NativeBackendInit.GpuConfigured)
             {
-                return $"CUDA backend not available ({NativeBackendInit.DiagnosticMessage}); using CPU mode.";
+                return $"{NativeBackendInit.GpuBackendName} backend not available ({NativeBackendInit.DiagnosticMessage}); using CPU mode.";
             }
 
-            if (!profile.HasNvidiaGpu)
+            if (!profile.HasUsableGpu)
             {
+                if (NativeBackendInit.GpuBackendName != "CUDA")
+                    return "No graphics card that Axiom can use was detected; using CPU mode.";
+
                 if (profile.HasAmdGpu)
                 {
                     return "AMD GPU detected. CUDA backend requires NVIDIA; using CPU mode.";

@@ -81,6 +81,17 @@ internal static class DevScript
                 foreach (Avalonia.Controls.Window owned in window.OwnedWindows.ToList())
                     owned.Close();
                 return "closed";
+            case "import": // Loads a model file, as the file picker would.
+                await window.LoadLocalModelAsync(argument);
+                return $"loaded={window.Session.Local.IsLoaded} name={window.Session.Local.ModelName}";
+            case "unload":
+                await window.UnloadLocalModelAsync();
+                return $"loaded={window.Session.Local.IsLoaded}";
+            case "last": // The newest message.
+                var newest = window.Session.Chats.Current.Messages.LastOrDefault();
+                return newest == null ? "none" : $"{newest.Role} [{newest.ModelLabel}] {newest.Content.ReplaceLineEndings(" ")}";
+            case "notice":
+                return window.FindControl<TextBlock>("NoticeText")!.Text;
             case "stop":
                 window.StopReply();
                 return "stopped";

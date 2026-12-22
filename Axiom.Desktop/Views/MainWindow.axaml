@@ -31,7 +31,7 @@
           <Button Classes="row" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Local models are not in this build yet">
             <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Data="{StaticResource DownloadIcon}" /><TextBlock Text="Download a model" /></StackPanel>
           </Button>
-          <Button Classes="row" Theme="{StaticResource QuietButton}" IsEnabled="False" ToolTip.ShowOnDisabled="True" ToolTip.Tip="Local models are not in this build yet">
+          <Button x:Name="ImportModelButton" Classes="row" Theme="{StaticResource QuietButton}">
             <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Data="{StaticResource ImportIcon}" /><TextBlock Text="Import a model file" /></StackPanel>
           </Button>
           <Button x:Name="SettingsButton" Classes="row" Theme="{StaticResource QuietButton}">

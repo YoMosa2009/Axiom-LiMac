@@ -54,6 +54,7 @@ public sealed partial class MainWindow : Window
         Settings.Attach(session, _updates);
         Settings.Closed += () => ShowSettings(false);
         SettingsButton.Click += (_, _) => ShowSettings(true);
+        InitializeLocalModels();
         NewChatButton.Click += (_, _) => NewChat();
         ChatTab.Click += (_, _) => ShowPage(ChatTab);
         WorkplaceTab.Click += (_, _) => ShowPage(WorkplaceTab);
@@ -566,7 +567,7 @@ public sealed partial class MainWindow : Window
         _session.Chats.Attach(added);
         ShowStatus($"Attached: {string.Join(", ", added.Select(file => file.Name))} ({ChatDocumentContext.BuildAttachmentKindSummary(chat.AttachedDocuments)} total)."
             + (!chat.AttachedDocuments.Any(file => file.IsImage) ? string.Empty
-                : _session.Engine.SupportsImages ? " The selected model can look at images."
+                : !_session.UsingLocal && _session.Engine.SupportsImages ? " The selected model can look at images."
                 : " The selected model cannot look at images, so it only gets their names."));
         Input.Focus();
     }
@@ -632,15 +633,23 @@ public sealed partial class MainWindow : Window
         SendButton.IsVisible = _reply == null;
         StopButton.IsVisible = _reply != null;
         SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _session.Chats.HasPendingFiles;
-        GreetingHint.Text = _session.Cloud.HasCredentialForModel(_session.Engine.ModelId)
+        GreetingHint.Text = _session.UsingLocal || _session.Cloud.HasCredentialForModel(_session.Engine.ModelId)
             ? "Ask a question or attach files with +."
             : "Add an OpenRouter key or your own server in Settings to start.";
     }
 
     private static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
 
-    private void OpenModelMenu() => OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight,
-        _session.Models.Select(model => (model.Label, model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToArray());
+    private void OpenModelMenu()
+    {
+        var items = _session.Models.Select(model => (model.Label, !_session.UsingLocal && model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToList();
+        if (_session.Local.IsLoaded)
+        {
+            items.Insert(0, (_session.Local.ModelName + " (on this computer)", _session.UsingLocal, () => _session.SelectLocalModel()));
+            items.Add(("Unload model", false, () => _ = UnloadLocalModelAsync()));
+        }
+        OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight, items.ToArray());
+    }
 
     private void OpenEffortMenu() => OpenMenu(EffortButton, PlacementMode.TopEdgeAlignedRight,
         Enum.GetValues<EffortLevel>().Select(level => (EffortName(level), level == EffortPreferenceStore.Current, (Action)(() => EffortPreferenceStore.Set(level)))).ToArray());
@@ -679,7 +688,12 @@ public sealed partial class MainWindow : Window
 
     private bool CheckCanSend()
     {
-        bool ready = _session.Cloud.HasCredentialForModel(_session.Engine.ModelId);
+        if (_session.Local.IsLoading)
+        {
+            ShowStatus("The model is still loading.");
+            return false;
+        }
+        bool ready = _session.UsingLocal || _session.Cloud.HasCredentialForModel(_session.Engine.ModelId);
         ShowNotice(ready ? null : "Add an OpenRouter key or your own server in Settings to start chatting.");
         return ready;
     }
@@ -693,7 +707,9 @@ public sealed partial class MainWindow : Window
         UpdateComposer();
         try
         {
-            await _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token);
+            await (_session.UsingLocal
+                ? _session.Local.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token)
+                : _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token));
         }
         catch (Exception ex)
         {
