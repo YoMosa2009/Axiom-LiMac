@@ -29,10 +29,17 @@ public sealed class MemorySecretStore(string reason) : ISecretStore
 public abstract class SystemSecretStore : ISecretStore
 {
     private readonly MemorySecretStore _memory = new(string.Empty);
+    // The store may be asking the user for its password, for as long as they like. One request at a time, and of several
+    // for the same key only the newest is carried out.
+    private readonly object _gate = new();
+    private readonly ConcurrentDictionary<string, int> _newest = new(StringComparer.Ordinal);
+    private int _saving;
     private string? _failure;
 
-    public bool IsPersistent => _failure == null;
-    public string Status => _failure == null
+    public bool IsPersistent => _failure == null && _saving == 0;
+    public string Status => _saving > 0
+        ? $"Your key is not kept yet: {StoreName} has not answered and may be asking for its password. Until then it is in memory only."
+        : _failure == null
         ? $"Your key is kept in {StoreName}."
         : $"{_failure} Your key is kept in memory and must be entered again next time.";
 
@@ -45,21 +52,37 @@ public abstract class SystemSecretStore : ISecretStore
 
     public bool Save(string name, string value)
     {
+        int turn = _newest.AddOrUpdate(name, 1, (_, last) => last + 1);
+        // Usable at once, however long the store takes.
+        _memory.Save(name, value);
+        bool adds = !string.IsNullOrEmpty(value);
+        if (adds)
+            Interlocked.Increment(ref _saving);
         try
         {
-            if (string.IsNullOrEmpty(value))
-                DeleteCore(name);
-            else
-                SaveCore(name, value);
-            _memory.Save(name, string.Empty);
-            Succeeded();
-            return true;
+            lock (_gate)
+            {
+                if (_newest[name] != turn)
+                    return true; // A newer value is on its way.
+                if (adds)
+                    SaveCore(name, value);
+                else
+                    DeleteCore(name);
+                if (_newest[name] == turn)
+                    _memory.Save(name, string.Empty);
+                Succeeded();
+                return true;
+            }
         }
         catch (SecretStoreException ex)
         {
             _failure = ex.Message;
-            _memory.Save(name, value);
             return false;
+        }
+        finally
+        {
+            if (adds)
+                Interlocked.Decrement(ref _saving);
         }
     }
 
@@ -69,9 +92,14 @@ public abstract class SystemSecretStore : ISecretStore
             return held;
         try
         {
-            string? value = LoadCore(name);
-            Succeeded();
-            return value;
+            lock (_gate)
+            {
+                if (_memory.Load(name) is string typed)
+                    return typed; // While this waited for the store.
+                string? value = LoadCore(name);
+                Succeeded();
+                return value;
+            }
         }
         catch (SecretStoreException ex)
         {

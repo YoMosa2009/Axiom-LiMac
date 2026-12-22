@@ -62,11 +62,27 @@ public sealed partial class AppSession
     public string OpenRouterKey { get; private set; } = string.Empty;
     public string ServerKey { get; private set; } = string.Empty;
 
+    /// <summary>The key store has not answered yet; it may be asking for its password.</summary>
+    public bool KeysLoading { get; private set; }
+
+    /// <summary>What to do about it, when it takes longer than a store that is open.</summary>
+    public string? LockedKeysText => KeysLoading
+        ? $"Your saved key is still locked. {(OperatingSystem.IsMacOS() ? "Your keychain" : "Your desktop's keyring")} may be asking for its password in a window of its own."
+        : null;
+
     /// <summary>Reads the saved keys. Off the UI thread, because a locked key store first asks the user to unlock it.</summary>
     public async Task LoadKeysAsync()
     {
+        KeysLoading = true;
+        Engine.WhyNoKey = () => LockedKeysText;
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            if (KeysLoading)
+                ModelChanged?.Invoke();
+        }, TimeSpan.FromSeconds(3));
         string? key = await Task.Run(() => Platform.Secrets.Load(SettingsStore.OpenRouterKeyName));
         string? serverKey = await Task.Run(() => Platform.Secrets.Load(SettingsStore.CustomEndpointKeyName));
+        KeysLoading = false;
         // A key the user typed while the store was locked wins over the saved one.
         if (OpenRouterKey.Length == 0)
             Cloud.SetApiKey(OpenRouterKey = key ?? string.Empty);
@@ -100,8 +116,10 @@ public sealed partial class AppSession
         if (OpenRouterKey.Length == 0 && Cloud.HasValidManagedEndpoint && !Cloud.HasCredentialForModel(Engine.ModelId))
             Engine.ModelId = DefaultCloudModel;
         ModelChanged?.Invoke();
-        await Task.Run(() => Platform.Secrets.Save(SettingsStore.OpenRouterKeyName, OpenRouterKey));
-        return OpenRouterKey.Length > 0 && await Cloud.TestConnectionAsync();
+        Task kept = KeepAsync(SettingsStore.OpenRouterKeyName, OpenRouterKey);
+        bool works = OpenRouterKey.Length > 0 && await Cloud.TestConnectionAsync();
+        await kept;
+        return works;
     }
 
     public async Task<bool> SaveCustomEndpointAsync(string url, string model, string key)
@@ -109,7 +127,7 @@ public sealed partial class AppSession
         Settings.Set(SettingsStore.CustomEndpointUrlSetting, url.Trim());
         Settings.Set(SettingsStore.CustomEndpointModelSetting, model.Trim());
         ApplyCustomEndpoint(key.Trim());
-        await Task.Run(() => Platform.Secrets.Save(SettingsStore.CustomEndpointKeyName, ServerKey));
+        Task kept = KeepAsync(SettingsStore.CustomEndpointKeyName, ServerKey);
         bool works = Cloud.HasValidCustomEndpoint && await Cloud.TestCustomEndpointConnectionAsync();
         if (works && !Cloud.HasValidCloudCredential)
             SelectModel(OpenRouterChatService.CustomEndpointModelId);
@@ -118,7 +136,30 @@ public sealed partial class AppSession
         else
             ModelChanged?.Invoke();
         _ = Account.RefreshAsync();
+        await kept;
         return works;
+    }
+
+    /// <summary>
+    /// Puts a key into the system's store. It is usable already, so a store that asks for its password is not waited for:
+    /// the store's status says that the key is not kept yet, and ModelChanged comes when that has changed.
+    /// </summary>
+    private async Task KeepAsync(string name, string value)
+    {
+        Task saving = Task.Run(() => Platform.Secrets.Save(name, value));
+        if (await Task.WhenAny(saving, Task.Delay(3000)) == saving)
+        {
+            await saving;
+            return;
+        }
+        _ = LaterAsync();
+
+        async Task LaterAsync()
+        {
+            try { await saving; }
+            catch (Exception ex) { _ = BackendLogService.LogErrorAsync("AppSession.KeepKey", ex); }
+            ModelChanged?.Invoke();
+        }
     }
 
     /// <summary>Removes every key from the system's key store. False when one may still be there.</summary>

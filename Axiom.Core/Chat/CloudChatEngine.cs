@@ -25,6 +25,9 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
     /// <summary>The speed of the reply in progress, or of the last one.</summary>
     internal GenerationMonitor Speed { get; } = new();
 
+    /// <summary>A better reason than "add a key", when there is one: the saved key may still be locked.</summary>
+    internal Func<string?>? WhyNoKey { get; set; }
+
     /// <summary>What a tool is doing right now, or null when it has finished. Not raised on the UI thread.</summary>
     public event Action<string?>? Activity;
 
@@ -55,7 +58,7 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
     public async Task SendAsync(IList<ChatMessage> messages, IReadOnlyList<ChatDocumentAttachment> files, CancellationToken token, string chatId = "current")
     {
         if (!service.HasCredentialForModel(ModelId))
-            throw new InvalidOperationException("Add an OpenRouter key or your own server in Settings to start chatting.");
+            throw new InvalidOperationException(WhyNoKey?.Invoke() ?? "Add an OpenRouter key or your own server in Settings to start chatting.");
 
         ChatMessage[] history = messages.ToArray();
         ChatMessage question = history.Last(message => message.Role == "user");

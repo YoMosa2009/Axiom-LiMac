@@ -820,7 +820,7 @@ public sealed partial class MainWindow : Window
         SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _session.Chats.HasPendingFiles;
         GreetingHint.Text = _session.UsingLocal || _session.Cloud.HasCredentialForModel(_session.Engine.ModelId)
             ? "Ask a question or attach files with +."
-            : MissingModelText + "to start.";
+            : _session.LockedKeysText ?? MissingModelText + "to start.";
     }
 
     internal static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
@@ -911,7 +911,7 @@ public sealed partial class MainWindow : Window
         bool ready = _session.UsingLocal || (!_session.LocalSelected && _session.Cloud.HasCredentialForModel(_session.Engine.ModelId));
         ShowNotice(ready ? null
             : _session.LocalSelected ? "ERROR: No model loaded. Import a model first."
-            : MissingModelText + "to start chatting.");
+            : _session.LockedKeysText ?? MissingModelText + "to start chatting.");
         return ready;
     }
 

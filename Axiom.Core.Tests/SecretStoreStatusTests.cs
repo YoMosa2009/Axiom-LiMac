@@ -32,4 +32,44 @@ public sealed class SecretStoreStatusTests
         Assert.True(store.Save("refused", string.Empty)); // Removed: nothing is left in memory.
         Assert.True(store.IsPersistent);
     }
+
+    /// <summary>A store that asks for its password and is answered when the test says so.</summary>
+    private sealed class Asking : SystemSecretStore
+    {
+        public readonly ManualResetEventSlim Answered = new();
+        public readonly Dictionary<string, string> Kept = [];
+        public int Saves;
+        protected override string StoreName => "the test's store";
+        protected override void SaveCore(string name, string value)
+        {
+            Answered.Wait(TestContext.Current.CancellationToken);
+            Interlocked.Increment(ref Saves);
+            Kept[name] = value;
+        }
+        protected override void DeleteCore(string name) => Kept.Remove(name);
+        protected override string? LoadCore(string name) => Kept.GetValueOrDefault(name);
+    }
+
+    [Fact]
+    public async Task AKeyWorksWhileTheStoreStillAsksForItsPassword()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var store = new Asking();
+        Task<bool> first = Task.Run(() => store.Save("key", "one"), token);
+        while (store.Load("key") != "one") // Only from memory: the store itself has not answered.
+            await Task.Delay(10, token);
+        Assert.False(store.IsPersistent);
+        Assert.Contains("not kept yet", store.Status);
+
+        Task<bool>[] later = [Task.Run(() => store.Save("key", "two"), token)];
+        while (store.Load("key") != "two")
+            await Task.Delay(10, token);
+        store.Answered.Set();
+        Assert.True(await first);
+        Assert.True(await later[0]);
+        Assert.Equal("two", store.Kept["key"]); // The older value never ends up on top.
+        Assert.Equal("two", store.Load("key"));
+        Assert.True(store.IsPersistent);
+        Assert.Equal("Your key is kept in the test's store.", store.Status);
+    }
 }
