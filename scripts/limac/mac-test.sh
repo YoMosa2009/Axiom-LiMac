@@ -117,6 +117,70 @@ printf 'mode gpu\nimport %s\nsend Say hello\nidle\nlast\nmode gpu\nwait 304\n' "
 echo "== local model with Metal"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/metal.txt"; watch_until "$DATA" "wait -> 304" 60; sleep 2; tail -7 "$DATA/dev.log"
 cp -r "$DATA/logs" "$OUT/local-logs"
 
+DATA=$TOP/pages; mkdir "$DATA"; WHERE=$TOP/project/demo
+cat > "$TOP/pages.txt" <<END
+server http://127.0.0.1:18080/v1 test-model test-key-not-real-123
+compose @
+wait 500
+shot $OUT/10-mention.png
+send @ProjectCanvas make a test page
+idle
+wait 3000
+canvas state
+shot $OUT/11-canvas.png
+canvassave $OUT/page.pdf
+send @ProjectCanvas RUNBROKEN page
+idle
+wait 5000
+canvas state
+canvasshow $PWD/scripts/limac/canvas-samples/three.html
+wait 4000
+shot $OUT/12-three.png
+canvas close
+page persona
+persona type I like short answers.
+persona save
+shot $OUT/13-persona.png
+settings Connectors
+wait 700
+shot $OUT/14-connectors.png
+settings Profile
+wait 700
+shot $OUT/15-profile.png
+settings close
+page workplace
+wait 2500
+work folder $WHERE
+work send Make a greeting page.\nCALL update_plan {"plan":[{"step":"Write the page","status":"in_progress"}]}\nCALL write_file {"path":"index.html","content":"<h1>Hello</h1>\u000a<p>One</p>\u000a"}\nCALL edit_file {"path":"index.html","old_string":"<p>One</p>","new_string":"<p>First</p>"}\nCALL read_file {"path":"../../secret.txt"}\nCALL run_command {"command":"echo hello"}\nCALL update_plan {"plan":[{"step":"Write the page","status":"completed"}]}
+work until idle
+wait 1500
+work cards
+work script document.querySelectorAll('details.steps summary').forEach(s => s.click()); 'ok'
+wait 800
+shot $OUT/16-workplace.png
+work review Please keep the old wording.
+shot $OUT/17-review.png
+wait 305
+END
+echo "== Canvas, Persona, settings, Workplace"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/pages.txt"; watch_until "$DATA" "wait -> 305" 120; sleep 2; cat "$DATA/dev.log"
+head -c 2000 "$DATA/output"; cat "$WHERE/index.html"; cp -r "$DATA/logs" "$OUT/pages-logs"
+echo "files holding the key: $(grep -rl test-key-not-real "$DATA" | tr '\n' ' ')"
+
+# The Canvas attack test, as canvas-attack/run.sh does it on Linux: "full" must count nothing.
+for MODE in none page guard full; do
+  RUN=$TOP/attack-$MODE; mkdir "$RUN"; cp scripts/limac/canvas-attack/attack.html "$RUN/attack.html"
+  case $MODE in none|guard) sed -i '' "/attempt('print'/d" "$RUN/attack.html" ;; esac
+  printf 'canvasraw %s %s\nwait 306\n' "$MODE" "$RUN/attack.html" > "$RUN/attack.txt"
+  python3 scripts/limac/canvas-attack/listener.py 18099 > "$RUN/listener.log" 2>&1 & LISTENER=$!
+  sleep 1; start "$TOP/v1/Axiom.app" "$RUN" "$RUN/attack.txt"; watch_until "$RUN" "wait -> 306" 60; sleep 2; kill $LISTENER
+  RAN="INVALID: the page did not report"
+  grep -q 'canvasraw -> .*"location-file":.*"still-here":"yes"' "$RUN/dev.log" && RAN="page scripts ran to the end"
+  grep -q '^LISTENING' "$RUN/listener.log" || RAN="INVALID: the listener did not start"
+  echo "== attack $MODE: $(grep -c '^TCP\|^UDP' "$RUN/listener.log") arrivals at the listener; $RAN"
+  grep '^TCP\|^UDP' "$RUN/listener.log" | sort | uniq -c
+  grep -h "canvasraw\|APP MESSAGE\|FAILED" "$RUN/dev.log" "$RUN/output" | sort -u | cut -c1-3000
+done
+
 PORT=18100
 update() { # NAME FAULTS
   PORT=$((PORT + 1)); echo "== update: $1"; WORK=$TOP/$1; mkdir -p "$WORK/apps" "$WORK/data" "$WORK/releases"
