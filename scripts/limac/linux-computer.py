@@ -153,7 +153,8 @@ def dialog(what, folder):
             continue
         for inner, _ in walk(node):
             role, _, flags, actions = describe(Atspi, inner)
-            if ("switch" in role or "toggle" in role) and actions:
+            # GNOME 48 calls its switch a check box; what it can do is "toggle".
+            if ("switch" in role or "toggle" in role or "toggle" in actions) and actions:
                 switched = "checked" in flags or act(inner)
                 break
         if switched:
@@ -236,13 +237,42 @@ def stop(kind):
     raise SystemExit(f"no sharing icon in the tray; icons: {seen}")
 
 
+def shell(what, target=None):
+    """GNOME Shell's own parts, opened and closed as its keys would; "tree" writes what it says on the accessibility bus."""
+    if what == "tree":
+        Atspi = atspi()
+        desktop = Atspi.get_desktop(0)
+        with open(target, "w", encoding="utf-8") as file:
+            for i in range(desktop.get_child_count()):
+                app = desktop.get_child_at_index(i)
+                if app is None or app.get_name() != "gnome-shell":
+                    continue
+                for node, depth in walk(app):
+                    role, label, flags, _ = describe(Atspi, node)
+                    try:
+                        focused = node.get_state_set().contains(Atspi.StateType.FOCUSED)
+                    except Exception:
+                        focused = False
+                    if focused or depth < 3:
+                        file.write(f"{'  ' * depth}{role} '{label}' {','.join(flags)}{' FOCUSED' if focused else ''}\n")
+        return
+    from gi.repository import Gio, GLib
+    code = {"overview": "Main.overview.show()", "overview-close": "Main.overview.hide()",
+            "run-dialog": "Main.openRunDialog()", "run-dialog-close": "Main.runDialog.close()"}[what]
+    ok, said = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval",
+                                                               GLib.Variant("(s)", (code,)), None, Gio.DBusCallFlags.NONE, 10000, None).unpack()
+    print(f"{what}: ok={ok} {said}")
+    if not ok:
+        raise SystemExit(1)
+
+
 def png(raw, width, height, target):
     from PIL import Image
     Image.frombytes("RGBA", (int(width), int(height)), open(raw, "rb").read(), "raw", "BGRA").convert("RGB").save(target)
 
 
 what, args = sys.argv[1], sys.argv[2:]
-if what in ("window", "dialog", "stop", "png"):
+if what in ("window", "dialog", "stop", "shell", "png"):
     globals()[what](*args)
 else:
     raise SystemExit(__doc__)

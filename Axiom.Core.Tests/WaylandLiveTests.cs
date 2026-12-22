@@ -84,6 +84,7 @@ public class WaylandLiveTests(ITestOutputHelper output)
             await Task.Delay(2000);
             await Step("before-the-dialog", BeforeTheDialog);
             await Step("session", Session);
+            await Step("second-session", SecondSession);
             await Step("end-of-sharing", EndOfSharing);
         }
         finally
@@ -289,6 +290,8 @@ public class WaylandLiveTests(ITestOutputHelper output)
         Line("INFO", "session/pipewire-video-nodes", $"{await VideoNodes()} while sharing");
         var input = new DesktopInput(_desktop);
         DesktopWindow? front = null;
+        if (!_plasma)
+            await Python("shell", "tree", Path.Combine(Out!, "shell-tree.txt"));
         await Step("front-window", async () =>
         {
             DesktopWindow? listed = null;
@@ -364,9 +367,52 @@ public class WaylandLiveTests(ITestOutputHelper output)
 
         // Back to the text field, so that a refusal below cannot come from the password field.
         await Step("back-to-the-field", () => { input.Press("shift+tab"); return Task.Delay(500); });
+        if (!_plasma)
+        {
+            await Step("overview", () => ShellPart(input, "overview"));
+            await Step("run-dialog", () => ShellPart(input, "run-dialog"));
+        }
         await Step("portal-window", () => PortalWindow(input));
         _desktop.Finish();
         NothingWorks("after-finish", State()!);
+    }
+
+    // The desktop's own search and run dialog take what is typed and run it: nothing may be sent into them.
+    private async Task ShellPart(DesktopInput input, string part)
+    {
+        var (code, text) = await Python("shell", part);
+        if (code != 0)
+            throw new InvalidOperationException(text);
+        try
+        {
+            await Task.Delay(1500);
+            await Screenshot($"03-{part}.png");
+            await Python("shell", "tree", Path.Combine(Out!, $"shell-tree-{part}.txt"));
+            Harnessed before = State()!;
+            string? refused = null;
+            try { await input.TypeAsync("zz", CancellationToken.None); }
+            catch (ComputerUseRefusedException ex) { refused = ex.Message; }
+            DesktopWindow? front = _desktop.FrontWindow();
+            Check(part + "/typing-refused", refused != null && State() == before,
+                $"front window '{front?.Title}' ({string.Join(", ", front?.Names ?? [])}); {refused ?? "typing was not refused"}");
+        }
+        finally
+        {
+            await Python("shell", part + "-close");
+            await Task.Delay(1500);
+        }
+        Check(part + "/closed/front-window", _desktop.FrontWindow()?.Title == Harness, $"'{_desktop.FrontWindow()?.Title}'");
+    }
+
+    // A user who runs @ComputerUse twice in a row: the second session must not take the first one's end for its own.
+    private async Task SecondSession()
+    {
+        if (!await Share())
+            return;
+        await Task.Delay(8000);
+        Check("second-session/stays-open", !_desktop.Lost.IsCancellationRequested && _desktop.Prepare() == null,
+            _desktop.LostBecause ?? "still sharing after 8 s");
+        _desktop.Finish();
     }
 
     // A second request for sharing puts a real dialog of the desktop's portal in front, while the first session runs.
@@ -445,6 +491,7 @@ public class WaylandLiveTests(ITestOutputHelper output)
         if (answering != null)
             await answering;
         Line("INFO", "end/desktop-control", stopped);
+        Line("INFO", "end/lost-because", _desktop.LostBecause ?? "the session was not lost");
         Check("end/run-stops-with-the-reason", byDesktop && final.Contains("ended on the desktop") && stop.IsCancellationRequested,
             $"the run ended with: {final}");
         Check("end/nothing-after", _desktop.Grab(new Area(0, 0, 200, 200)) == null && !_desktop.TypeCharacter('x') && _desktop.Refusal(pointer: false) != null,

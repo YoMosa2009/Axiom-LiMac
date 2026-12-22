@@ -37,6 +37,8 @@ internal sealed class PortalSession : IAsyncDisposable
     /// <summary>For the next session, once; null unless asked for and given.</summary>
     public string? RestoreToken { get; private set; }
     public bool Open => !_closed && _session.Length > 0;
+    /// <summary>What said that the desktop ended the session.</summary>
+    public string? EndedBecause { get; private set; }
 
     /// <summary>Raised once, when the desktop, not Axiom, ends the session.</summary>
     public event Action? Closed;
@@ -105,8 +107,13 @@ internal sealed class PortalSession : IAsyncDisposable
             ? handle.Type == VariantValueType.ObjectPath ? handle.GetObjectPathAsString() : handle.GetString()
             : throw new PortalException("The desktop's remote-control service did not open a session.");
 
-        _watches.Add(await _bus.WatchSignalAsync(_portal, _session, SessionFace, "Closed", (Action<Notification>)(signal => { if (!signal.IsCompletion) Ended(); }), ObserverFlags.None, false).ConfigureAwait(false));
-        _watches.Add(await _bus.WatchSignalAsync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+        _watches.Add(await _bus.WatchSignalAsync(_portal, _session, SessionFace, "Closed", (Action<Notification>)(signal => { if (!signal.IsCompletion) Ended("the desktop closed the session"); }), ObserverFlags.None, false).ConfigureAwait(false));
+        // Only the portal's own name: every other program coming and going would be traffic on this connection, see OpenPipeWireAsync.
+        _watches.Add(await _bus.AddMatchAsync(new MatchRule
+            {
+                Type = MessageType.Signal, Sender = "org.freedesktop.DBus", Path = "/org/freedesktop/DBus",
+                Interface = "org.freedesktop.DBus", Member = "NameOwnerChanged", Arg0 = Service,
+            },
             static (Message m, object? _) =>
             {
                 Reader reader = m.GetBodyReader();
@@ -115,9 +122,9 @@ internal sealed class PortalSession : IAsyncDisposable
             (Action<Notification<(string Name, string Old, string New)>>)(signal =>
             {
                 if (signal.HasValue && signal.Value.Name == Service && signal.Value.New != _portal)
-                    Ended();
-            }), ObserverFlags.None, false).ConfigureAwait(false));
-        _ = _bus.DisconnectedAsync().ContinueWith(_ => Ended(), TaskScheduler.Default);
+                    Ended("the portal service went away");
+            }), emitOnCapturedContext: false).ConfigureAwait(false));
+        _ = _bus.DisconnectedAsync().ContinueWith(lost => Ended("the D-Bus connection dropped: " + lost.Result?.Message), TaskScheduler.Default);
 
         await RequestAsync(RemoteDesktop, "SelectDevices", "oa{sv}", (ref MessageWriter w, Dictionary<string, VariantValue> options) =>
         {
@@ -164,9 +171,15 @@ internal sealed class PortalSession : IAsyncDisposable
 
     /// <summary>A new PipeWire connection that sees only the shared screens. Whoever takes it owns it; one per stream.</summary>
     public async Task<SafeFileHandle> OpenPipeWireAsync()
-        => await DBusCalls.CallAsync(_bus, Service, Root, ScreenCast, "OpenPipeWireRemote", "oa{sv}",
+    {
+        // Tmds.DBus.Protocol 0.94.1 drops the file descriptor, and with it the whole connection and the session, when
+        // another message is read from the socket together with the one that carries it ("Received less handles than
+        // UNIX_FDS"). The bus answers in order, so after this round trip no answer to an earlier call is still on its way.
+        await DBusCalls.CallAsync(_bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.Peer", "Ping").ConfigureAwait(false);
+        return await DBusCalls.CallAsync(_bus, Service, Root, ScreenCast, "OpenPipeWireRemote", "oa{sv}",
             (ref MessageWriter w) => { w.WriteObjectPath(_session); w.WriteDictionary(new Dictionary<string, VariantValue>()); },
             static (Message m, object? _) => m.GetBodyReader().ReadHandle<SafeFileHandle>()!).ConfigureAwait(false);
+    }
 
     private static List<PortalStream> ReadStreams(VariantValue streams)
     {
@@ -249,13 +262,14 @@ internal sealed class PortalSession : IAsyncDisposable
         }
     }
 
-    private void Ended()
+    private void Ended(string why)
     {
         lock (_watches)
         {
             if (_closed)
                 return;
             _closed = true;
+            EndedBecause = why;
         }
         Closed?.Invoke();
     }

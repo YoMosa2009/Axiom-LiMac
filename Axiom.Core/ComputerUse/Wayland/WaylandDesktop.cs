@@ -83,6 +83,8 @@ public sealed class WaylandDesktop : IDesktop
     public bool GrabsWindows => false;
     public CancellationToken Lost => _lost;
     public string? LostReason => _lostReason;
+    /// <summary>Which of the signs that a session is over it was; for the log and the tests.</summary>
+    internal string? LostBecause { get; private set; }
 
     public string? Prepare() => _live is { Ended: false }
         ? null
@@ -102,7 +104,7 @@ public sealed class WaylandDesktop : IDesktop
     private async Task<string?> StartAsync(CancellationToken token)
     {
         Finish();
-        (_lost, _lostReason) = (CancellationToken.None, null);
+        (_lost, _lostReason, LostBecause) = (CancellationToken.None, null, null);
         if (_address == null)
             return Status;
 
@@ -133,7 +135,7 @@ public sealed class WaylandDesktop : IDesktop
                 return "@ComputerUse on Wayland finds windows through the accessibility service (AT-SPI, package at-spi2-core), and it did not answer.";
             DBusConnection lockBus = bus;
             bool Locked() => Task.Run(() => ScreenLock.IsLockedAsync(lockBus)).GetAwaiter().GetResult();
-            IWaylandWindows windows = (IWaylandWindows?)await KWinWindows.OpenAsync(bus, atSpi, Locked, _folder) ?? new AtSpiWindows(atSpi, Locked);
+            IWaylandWindows windows = (IWaylandWindows?)await KWinWindows.OpenAsync(bus, atSpi, Locked, _folder) ?? new AtSpiWindows(atSpi, Locked, () => Task.Run(() => OverviewOpenAsync(lockBus)).GetAwaiter().GetResult());
             if ((support.Devices & PortalSession.Keyboard) == 0 && !windows.Positions)
             {
                 windows.Dispose();
@@ -144,10 +146,11 @@ public sealed class WaylandDesktop : IDesktop
             await portal.StartAsync(support, Permission.Remember, restore, token);
             live = new Live { Portal = portal, Windows = windows, AtSpi = atSpi, Bus = bus };
             (portal, atSpi, bus) = (null, null, null);
-            Permission.Keep(live.Portal.RestoreToken);
 
             if ((live.Portal.Devices & PortalSession.Keyboard) == 0 && ((live.Portal.Devices & PortalSession.Pointer) == 0 || !windows.Positions))
-                return "Remote control was not allowed in the dialog, so the session was closed and nothing was sent.";
+                return NotAllowed(_desktop);
+            // Only a permission that can be used is remembered: a kept one skips the dialog that would let the user put it right.
+            Permission.Keep(live.Portal.RestoreToken);
 
             Live started = live;
             started.Portal.Closed += () => Ended(started);
@@ -192,6 +195,23 @@ public sealed class WaylandDesktop : IDesktop
         }
     }
 
+    internal static string NotAllowed(string desktop)
+        => "Remote control was not allowed in the dialog, so the session was closed and nothing was sent."
+            + (desktop.Contains("GNOME", StringComparison.OrdinalIgnoreCase) ? " In GNOME's dialog, switch on \"Allow Remote Interaction\" before pressing Share." : "");
+
+    private static async Task<bool?> OverviewOpenAsync(DBusConnection bus)
+    {
+        try
+        {
+            return await DBusCalls.PropertyAsync(bus, "org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "OverviewActive").ConfigureAwait(false)
+                is { Type: VariantValueType.Bool } value ? value.GetBool() : null;
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
     private string Missing(string what)
     {
         string name = _desktop.Length > 0 ? _desktop : "this desktop";
@@ -221,6 +241,8 @@ public sealed class WaylandDesktop : IDesktop
             live.Ended = true;
         }
         _lostReason = "Screen sharing was ended on the desktop, so Computer Use stopped";
+        LostBecause = live.Portal.EndedBecause;
+        _ = BackendLogService.LogEventAsync("Workplace", "Computer Use: the sharing ended: " + LostBecause);
         // Not on this thread: it reads D-Bus, and what listens may call over D-Bus and wait.
         _ = Task.Run(() =>
         {

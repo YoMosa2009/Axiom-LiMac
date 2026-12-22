@@ -81,6 +81,7 @@ internal sealed class FakePortal : IDisposable
 
     public List<string> Calls { get; } = [];
     public Dictionary<string, Dictionary<string, VariantValue>> Options { get; } = [];
+    public string Session => _session;
     public uint RemoteDesktop { get; set; } = 2;
     public uint ScreenCast { get; set; } = 5;
     public uint Available { get; set; } = 3;
@@ -243,11 +244,11 @@ internal sealed class FakePortal : IDisposable
     }
 
     /// <summary>The user ends the sharing from the desktop's own indicator.</summary>
-    public void EndSharing()
+    public void EndSharing(string? session = null)
     {
         // One variable only: a copy of the writer would hand its buffer back to the shared pool while it is being sent.
         MessageWriter writer = _bus.GetMessageWriter();
-        writer.WriteSignalHeader(_client, _session, "org.freedesktop.portal.Session", "Closed", "a{sv}");
+        writer.WriteSignalHeader(_client, session ?? _session, "org.freedesktop.portal.Session", "Closed", "a{sv}");
         writer.WriteDictionary(new Dictionary<string, VariantValue>());
         _bus.TrySendMessage(writer.CreateMessage());
     }
@@ -375,6 +376,19 @@ internal sealed class FakeAccessibility : IDisposable
                 break;
         }
     }
+
+    public void Dispose() => _bus.Dispose();
+}
+
+/// <summary>org.gnome.Shell as far as Axiom asks it: whether the overview is open.</summary>
+internal sealed class FakeGnomeShell : IDisposable
+{
+    private readonly DBusConnection _bus;
+    public bool OverviewActive { get; set; }
+
+    public FakeGnomeShell(PrivateBus bus)
+        => _bus = bus.Connect("org.gnome.Shell", new Handler("/org/gnome/Shell", context
+            => Handler.Reply(context, "v", (ref MessageWriter w) => w.WriteVariantBool(OverviewActive))));
 
     public void Dispose() => _bus.Dispose();
 }
