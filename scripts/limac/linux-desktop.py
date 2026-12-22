@@ -11,7 +11,39 @@
 import os, sys, time
 
 
+def kwin_shot(path):
+    """From KWin itself, on its virtual screen: it writes the pixels into a pipe and says their shape in its answer."""
+    import threading
+    from gi.repository import Gio, GLib
+    from PIL import Image
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    read, write = os.pipe()
+    data = bytearray()
+
+    def drain():
+        with os.fdopen(read, "rb") as stream:
+            data.extend(stream.read())
+
+    reader = threading.Thread(target=drain)
+    reader.start()
+    handles = Gio.UnixFDList.new()
+    handle = handles.append(write)
+    os.close(write)
+    try:
+        answer, _ = bus.call_with_unix_fd_list_sync("org.kde.KWin", "/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", "CaptureActiveScreen",
+                                                    GLib.Variant("(a{sv}h)", ({}, handle)), None, Gio.DBusCallFlags.NONE, 30000, handles, None)
+    finally:
+        del handles  # Its copy of the pipe's end would keep the reader waiting.
+    reader.join(30)
+    result = answer.unpack()[0]
+    # QImage formats: 16 to 18 (RGBA8888) are red first, the others here blue first.
+    order = "RGBA" if result.get("format") in (16, 17, 18) else "BGRA"
+    Image.frombuffer("RGBA", (result["width"], result["height"]), bytes(data), "raw", order, result["stride"], 1).convert("RGB").save(path)
+
+
 def shot(kind, path):
+    if kind == "kde" and not os.environ.get("KDE_SCREEN"):
+        return kwin_shot(path)
     if kind in ("x11", "kde"):  # KDE: the screen that KWin draws into (linux-session.sh).
         import subprocess
         screen = ["-display", os.environ["KDE_SCREEN"]] if kind == "kde" else []

@@ -11,10 +11,11 @@ import json, os, sys, time
 def window(folder):
     import gi
     gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")  # Without it Debian's GNOME loads Gdk 4 first, and Gtk 3 cannot follow.
     from gi.repository import Gdk, GLib, Gtk
 
-    GLib.set_prgname("portal-harness")
-    top = Gtk.Window(title="Portal harness")
+    GLib.set_prgname("live-target")  # Nothing with "portal" in it: that is how the portal's own dialog is found.
+    top = Gtk.Window(title="Live target")
     top.set_default_size(700, 480)
     style = Gtk.CssProvider()
     style.load_from_data(b"""#marker { background: #ff00ff; }
@@ -93,7 +94,7 @@ def portal_window(Atspi):
     for i in range(desktop.get_child_count()):
         app = desktop.get_child_at_index(i)
         try:
-            if app is None or "portal" not in (app.get_name() or ""):
+            if app is None or "xdg-desktop-portal" not in (app.get_name() or ""):
                 continue
             for j in range(app.get_child_count()):
                 frame = app.get_child_at_index(j)
