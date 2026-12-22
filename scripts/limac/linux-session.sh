@@ -256,6 +256,8 @@ drawn() { # NAME PICTURE R G B: a colour that must be on the screen.
   if FOUND=$(python3 "$HERE/linux-desktop.py" pixels "$CASE/$2" "$3" "$4" "$5"); then report PASS "$NAME/$1" "$FOUND"; else report FAIL "$NAME/$1" "$FOUND"; fi
 }
 
+# At 200% the window is larger than the screen, and natively on Wayland it cannot place itself, so the Canvas would be
+# off the right edge of the picture: it is maximized first.
 look_script() {
   cat <<END
 wait 4000
@@ -275,6 +277,7 @@ script document.body.style.background = '#ff00ff'; 'marked'
 wait 1500
 shot $CASE/03-webview-marked.png
 script document.body.style.background = ''; 'unmarked'
+$(if [ "$WL" = 1 ] && [ "$SCALE" = 200 ]; then echo "windowstate maximized"; else echo "wait 100"; fi)
 send @ProjectCanvas make a test page
 idle
 wait 3000
