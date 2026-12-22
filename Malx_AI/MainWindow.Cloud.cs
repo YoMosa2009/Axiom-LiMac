@@ -891,8 +891,8 @@ namespace Malx_AI
                     // Too many or too large for this model's window: a catalog, a search and one
                     // call tool instead. The connector tools still run through the same checks.
                     _deferredConnectorTools = catalog;
-                    tools.Add(ConnectorSearchToolDefinition);
-                    tools.Add(ConnectorCallToolDefinition);
+                    tools.Add(McpConnectorTexts.SearchToolDefinition);
+                    tools.Add(McpConnectorTexts.CallToolDefinition);
                 }
                 else
                 {
@@ -959,47 +959,6 @@ namespace Malx_AI
             _mcpConnectorService != null && _mcpConnectorService.TryResolveTool(tool.Name, out McpConnectorInfo? info) && info != null
                 ? info.DisplayName
                 : tool.ConnectorId;
-
-        private static readonly OpenRouterToolDefinition ConnectorSearchToolDefinition = new(
-            ConnectorToolCatalog.SearchToolName,
-            "Find the connector tool (Gmail, Google Drive, GitHub, Todoist and other connected apps) for what you want to do. Returns the best matching tools with their exact parameters.",
-            new JsonObject
-            {
-                ["type"] = "object",
-                ["properties"] = new JsonObject
-                {
-                    ["query"] = new JsonObject
-                    {
-                        ["type"] = "string",
-                        ["description"] = "The app and the action, in a few words, e.g. 'gmail search inbox' or 'github create issue'."
-                    }
-                },
-                ["required"] = new JsonArray("query"),
-                ["additionalProperties"] = false
-            });
-
-        private static readonly OpenRouterToolDefinition ConnectorCallToolDefinition = new(
-            ConnectorToolCatalog.CallToolName,
-            "Run a connector tool found with connector_tool_search.",
-            new JsonObject
-            {
-                ["type"] = "object",
-                ["properties"] = new JsonObject
-                {
-                    ["name"] = new JsonObject
-                    {
-                        ["type"] = "string",
-                        ["description"] = "The tool's exact name from connector_tool_search."
-                    },
-                    ["arguments"] = new JsonObject
-                    {
-                        ["type"] = "object",
-                        ["description"] = "The tool's arguments, following the parameters connector_tool_search returned."
-                    }
-                },
-                ["required"] = new JsonArray("name", "arguments"),
-                ["additionalProperties"] = false
-            });
 
         /// <summary>
         /// Runs connector_tool_search and connector_call. A call becomes an ordinary connector
@@ -1430,15 +1389,7 @@ namespace Malx_AI
                     && _mcpConnectorService.TryResolveTool(normalizedName, out McpConnectorInfo? mcpConnector)
                     && mcpConnector != null)
                 {
-                    string activity = string.Equals(normalizedName, "gmail_send", StringComparison.OrdinalIgnoreCase)
-                        ? "Sending email"
-                        : string.Equals(normalizedName, "gmail_create_draft", StringComparison.OrdinalIgnoreCase)
-                            ? "Creating Gmail draft"
-                            : normalizedName.StartsWith("github_", StringComparison.OrdinalIgnoreCase)
-                                ? "GitHub"
-                                : normalizedName.StartsWith("todoist_", StringComparison.OrdinalIgnoreCase)
-                                    ? "Todoist"
-                                    : mcpConnector.DisplayName;
+                    string activity = McpConnectorTexts.Activity(normalizedName, mcpConnector.DisplayName);
                     string connectorArguments = NormalChatToolHarness.EnforcePrivateByDefault(
                         normalizedName, normalizedArguments, originalUserMessage);
                     if (NormalChatToolHarness.IsMutatingConnectorTool(normalizedName)
@@ -1495,7 +1446,7 @@ namespace Malx_AI
             string summary = NormalChatToolHarness.DescribeToolCallForConfirmation(toolName, argumentsJson);
             return await Dispatcher.InvokeAsync(() => AxiomDialog.Show(
                 this,
-                $"The model wants to use {connectorName} to make a change:\n\n{summary}\n\nAllow it?",
+                McpConnectorTexts.WriteQuestion(connectorName, summary),
                 "Allow this action?",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question,

@@ -57,6 +57,14 @@ internal static class DevScript
         {
             case "ready":
                 return await UntilAsync(() => window.Transcript?.IsReady == true, 20);
+            case "connectors": // url: a fake Google, GitHub and Todoist, and a browser that follows their redirect.
+                Malx_AI.Mcp.McpHttp.TestServer = new Uri(argument);
+                Malx_AI.Mcp.McpHttp.OpenBrowser = url => _ = Task.Run(async () =>
+                {
+                    using var browser = new HttpClient(Malx_AI.Mcp.McpHttp.CreateHandler());
+                    await browser.GetAsync(url);
+                });
+                return argument;
             case "server": // url model key
                 string[] values = argument.Split(' ');
                 return "works=" + await window.Session.SaveCustomEndpointAsync(values[0], values[1], values[2]) + " | " + window.Session.Platform.Secrets.Status;

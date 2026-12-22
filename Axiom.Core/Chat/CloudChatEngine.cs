@@ -9,7 +9,7 @@ namespace Axiom.Core.Chat;
 /// <summary>
 /// One cloud chat turn: builds the request, streams the reply into a <see cref="ChatMessage"/> and settles it.
 /// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app; the tool loop is in the other half of this class.
-/// Not here yet: connectors, Canvas, and choosing older turns by topic (PORTING.md 2.x).
+/// Not here yet: Canvas, and choosing older turns by topic (PORTING.md 2.x).
 /// </summary>
 public sealed partial class CloudChatEngine(OpenRouterChatService service)
 {
@@ -232,6 +232,7 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         {
             persona,
             Skills?.BuildSystemInstruction(userText, "Normal Chat / Cloud or Hybrid Local", capableModel: true, skillToolAvailable: true),
+            BuildConnectorInstruction(userText),
             BuildCloudCodingSystemInstruction(userText),
             string.IsNullOrWhiteSpace(webContext) ? null
                 : "[CLOUD WEB EVIDENCE FOR THIS TURN]\nA proactive web evidence block is attached below. Use it as authoritative for current/source-backed claims.",

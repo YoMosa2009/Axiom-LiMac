@@ -22,7 +22,7 @@ namespace Malx_AI.Mcp
 
         private static HttpClient CreateClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var client = new HttpClient(McpHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(60) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Axiom-MCP/1.0");
             return client;
         }

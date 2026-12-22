@@ -20,6 +20,7 @@ public sealed partial class SettingsPanel : UserControl
     {
         Inference.Attach(session);
         Cloud.Attach(session);
+        Connectors.Attach(session);
         General.Attach(session, updates);
         General.ProfileRequested += () => ShowPage("Profile");
         Profile.BackRequested += () => ShowPage("General");
@@ -43,6 +44,8 @@ public sealed partial class SettingsPanel : UserControl
             Inference.Load();
         else if (page == "Cloud")
             Cloud.Load();
+        else if (page == "Connectors")
+            Connectors.Load();
         else if (page == "General")
             General.Load();
         else if (page == "Profile")

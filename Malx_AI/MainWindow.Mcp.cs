@@ -25,7 +25,7 @@ namespace Malx_AI
         {
             try
             {
-                _mcpConnectorService = new McpConnectorService(_database);
+                _mcpConnectorService = new McpConnectorService(new McpSecureStore(_database));
                 _mcpConnectorService.Changed += () =>
                 {
                     Dispatcher.InvokeAsync(() =>
@@ -63,11 +63,7 @@ namespace Malx_AI
                 bool google = Mcp.McpOAuthConfig.IsGoogleAppConfigured();
                 bool github = Mcp.McpOAuthConfig.IsGitHubAppConfigured();
                 bool todoist = Mcp.McpOAuthConfig.IsTodoistAppConfigured();
-                McpOAuthAppStatusText.Text =
-                    $"Google: {(google ? "ready" : "missing client id/secret")} · " +
-                    $"GitHub: {(github ? "ready" : "missing client id")} · " +
-                    $"Todoist: {(todoist ? "ready" : "missing client id/secret")}\n" +
-                    $"Shared folder: {Mcp.McpOAuthConfig.SharedOAuthRoot}";
+                McpOAuthAppStatusText.Text = McpConnectorTexts.OAuthAppStatus(google, github, todoist);
             }
             catch (Exception ex)
             {
@@ -535,13 +531,7 @@ namespace Malx_AI
                     try { Clipboard.SetText(userCode); } catch { /* ignore */ }
                     SetMcpConnectProgress($"GitHub code: {userCode}  (copied — paste it in the browser)", visible: true);
                     AxiomDialog.Show(
-                        "Enter this code on the GitHub page:\n\n" +
-                        "        " + userCode + "\n\n" +
-                        "(It is also copied to your clipboard — Ctrl+V on the GitHub page.)\n\n" +
-                        "1. Paste/type the code on GitHub\n" +
-                        "2. Click Continue and Authorize Axiom\n" +
-                        "3. Return here — Axiom finishes automatically\n\n" +
-                        "Page: " + verifyUri,
+                        McpConnectorTexts.GitHubDeviceCode(userCode, verifyUri),
                         "GitHub device code",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);

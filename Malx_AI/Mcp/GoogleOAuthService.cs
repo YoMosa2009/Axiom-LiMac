@@ -24,7 +24,7 @@ namespace Malx_AI.Mcp
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+            var client = new HttpClient(McpHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(45) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Axiom-MCP/1.0");
             return client;
         }
@@ -73,11 +73,7 @@ namespace Malx_AI.Mcp
 
             try
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = authUrl,
-                    UseShellExecute = true
-                });
+                McpHttp.OpenBrowser(authUrl);
             }
             catch (Exception ex)
             {

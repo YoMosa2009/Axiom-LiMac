@@ -26,7 +26,7 @@ namespace Malx_AI.Mcp
 
         private static HttpClient CreateClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+            var client = new HttpClient(McpHttp.CreateHandler()) { Timeout = TimeSpan.FromSeconds(45) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Axiom-MCP/1.0");
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             return client;
@@ -79,7 +79,7 @@ namespace Malx_AI.Mcp
             // Open the plain device page (user enters the code shown in Axiom).
             try
             {
-                Process.Start(new ProcessStartInfo { FileName = verificationPage, UseShellExecute = true });
+                McpHttp.OpenBrowser(verificationPage);
             }
             catch
             {

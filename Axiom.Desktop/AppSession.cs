@@ -91,9 +91,10 @@ public sealed partial class AppSession
     }
 
     /// <summary>Removes every key from the system's key store. False when one may still be there.</summary>
-    public Task<bool> DeleteSecretsAsync() => Task.Run(() =>
+    public Task<bool> DeleteSecretsAsync() => Task.Run(async () =>
     {
-        bool removed = true;
+        ConnectorStore.Save(new Malx_AI.Mcp.McpConnectorStateFile());
+        bool removed = await ConnectorStore.Pending;
         foreach (string name in new[] { SettingsStore.OpenRouterKeyName, SettingsStore.CustomEndpointKeyName })
             removed &= Platform.Secrets.Save(name, string.Empty) || Platform.Secrets.Load(name) == null;
         return removed;

@@ -38,7 +38,21 @@
     <Compile Include="..\Malx_AI\CriticContract.cs" Link="Shared\CriticContract.cs" />
     <Compile Include="..\Malx_AI\WorkplaceContextUsage.cs" Link="Shared\WorkplaceContextUsage.cs" />
     <Compile Include="..\Malx_AI\Mcp\McpModels.cs" Link="Shared\Mcp\McpModels.cs" />
-    <Compile Include="..\Malx_AI\Mcp\McpMentionHelper.cs" Link="Shared\Mcp\McpMentionHelper.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpMentionHelper.cs" Link="Shared\Mcp\McpMentionHelper.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpConnectorService.cs" Link="Shared\Mcp\McpConnectorService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpConnectorTexts.cs" Link="Shared\Mcp\McpConnectorTexts.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpFeatureFlags.cs" Link="Shared\Mcp\McpFeatureFlags.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpHttp.cs" Link="Shared\Mcp\McpHttp.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpOAuthBuiltIns.cs" Link="Shared\Mcp\McpOAuthBuiltIns.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpOAuthConfig.cs" Link="Shared\Mcp\McpOAuthConfig.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GoogleOAuthService.cs" Link="Shared\Mcp\GoogleOAuthService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GoogleApiConnectors.cs" Link="Shared\Mcp\GoogleApiConnectors.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GitHubOAuthService.cs" Link="Shared\Mcp\GitHubOAuthService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GitHubApiConnectors.cs" Link="Shared\Mcp\GitHubApiConnectors.cs" />
+    <Compile Include="..\Malx_AI\Mcp\TodoistOAuthService.cs" Link="Shared\Mcp\TodoistOAuthService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\TodoistApiConnectors.cs" Link="Shared\Mcp\TodoistApiConnectors.cs" />
+    <!-- Written by a release script only, and git-ignored. -->
+    <Compile Include="..\Malx_AI\Mcp\McpOAuthBuiltIns.Generated.cs" Link="Shared\Mcp\McpOAuthBuiltIns.Generated.cs" Condition="Exists('..\Malx_AI\Mcp\McpOAuthBuiltIns.Generated.cs')" />
     <Compile Include="..\Malx_AI\LocalVisionSupport.cs" Link="Shared\LocalVisionSupport.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseModels.cs" Link="Shared\ComputerUse\ComputerUseModels.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\BrowserActionRisk.cs" Link="Shared\ComputerUse\BrowserActionRisk.cs" />

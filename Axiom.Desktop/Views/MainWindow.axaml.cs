@@ -71,6 +71,7 @@ public sealed partial class MainWindow : Window
         WebButton.IsCheckedChanged += (_, _) => SetWebSearch(WebButton.IsChecked == true);
         session.Engine.Activity += label => Dispatcher.UIThread.Post(() => ShowActivity(label));
         session.Engine.Notice += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
+        session.Engine.ConfirmWrite = question => Dispatcher.UIThread.InvokeAsync(() => PromptWindow.AllowAsync(this, "Allow this action?", question));
         _activityTimer.Tick += (_, _) => UpdateActivity();
         session.Engine.Compacting += active => Dispatcher.UIThread.Post(() => CompactionStatus.IsVisible = active);
         _speedTimer.Tick += (_, _) => UpdateSpeed();
@@ -108,6 +109,7 @@ public sealed partial class MainWindow : Window
         };
         FitToScreen();
         _keysLoaded = session.LoadKeysAsync();
+        _ = session.LoadConnectorsAsync();
     }
 
     internal AppSession Session => _session;

@@ -42,9 +42,7 @@
         <Panel Margin="0,0,14,0">
           <local:InferenceCard x:Name="Inference" />
           <local:CloudAiPage x:Name="Cloud" />
-          <StackPanel x:Name="Connectors">
-            <TextBlock Classes="title" Text="Connectors" Margin="0,0,0,6" />
-          </StackPanel>
+          <local:ConnectorsPage x:Name="Connectors" />
           <local:GeneralPage x:Name="General" />
           <local:ProfilePage x:Name="Profile" />
           <local:UsagePage x:Name="Usage" />
