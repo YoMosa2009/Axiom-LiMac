@@ -19,7 +19,7 @@ public sealed record PlatformServices(
         var shell = new Sandbox.SandboxedShell();
         if (!OperatingSystem.IsWindows())
             AgentShellHost.Posix = shell;
-        IScreenAndInput screen = new NoScreenAndInputYet();
+        IScreenAndInput screen = Axiom.Core.ComputerUse.SystemDesktop.Create();
         if (OperatingSystem.IsMacOS())
             return new("macOS", new MacKeychainSecretStore(), shell, new UnixBrowserLocator(UnixBrowserLocator.MacPaths),
                 new CommandSpeechOutput("say"), new MacNotifier(), screen, new CommandLinkOpener("open"));
@@ -91,12 +91,6 @@ public interface ILinkOpener
 
     /// <summary>Shows a folder that exists in the user's file manager.</summary>
     bool OpenFolder(string path);
-}
-
-internal sealed class NoScreenAndInputYet : IScreenAndInput
-{
-    public bool IsAvailable => false;
-    public string Status => "@ComputerUse is not ready on this system yet.";
 }
 
 internal sealed class NoNotifier : INotifier

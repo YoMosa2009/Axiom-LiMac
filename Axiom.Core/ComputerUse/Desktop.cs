@@ -1,0 +1,160 @@
+using Axiom.Core.Platform;
+
+namespace Axiom.Core.ComputerUse;
+
+/// <summary>A rectangle in screen units: pixels on X11, points on macOS. The same units as mouse input.</summary>
+public readonly record struct Area(int X, int Y, int Width, int Height)
+{
+    public bool Contains(int x, int y) => x >= X && y >= Y && x < X + Width && y < Y + Height;
+    public bool Overlaps(Area other) => other.X < X + Width && X < other.X + other.Width && other.Y < Y + Height && Y < other.Y + other.Height;
+}
+
+/// <summary>A window of the desktop. <paramref name="App"/> is the program's name, shown to the model.</summary>
+public sealed record DesktopWindow(nint Id, string Title, string App, int ProcessId, Area Bounds, bool Minimized = false)
+{
+    /// <summary>Every name the system knows the program by (window class, program file, bundle id), for refusals.</summary>
+    public IReadOnlyList<string> Names { get; init; } = [];
+
+    /// <summary>False for dialogs and palettes, which belong to another window.</summary>
+    public bool Switchable { get; init; } = true;
+}
+
+/// <summary>Pixels, four bytes each (blue, green, red, unused), row after row.</summary>
+public sealed record Picture(int Width, int Height, byte[] Bgra);
+
+public enum MouseButton { Left, Right }
+
+/// <summary>What has the keyboard inside a window. Unknown when the program tells the system nothing.</summary>
+public enum FocusKind { Unknown, Normal, Password, Terminal }
+
+/// <summary>A control read through the system's accessibility. Roles use the names of the Windows app.</summary>
+public sealed record Control(string Role, string Name, Area Bounds)
+{
+    public string Value { get; init; } = "";
+    public bool Enabled { get; init; } = true;
+    public bool Showing { get; init; } = true;
+    public bool? Selected { get; init; }
+    public bool? Checked { get; init; }
+    public bool Focused { get; init; }
+    public bool Password { get; init; }
+    public bool Editable { get; init; }
+    public string Id { get; init; } = "";
+    /// <summary>The loaded address of a web document.</summary>
+    public string Address { get; init; } = "";
+    public object? Handle { get; init; }
+}
+
+/// <summary>A program that can be started: its names, and what the system needs to start it.</summary>
+public sealed record InstalledApp(string Name, string Path, IReadOnlyList<string> Command)
+{
+    public IReadOnlyList<string> OtherNames { get; init; } = [];
+    public bool Terminal { get; init; }
+}
+
+/// <summary>Screen, windows, input and controls of one operating system. Members block; call them from one thread at a time.</summary>
+public interface IDesktop : IScreenAndInput
+{
+    bool IsMac { get; }
+
+    /// <summary>Asks the system for what is missing (macOS permissions). Returns null when ready, otherwise what to do.</summary>
+    string? Prepare();
+
+    /// <summary>Application windows, front to back.</summary>
+    IReadOnlyList<DesktopWindow> Windows();
+    DesktopWindow? FrontWindow();
+    /// <summary>The window a click at this point would reach, whatever kind it is.</summary>
+    DesktopWindow? WindowAt(int x, int y);
+    Area MonitorOf(DesktopWindow? window);
+
+    Picture? Grab(Area area);
+    /// <summary>One window, also when others cover it. Null when that cannot be done.</summary>
+    Picture? GrabWindow(DesktopWindow window);
+
+    (int X, int Y) Cursor();
+    bool MoveCursor(int x, int y, bool buttonHeld = false);
+    bool Button(MouseButton button, bool down);
+    /// <summary>Wheel steps with the Windows meaning: dy above 0 scrolls up, dx above 0 scrolls right.</summary>
+    void Wheel(int dx, int dy);
+    /// <summary>Key names of <see cref="Keys"/>.</summary>
+    bool Key(string key, bool down);
+    bool TypeCharacter(int rune);
+    bool Activate(DesktopWindow window);
+
+    IReadOnlyList<Control> Controls(DesktopWindow window);
+    FocusKind Focus(DesktopWindow window);
+    bool Invoke(Control control);
+    bool SetValue(Control control, string value);
+
+    IReadOnlyList<InstalledApp> Apps();
+    bool Launch(InstalledApp app);
+
+    /// <summary>Takes one of Axiom's own windows off the screen now, before a picture or a click.</summary>
+    void Hide(nint ownWindow);
+    /// <summary>Lets clicks pass through one of Axiom's own windows.</summary>
+    void ClickThrough(nint ownWindow);
+    /// <summary>Keeps one of Axiom's own windows out of screenshots; false when the system cannot.</summary>
+    bool ExcludeFromCapture(nint ownWindow);
+}
+
+/// <summary>Where Computer Use cannot work, such as Wayland. It says why and does nothing.</summary>
+public sealed class UnavailableDesktop(string why, bool isMac = false) : IDesktop
+{
+    public bool IsAvailable => false;
+    public string Status => why;
+    public bool IsMac => isMac;
+    public string? Prepare() => why;
+    public IReadOnlyList<DesktopWindow> Windows() => [];
+    public DesktopWindow? FrontWindow() => null;
+    public DesktopWindow? WindowAt(int x, int y) => null;
+    public Area MonitorOf(DesktopWindow? window) => default;
+    public Picture? Grab(Area area) => null;
+    public Picture? GrabWindow(DesktopWindow window) => null;
+    public (int X, int Y) Cursor() => default;
+    public bool MoveCursor(int x, int y, bool buttonHeld = false) => false;
+    public bool Button(MouseButton button, bool down) => false;
+    public void Wheel(int dx, int dy) { }
+    public bool Key(string key, bool down) => false;
+    public bool TypeCharacter(int rune) => false;
+    public bool Activate(DesktopWindow window) => false;
+    public IReadOnlyList<Control> Controls(DesktopWindow window) => [];
+    public FocusKind Focus(DesktopWindow window) => FocusKind.Unknown;
+    public bool Invoke(Control control) => false;
+    public bool SetValue(Control control, string value) => false;
+    public IReadOnlyList<InstalledApp> Apps() => [];
+    public bool Launch(InstalledApp app) => false;
+    public void Hide(nint ownWindow) { }
+    public void ClickThrough(nint ownWindow) { }
+    public bool ExcludeFromCapture(nint ownWindow) => false;
+}
+
+public static class SystemDesktop
+{
+    public const string WaylandMessage = "@ComputerUse is not available on Wayland yet. Log in with an X11 (Xorg) session to use it.";
+
+    /// <summary>The desktop of this computer. Never pretends: whatever cannot work says so.</summary>
+    public static IDesktop Create()
+    {
+        if (OperatingSystem.IsMacOS())
+            return new Mac.MacDesktop();
+        if (!OperatingSystem.IsLinux())
+            return new UnavailableDesktop("This build is for Linux and macOS.");
+        if (LinuxRefusal(Environment.GetEnvironmentVariable) is { } why)
+            return new UnavailableDesktop(why);
+        try
+        {
+            return X11.X11Desktop.Open() is { } desktop ? desktop : new UnavailableDesktop("@ComputerUse could not reach the X11 display, or its XTest extension is missing.");
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return new UnavailableDesktop("@ComputerUse needs the X11 libraries libX11, libXtst and libXext: " + ex.Message);
+        }
+    }
+
+    internal static string? LinuxRefusal(Func<string, string?> variable)
+    {
+        // XWayland also sets DISPLAY, but it only sees X programs and its input does not reach the others.
+        if (string.Equals(variable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(variable("WAYLAND_DISPLAY")))
+            return WaylandMessage;
+        return string.IsNullOrEmpty(variable("DISPLAY")) ? "@ComputerUse needs a graphical X11 session; none was found." : null;
+    }
+}

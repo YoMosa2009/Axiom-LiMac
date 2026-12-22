@@ -17,6 +17,8 @@
     <PackageReference Include="LLamaSharp" Version="0.26.0" />
     <PackageReference Include="Markdig" Version="0.37.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <!-- The accessibility bus of Linux (Computer Use). Already restored for the desktop app, which gets it from Avalonia. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageReference Include="UglyToad.PdfPig" Version="1.7.0-custom-5" />
   </ItemGroup>
 
