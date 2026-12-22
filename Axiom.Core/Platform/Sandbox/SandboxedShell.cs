@@ -172,6 +172,13 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         environment["MPLCONFIGDIR"] = Path.Combine(cache, "matplotlib"); // it complains in the output when it finds no place
         environment["GIT_TERMINAL_PROMPT"] = "0"; // a sign-in that cannot be read fails at once
+        // A project inside a larger repository: that repository's .git is out of reach, so git and .NET (which fails the
+        // build over it) are told not to look for one above the project.
+        if (!Directory.Exists(Path.Combine(policy.Write[0], ".git")))
+        {
+            environment["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(policy.Write[0]) ?? "/";
+            environment["EnableSourceControlManagerQueries"] = "false";
+        }
         // Packages the user already has are used from where they are, without write access.
         string packages = Path.Combine(policy.Home, ".nuget/packages");
         if (Directory.Exists(packages))

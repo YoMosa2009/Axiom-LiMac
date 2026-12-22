@@ -489,6 +489,21 @@ public sealed partial class SandboxTests : IDisposable
     }
 
     [Fact]
+    public void AProjectInsideALargerRepositoryWorks()
+    {
+        NeedsSandbox();
+        Needs("git");
+        string above = Path.Combine(Path.GetDirectoryName(In("x"))!, "..", ".git");
+        Directory.CreateDirectory(above);
+        File.WriteAllText(Path.Combine(above, "HEAD"), "ref: refs/heads/main\n");
+        File.WriteAllText(Path.Combine(above, "config"), "[core]\n");
+        var (exit, output) = Shell("git status; git init -q && git status --porcelain && echo OWN-REPOSITORY");
+        Assert.True(exit == 0, output);
+        Assert.Contains("not a git repository", output);
+        Assert.Contains("OWN-REPOSITORY", output);
+    }
+
+    [Fact]
     public void ARefusalSaysWhatTheUserCanDo()
     {
         string script = Path.Combine(TestSetup.NewFolder(), "allow-commands.sh");
