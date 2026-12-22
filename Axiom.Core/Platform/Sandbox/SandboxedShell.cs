@@ -30,7 +30,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
     private static readonly Lazy<string> SearchPath = new(ReadSearchPath);
 
     public bool IsEnabled => AgentShellHost.PosixCommandsEnabled;
-    public string DisabledReason => "Agent commands are not turned on for this system yet.";
+    public string DisabledReason => "Agent commands are turned off on this system.";
     public string ShellName => OperatingSystem.IsMacOS() ? "zsh" : File.Exists("/bin/bash") ? "bash" : "sh";
 
     public string? Variable(string name) => CommandEnvironment(entireComputer: false).GetValueOrDefault(name);

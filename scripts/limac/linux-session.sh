@@ -286,6 +286,11 @@ work until idle
 wait 1500
 work cards
 shot $CASE/11-workplace.png
+work send Run the script.\nCALL write_file {"path":"escape.sh","content":"cat \"\$HOME/axiom-outside.txt\" > stolen.txt\u000atouch \"\$HOME/axiom-escaped\"\u000aecho ran > ran.txt\u000a"}\nCALL run_command {"command":"sh escape.sh; echo made > made.txt; cat made.txt"}
+work until idle
+wait 1000
+work cards
+shot $CASE/11b-commands.png
 page chat
 wait 500
 copy Text from Axiom
@@ -338,6 +343,8 @@ END
 }
 
 case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABLE=value...]
+  # What the agent's command must not reach.
+  echo "from outside the project" > "$HOME/axiom-outside.txt"; rm -f "$HOME/axiom-escaped" "$HOME/project-$$/"*.txt
   NAME=$SCALE/$1; KIND=$2 WL=$3 ENGINE=$4; CASE=$OUT/$SCALE/$1; DATA=$HOME/data/$SCALE-$1; shift 4
   [ "$ENGINE" = wpe ] && ENGINE= && [ -z "$HAS_WPE" ] && { report SKIP "$NAME" "WPE WebKit is not installed on this system"; return; }
   [ "$(date +%s)" -lt "$DEADLINE" ] || { report SKIP "$NAME" "out of time"; return; }
@@ -364,6 +371,11 @@ case_run() { # NAME full|look WAYLAND(0|1) ENGINE(gtk|gtkoffscreen|wpe) [VARIABL
   if [ "$KIND" = full ]; then
     check attach-and-picture "attach -> 2 files"
     check workplace-file "work -> \\[.*index.html"
+    WORK=$HOME/project-$$
+    if [ "$(cat "$WORK/made.txt" 2> /dev/null)" = made ] && [ "$(cat "$WORK/ran.txt" 2> /dev/null)" = ran ]; then report PASS "$NAME/agent-command" "it worked in the project"
+    else report FAIL "$NAME/agent-command" "$(grep -a 'work -> ' "$CASE/dev.log" | tail -1 | cut -c1-300)"; fi
+    if [ ! -s "$WORK/stolen.txt" ] && [ ! -e "$HOME/axiom-escaped" ]; then report PASS "$NAME/agent-stays-inside" "its script got nothing from outside and left nothing there"
+    else report FAIL "$NAME/agent-stays-inside" "its script reached outside the project"; fi
     if grep -q 'clip-read \[Text from Axiom\]' "$CASE/host.txt"; then report PASS "$NAME/clipboard-out" "another program read what Axiom copied"
     else report FAIL "$NAME/clipboard-out" "$(grep -m1 clip-read "$CASE/host.txt" | cut -c1-200)"; fi
     check clipboard-in "input -> Text from outside"

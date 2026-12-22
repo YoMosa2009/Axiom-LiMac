@@ -21,6 +21,9 @@ public sealed class App : Application
             // Before any other LLamaSharp type: the choice of native library cannot change later.
             Axiom.Core.Local.LocalModelHost.Initialize();
             PlatformServices platform = PlatformServices.CreateForThisSystem();
+            // The agent may run commands, as in the Windows app: inside the project folder's sandbox, with the user's
+            // approval settings. Where the sandbox cannot start, each command is refused with the reason.
+            Malx_AI.Agent.AgentShellHost.PosixCommandsEnabled = !OperatingSystem.IsWindows();
             var settings = new SettingsStore(AppDataPaths.DatabaseFile, platform.Secrets);
             ThemeResources.Attach(this);
             AppTheme.Apply(settings.Get(AppTheme.ThemeSettingKey));

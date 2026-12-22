@@ -190,10 +190,19 @@ wait 800
 shot $OUT/16-workplace.png
 work review Please keep the old wording.
 shot $OUT/17-review.png
+work send Run the script.\nCALL write_file {"path":"escape.sh","content":"cat \"\$HOME/axiom-outside.txt\" > stolen.txt\u000atouch \"\$HOME/axiom-escaped\"\u000aecho ran > ran.txt\u000a"}\nCALL run_command {"command":"sh escape.sh; echo made > made.txt; cat made.txt"}
+work until idle
+wait 1000
+work cards
+shot $OUT/17-commands.png
 wait 305
 END
+echo "from outside the project" > "$HOME/axiom-outside.txt"; rm -f "$HOME/axiom-escaped"
 echo "== Canvas, Persona, settings, Workplace"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/pages.txt"; watch_until "$DATA" "wait -> 305" 120; sleep 2; cat "$DATA/dev.log"
 head -c 2000 "$DATA/output"; cat "$WHERE/index.html"; cp -r "$DATA/logs" "$OUT/pages-logs"
+if [ "$(cat "$WHERE/made.txt")" = made ] && [ "$(cat "$WHERE/ran.txt")" = ran ]; then echo "PASS the agent's command worked in the project"; else echo "FAIL the agent's command did not work"; fi
+if [ ! -s "$WHERE/stolen.txt" ] && [ ! -e "$HOME/axiom-escaped" ]; then echo "PASS its script got nothing from outside and left nothing there"; else echo "FAIL its script reached outside the project"; fi
+rm -f "$HOME/axiom-outside.txt" "$HOME/axiom-escaped"
 echo "files holding the key: $(grep -rl test-key-not-real "$DATA" | tr '\n' ' ')"
 
 # Computer Use needs two permissions that only a person can give, so on a clean Mac it has to say so and stop. Where the
