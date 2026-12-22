@@ -92,4 +92,5 @@ internal sealed class FakeViews : IComputerUseViews, IComputerUsePanel, ICompute
 internal sealed class FakeEncoder : ICaptureEncoder
 {
     public byte[] Encode(Picture picture, int width, int height, long quality) => [0xFF, 0xD8, 0xFF];
+    public byte[] Png(Picture picture, int width, int height) => [0x89, 0x50, 0x4E, 0x47];
 }

@@ -9,17 +9,31 @@ internal sealed class SkiaCaptureEncoder : ICaptureEncoder
 {
     public byte[] Encode(Picture picture, int width, int height, long quality)
     {
+        using SKBitmap scaled = Scale(picture, width, height, guides: true);
+        using SKData data = scaled.Encode(SKEncodedImageFormat.Jpeg, (int)quality);
+        return data.ToArray();
+    }
+
+    public byte[] Png(Picture picture, int width, int height)
+    {
+        using SKBitmap scaled = Scale(picture, width, height, guides: false);
+        using SKData data = scaled.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    private static SKBitmap Scale(Picture picture, int width, int height, bool guides)
+    {
         using var source = new SKBitmap(new SKImageInfo(picture.Width, picture.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         Marshal.Copy(picture.Bgra, 0, source.GetPixels(), picture.Width * picture.Height * 4);
-        using var scaled = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        var scaled = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         using (var canvas = new SKCanvas(scaled))
         using (SKImage image = SKImage.FromBitmap(source))
         {
             canvas.DrawImage(image, new SKRect(0, 0, width, height), new SKSamplingOptions(SKCubicResampler.Mitchell));
-            DrawGuides(canvas, width, height);
+            if (guides)
+                DrawGuides(canvas, width, height);
         }
-        using SKData data = scaled.Encode(SKEncodedImageFormat.Jpeg, (int)quality);
-        return data.ToArray();
+        return scaled;
     }
 
     private static void DrawGuides(SKCanvas canvas, int width, int height)

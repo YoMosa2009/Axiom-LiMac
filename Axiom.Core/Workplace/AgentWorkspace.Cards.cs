@@ -349,6 +349,7 @@ internal sealed partial class AgentWorkspace
 
     private AgentToolResult OpenForUser(string url)
     {
+        _liveBrowser?.Reset();
         _browser.ShownToUser = true;
         return OpenPage(url);
     }
@@ -382,8 +383,8 @@ internal sealed partial class AgentWorkspace
             case "open" or "navigate":
                 // Shown to the user only when they asked to see it.
                 return call.Arg("visible").Trim().ToLowerInvariant() is "true" or "1" or "yes"
-                    ? OpenForUser(url)
-                    : await _browser.OpenAsync(url, token).ConfigureAwait(false);
+                    ? RefuseOutsidePage(url) ?? OpenForUser(url)
+                    : await _browser.OpenAsync(url, token, BuildScope()).ConfigureAwait(false);
 
             case "read" or "read_page" or "fetch" when string.IsNullOrWhiteSpace(url):
                 return !_browser.ShownToUser && _browser.HasPage
@@ -391,10 +392,10 @@ internal sealed partial class AgentWorkspace
                     : AgentToolResult.Fail("No page is open. Use browser_control read_page with a URL, or open one first.");
 
             case "inspect" or "click" or "fill":
-                // Windows reaches into the user's own browser through UI Automation, which only exists there.
+                string action = call.Arg("action").Trim().ToLowerInvariant();
                 return _browser.ShownToUser
-                    ? AgentToolResult.Fail($"Reading or using a page in the user's own browser is not available on {AgentShellHost.SystemName} yet. Open the page without visible to work with it in the background.")
-                    : await _browser.ActAsync(call.Arg("action").Trim().ToLowerInvariant(), call.Arg("target_id"), call.Arg("text"), token).ConfigureAwait(false);
+                    ? await UseLiveBrowserAsync(action, call.Arg("target_id"), call.Arg("text"), token).ConfigureAwait(false)
+                    : await _browser.ActAsync(action, call.Arg("target_id"), call.Arg("text"), token).ConfigureAwait(false);
         }
         return null;
     }

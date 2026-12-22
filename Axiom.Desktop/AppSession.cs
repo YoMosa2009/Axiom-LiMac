@@ -38,6 +38,7 @@ public sealed partial class AppSession
     private Axiom.Core.Workplace.AgentWorkspace CreateWorkplace()
     {
         var workspace = new Axiom.Core.Workplace.AgentWorkspace(Cloud, Local, AxiomCapabilityRegistry.Shared) { EncodePicture = Views.Pictures.ForModel, ComputerUse = ComputerUse.ComputerUseFeature.CreateAgent(Platform) };
+        workspace.UseDesktop(ComputerUse.ComputerUseFeature.DesktopOf(Platform), new ComputerUse.SkiaCaptureEncoder());
         // Until a model is picked in the Workplace it uses the one from Chat.
         void Follow() => workspace.FollowModel(LocalSelected ? Axiom.Core.Workplace.WorkplaceBackend.Local
             : Cloud.IsCustomEndpointModel(Engine.ModelId) ? Axiom.Core.Workplace.WorkplaceBackend.Hybrid : Axiom.Core.Workplace.WorkplaceBackend.Cloud, Engine.ModelId);
