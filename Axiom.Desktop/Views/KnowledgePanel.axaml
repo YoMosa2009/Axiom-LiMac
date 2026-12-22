@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Axiom.Desktop.Views.KnowledgePanel" Background="{DynamicResource NotebookSurfaceBrush}">
+  <!-- The Project Knowledge Base popup of the Windows WorkplaceView.xaml. -->
+  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="18">
+    <StackPanel>
+      <TextBlock Text="Project Knowledge Base" FontSize="18" FontWeight="SemiBold" />
+      <TextBlock x:Name="SummaryText" Classes="muted" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap" />
+    </StackPanel>
+    <DockPanel Grid.Row="1" Margin="0,16,0,12" LastChildFill="False">
+      <Button x:Name="FilesButton" Content="+ Files" Padding="12,5" Margin="0,0,8,0" Theme="{StaticResource PremiumButton}" AutomationProperties.Name="Add files" />
+      <Button x:Name="FolderButton" Content="+ Folder" Padding="12,5" Theme="{StaticResource SubtleButton}" AutomationProperties.Name="Add folder" />
+      <TextBlock DockPanel.Dock="Right" Classes="muted" FontSize="10" Width="290" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center"
+                 Text="All file types are retained; unsupported binaries remain attached as metadata." />
+    </DockPanel>
+    <Border x:Name="DropArea" Grid.Row="2" CornerRadius="10" BorderThickness="1" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}">
+      <Grid>
+        <TextBlock x:Name="EmptyText" Classes="muted" FontSize="11.5" Text="Drop files or a folder here" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <ScrollViewer><StackPanel x:Name="Rows" Margin="8,8,8,0" /></ScrollViewer>
+      </Grid>
+    </Border>
+    <StackPanel Grid.Row="3" Margin="0,12,0,0" Spacing="4">
+      <TextBlock x:Name="NoticeText" FontSize="11" TextWrapping="Wrap" MaxLines="3" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+      <TextBlock Classes="muted" FontSize="10" Text="Retrieved passages are cited by file and chunk in the model context." />
+    </StackPanel>
+  </Grid>
+</UserControl>

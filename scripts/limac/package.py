@@ -64,6 +64,9 @@ def speech_models():
 def publish(runtime):
     if "musl" not in runtime:
         speech_models()
+    # Not downloadable by the build, as on Windows. Without it retrieval ranks by keywords only.
+    if not list((ROOT / "Malx_AI" / "EmbeddingModels").glob("*.gguf")):
+        print("WARNING: no embedding model in Malx_AI/EmbeddingModels, so this package gets none", flush=True)
     folder = ROOT / ".cache" / "publish" / runtime
     shutil.rmtree(folder, ignore_errors=True)
     subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none", f"-p:Version={VERSION}",

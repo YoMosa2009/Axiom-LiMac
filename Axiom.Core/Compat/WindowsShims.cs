@@ -75,18 +75,3 @@ namespace Malx_AI
         }
     }
 }
-
-namespace Malx_AI
-{
-    /// <summary>
-    /// Embedding search needs the local model runtime, which is not ported yet (PORTING.md 3.10). Retrieval then uses
-    /// its keyword ranking, as it does on Windows when no embedding model is installed.
-    /// </summary>
-    internal sealed class LocalSemanticEmbeddingService
-    {
-        public static LocalSemanticEmbeddingService Shared { get; } = new();
-        public bool IsAvailable => false;
-        public bool TryGetSimilarity(string left, string right, out double similarity) { similarity = 0; return false; }
-        public void PrewarmInBackground(IEnumerable<string> texts) { }
-    }
-}

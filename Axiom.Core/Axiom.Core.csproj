@@ -30,6 +30,8 @@
   <ItemGroup>
     <Compile Include="..\Malx_AI\DocumentChunker.cs" Link="Shared\DocumentChunker.cs" />
     <Compile Include="..\Malx_AI\DocumentRetriever.cs" Link="Shared\DocumentRetriever.cs" />
+    <Compile Include="..\Malx_AI\SemanticProjectMemory.cs" Link="Shared\SemanticProjectMemory.cs" />
+    <Compile Include="..\Malx_AI\LocalSemanticEmbeddingService.cs" Link="Shared\LocalSemanticEmbeddingService.cs" />
     <Compile Include="..\Malx_AI\WebSearchService.cs" Link="Shared\WebSearchService.cs" />
     <Compile Include="..\Malx_AI\ReasoningParser.cs" Link="Shared\ReasoningParser.cs" />
     <Compile Include="..\Malx_AI\MarkdownParser.cs" Link="Shared\MarkdownParser.cs" />

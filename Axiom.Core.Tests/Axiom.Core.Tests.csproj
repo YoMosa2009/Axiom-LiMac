@@ -14,6 +14,7 @@
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <ProjectReference Include="..\Axiom.Core\Axiom.Core.csproj" />
+    <Compile Include="..\Malx_AI.Tests\DocumentRetrieverTests.cs" Link="Windows\DocumentRetrieverTests.cs" />
   </ItemGroup>
   <!-- Native llama.cpp for local models: CPU everywhere (Metal is inside the macOS arm64 build), Vulkan on Linux x64.
        Windows ships CUDA 12; its Linux build is a 194 MB download for every user, Vulkan is 19 MB and also drives AMD cards.

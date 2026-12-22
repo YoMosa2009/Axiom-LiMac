@@ -19,6 +19,7 @@ notices of the parts inside Skia, HarfBuzz and SQLite are in the `licenses` fold
 | Whisper.net | 2024 sandrohanea | MIT |
 | whisper.cpp | The ggml authors | MIT |
 | Whisper speech models (base, small) | OpenAI | MIT |
+| bge-small-en-v1.5 embedding model | Beijing Academy of Artificial Intelligence | MIT |
 | CommunityToolkit.HighPerformance | .NET Foundation and Contributors | MIT |
 | Microsoft.Extensions.AI and .Logging, Microsoft.Bcl.AsyncInterfaces, System.Numerics.Tensors | Microsoft Corporation | MIT |
 | HtmlAgilityPack | ZZZ Projects Inc. | MIT |

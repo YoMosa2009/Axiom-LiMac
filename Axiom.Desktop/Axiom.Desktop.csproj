@@ -65,4 +65,11 @@
   <ItemGroup Condition="!$(RuntimeIdentifier.Contains('musl'))">
     <Content Include="$(SpeechModelDir)/ggml-*.bin" Link="Assets/SpeechModels/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The embedding model for retrieval, from where the Windows build takes it (git-ignored; MIT, BAAI bge-small-en-v1.5). -->
+  <PropertyGroup>
+    <EmbeddingModelDir Condition="'$(EmbeddingModelDir)' == ''">$(MSBuildProjectDirectory)/../Malx_AI/EmbeddingModels</EmbeddingModelDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(EmbeddingModelDir)/**/*.gguf;$(EmbeddingModelDir)/**/LICENSE*;$(EmbeddingModelDir)/**/NOTICE*;$(EmbeddingModelDir)/**/*.md" Link="EmbeddingModels/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
