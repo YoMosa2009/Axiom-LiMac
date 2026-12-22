@@ -54,6 +54,7 @@
     <!-- Written by a release script only, and git-ignored. -->
     <Compile Include="..\Malx_AI\Mcp\McpOAuthBuiltIns.Generated.cs" Link="Shared\Mcp\McpOAuthBuiltIns.Generated.cs" Condition="Exists('..\Malx_AI\Mcp\McpOAuthBuiltIns.Generated.cs')" />
     <Compile Include="..\Malx_AI\LocalVisionSupport.cs" Link="Shared\LocalVisionSupport.cs" />
+    <Compile Include="..\Malx_AI\ComputerUse\ComputerUseLogEntry.cs" Link="Shared\ComputerUse\ComputerUseLogEntry.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseModels.cs" Link="Shared\ComputerUse\ComputerUseModels.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\BrowserActionRisk.cs" Link="Shared\ComputerUse\BrowserActionRisk.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseStrokeGeometry.cs" Link="Shared\ComputerUse\ComputerUseStrokeGeometry.cs" />
