@@ -33,6 +33,7 @@ KINDS = {
     "file that must stay on this PC": r"\x00\x00stays here",
     "private network address": r"\b(?:192\.168|10\.\d{1,3})\.\d{1,3}\.\d{1,3}\b",
 }
+READABLE, READABLE_16 = re.compile(rb"[\x20-\x7e]{5,}"), re.compile(rb"(?:[\x20-\x7e]\0){5,}")
 SECRET = re.compile(r"""(?i)(?:secret|token|passw(?:or)?d|api[_-]?key|credential)\w*["']?\s*[:=]\s*["']([A-Za-z0-9+/=_.~-]{20,})["']""")
 kinds = {kind: re.compile(pattern) for kind, pattern in KINDS.items()}
 words = Path(__file__).resolve().parents[2] / ".cache" / "private-words.txt"
@@ -47,13 +48,15 @@ def random_looking(text):
 
 def look(item):
     data, place = item
+    if data is None:  # A file on disk: read here, so that the whole build never waits in memory.
+        data = Path(place).read_bytes()
     results = []
     texts = [data.decode("utf-8", "replace")]
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         texts = [data.decode("utf-16", "replace")]
     elif b"\0" in data[:8000]:
-        # Programs keep their texts as UTF-16, at an even or an odd place.
-        texts = [data.decode("latin-1"), data.decode("utf-16-le", "replace"), data[1:].decode("utf-16-le", "replace")]
+        # Only the readable parts of a program, which keeps its texts as plain letters or as UTF-16.
+        texts = [b"\n".join(READABLE.findall(data)).decode("ascii"), b"\n".join(READABLE_16.findall(data)).replace(b"\0", b"").decode("ascii")]
     for text in texts:
         hits = [(kind, match) for kind, pattern in kinds.items() for match in pattern.finditer(text)]
         hits += [("random-looking secret", match) for match in SECRET.finditer(text) if random_looking(match.group(1))]
@@ -90,7 +93,7 @@ def everything():
         yield git("for-each-ref", "--format=%(refname) %(contents)", "refs/tags", "refs/heads"), "names of branches and tags"
     for path in options.files:
         for file in [Path(path)] if Path(path).is_file() else sorted(p for p in Path(path).rglob("*") if p.is_file()):
-            yield file.read_bytes(), str(file)
+            yield None, str(file)
 
 
 if __name__ == "__main__":
@@ -98,7 +101,7 @@ if __name__ == "__main__":
     public = set(git("log", "--format=%ae%n%ce", "upstream/main").decode("utf-8", "replace").split()) | {"noreply@anthropic.com"}
     public |= set(re.findall(r"[\w.+-]+@[\w.-]+\w", git("show", "upstream/main:README.md").decode("utf-8")))
     with ProcessPoolExecutor(4) as pool:
-        for results in pool.map(look, everything(), chunksize=16):
+        for results in pool.map(look, everything(), chunksize=4):
             checked += 1
             for kind, value, place in results:
                 if value in public:
