@@ -20,6 +20,7 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
     public bool ThinkingEnabled { get; set; }
     public bool WebSearchEnabled { get; set; }
     public AxiomCapabilityRegistry? Skills { get; set; }
+    public PersonaMemoryService? Persona { get; set; }
 
     /// <summary>The speed of the reply in progress, or of the last one.</summary>
     internal GenerationMonitor Speed { get; } = new();
@@ -110,8 +111,10 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
             }
 
             string webContext = await BuildWebContextAsync(userText, history, token).ConfigureAwait(false);
+            // Persona notes ride in the user's turn, as data from the user, and not on a turn that builds a deliverable.
+            string persona = Persona == null || turn.CanvasRequested ? string.Empty : await Persona.GetModelContextAsync(token).ConfigureAwait(false);
             bool thinking = EffortPolicy.RequestsReasoning(ThinkingEnabled) && !turn.CanvasRequested;
-            request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1], webContext, thinking), PreserveFullText: true,
+            request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1], persona, webContext, thinking), PreserveFullText: true,
                 ImageDataUrls: ChatDocumentContext.BuildImageDataUrls(pictures)));
             LoopResult result = await RunToolLoopAsync(turn, request, systemPrompt, thinking, OnToken, token).ConfigureAwait(false);
             Settle(reply, result.Text, result.Reasoning, stopped: false, result.Usage);
@@ -223,10 +226,11 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
     }
 
     /// <summary>What travels in front of the user's words, so that the system prompt stays the same from turn to turn.</summary>
-    private string AddTurnContext(string userText, IEnumerable<ChatMessage> earlier, string webContext, bool thinking)
+    private string AddTurnContext(string userText, IEnumerable<ChatMessage> earlier, string persona, string webContext, bool thinking)
     {
         var blocks = new List<string?>
         {
+            persona,
             Skills?.BuildSystemInstruction(userText, "Normal Chat / Cloud or Hybrid Local", capableModel: true, skillToolAvailable: true),
             BuildCloudCodingSystemInstruction(userText),
             string.IsNullOrWhiteSpace(webContext) ? null

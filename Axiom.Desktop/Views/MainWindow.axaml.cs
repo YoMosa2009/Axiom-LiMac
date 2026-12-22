@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
         Settings.Closed += () => ShowSettings(false);
         SettingsButton.Click += (_, _) => ShowSettings(true);
         InitializeLocalModels();
+        Persona.Attach();
         InitializeFirstRunGuide();
         NewChatButton.Click += (_, _) => NewChat();
         ChatTab.Click += (_, _) => ShowPage(ChatTab);
@@ -188,8 +189,10 @@ public sealed partial class MainWindow : Window
         foreach (Button other in new[] { ChatTab, WorkplaceTab, PersonaTab })
             other.Classes.Set("active", other == tab);
         ChatPage.IsVisible = tab == ChatTab;
-        NotPortedPage.IsVisible = tab != ChatTab;
-        NotPortedTitle.Text = tab == WorkplaceTab ? "Workplace" : "Persona Memory";
+        Persona.IsVisible = tab == PersonaTab;
+        NotPortedPage.IsVisible = tab == WorkplaceTab;
+        NotPortedTitle.Text = "Workplace";
+        ShowTitle();
         ShowSettings(false);
     }
 
@@ -284,7 +287,7 @@ public sealed partial class MainWindow : Window
         bool named = chat.Name.Length > 0 && chat.Name != ChatLibrary.NewChatName;
         HeaderTitle.Text = named ? chat.Name : ChatLibrary.NewChatName;
         HeaderTitle.Classes.Set("muted", !named);
-        Title = named ? chat.Name + " - Axiom" : "Axiom";
+        ShowTitle();
         FillBranches();
         FillTray();
         UpdateContextMeter();
@@ -293,6 +296,13 @@ public sealed partial class MainWindow : Window
         if (_transcript != null)
             _transcript.IsVisible = chat.Messages.Count > 0;
         _ = FillChatListAsync();
+    }
+
+    /// <summary>The window title names what is open: the chat, or Persona memory while that page shows.</summary>
+    private void ShowTitle()
+    {
+        string name = Persona.IsVisible ? "Persona memory" : _shownChat?.Name ?? string.Empty;
+        Title = name.Length > 0 && name != ChatLibrary.NewChatName ? name + " - Axiom" : "Axiom";
     }
 
     private async Task FillChatListAsync()

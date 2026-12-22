@@ -154,6 +154,18 @@ internal static class DevScript
                 return await UntilAsync(() => !window.IsReplying, 30);
             case "script":
                 return await window.Transcript!.RunScriptAsync(argument);
+            case "page": // chat, workplace or persona: a tab of the sidebar.
+                window.FindControl<Button>(char.ToUpperInvariant(argument[0]) + argument[1..] + "Tab")!
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                return argument;
+            case "persona": // type <text> | save | share on|off | look
+                var notes = window.FindControl<PersonaPage>("Persona")!;
+                string[] note = argument.Split(' ', 2);
+                if (note[0] == "type") notes.FindControl<TextBox>("NotesBox")!.Text = note[1].Replace("\\n", "\n");
+                else if (note[0] == "save") notes.FindControl<Button>("SaveButton")!.Command!.Execute(null);
+                else if (note[0] == "share") notes.FindControl<CheckBox>("ShareBox")!.IsChecked = note[1] == "on";
+                await Task.Delay(300);
+                return notes.FindControl<TextBlock>("WordsText")!.Text + " | " + notes.FindControl<TextBlock>("StatusText")!.Text;
             case "settings":
                 window.ShowSettings(argument == "open");
                 return argument;
