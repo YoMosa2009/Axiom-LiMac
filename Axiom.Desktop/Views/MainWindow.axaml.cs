@@ -737,13 +737,40 @@ public sealed partial class MainWindow : Window
 
     private static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
 
-    private void OpenModelMenu() => OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight,
-        _session.Models.Select(model => (model.Label, model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToArray());
+    private void OpenModelMenu()
+    {
+        (string Id, string Label)[] models = _session.Models.ToArray();
+        List<MenuItem> items = OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight,
+            models.Select(model => (model.Label, model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToArray());
+        foreach (((string id, string label), MenuItem item) in models.Zip(items))
+        {
+            if (ModelTooltips.TryGetValue(id, out string? tooltip))
+            {
+                ToolTip.SetTip(item, tooltip);
+                _ = MarkHealthAsync(item, id, label, tooltip);
+            }
+        }
+    }
+
+    private static readonly Dictionary<string, string> ModelTooltips = new()
+    {
+        [OpenRouterChatService.Edios15ModelId] = "Use Google Gemma 4 26B A4B (free, reads images)",
+        [OpenRouterChatService.Hepha25CoderModelId] = "Use NVIDIA Nemotron 3.5 Super VL (free, reads images)",
+        [OpenRouterChatService.DeepSeekV4F1017ModelId] = "Your OpenRouter key · DeepSeek V4.1 Flash 1017",
+    };
+
+    /// <summary>Marks a model that is down or failing often, once OpenRouter has said how it is doing.</summary>
+    private async Task MarkHealthAsync(MenuItem item, string id, string label, string tooltip)
+    {
+        OpenRouterModelHealth health = await _session.ModelHealth(id);
+        item.Header = health.Mark(label);
+        ToolTip.SetTip(item, health.MarkTooltip(tooltip));
+    }
 
     private void OpenEffortMenu() => OpenMenu(EffortButton, PlacementMode.TopEdgeAlignedRight,
         Enum.GetValues<EffortLevel>().Select(level => (EffortName(level), level == EffortPreferenceStore.Current, (Action)(() => EffortPreferenceStore.Set(level)))).ToArray());
 
-    private static void OpenMenu(Control target, PlacementMode placement, params (string Text, bool Selected, Action Run)[] items)
+    private static List<MenuItem> OpenMenu(Control target, PlacementMode placement, params (string Text, bool Selected, Action Run)[] items)
     {
         var menu = new MenuFlyout { Placement = placement };
         foreach ((string text, bool selected, Action run) in items)
@@ -753,6 +780,7 @@ public sealed partial class MainWindow : Window
             menu.Items.Add(item);
         }
         menu.ShowAt(target);
+        return menu.Items.Cast<MenuItem>().ToList();
     }
 
     private void ShowNotice(string? text)

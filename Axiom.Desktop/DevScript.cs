@@ -18,6 +18,9 @@ internal static class DevScript
     {
         if (Environment.GetEnvironmentVariable("AXIOM_DEV_SCRIPT") is not { Length: > 0 } file)
             return;
+        // A test never reaches a search engine or OpenRouter.
+        window.Session.Engine.SearchWeb = (_, _) => Task.FromResult("No web results were found.");
+        window.Session.ModelHealth = _ => Task.FromResult(OpenRouterModelHealth.Unknown);
         window.Opened += async (_, _) =>
         {
             foreach (string line in await File.ReadAllLinesAsync(file))
@@ -95,6 +98,10 @@ internal static class DevScript
             case "meter":
                 return $"{window.FindControl<TextBlock>("ContextLabel")!.Text} | {window.FindControl<TextBlock>("SpeedTitle")!.Text} {window.FindControl<TextBlock>("SpeedValue")!.Text} | "
                     + (window.FindControl<Border>("ContextNotice")!.IsVisible ? window.FindControl<TextBlock>("ContextNoticeText")!.Text : "no notice");
+            case "health": // uptime percentage for every model in the menu
+                double uptime = double.Parse(argument, System.Globalization.CultureInfo.InvariantCulture);
+                window.Session.ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, uptime, uptime, uptime, false, "TestProvider"));
+                return argument;
             case "activity":
                 return window.FindControl<TextBlock>("ActivityLine")!.Text ?? string.Empty;
             case "stop":
