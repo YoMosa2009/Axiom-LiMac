@@ -49,7 +49,42 @@ public sealed class App : Application
             DiagnosticsService.RecordCrash("App.CurrentDomainUnhandledException", ex);
             _ = BackendLogService.LogErrorAsync("App.CurrentDomainUnhandledException", ex);
         };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            _ = BackendLogService.LogErrorAsync("App.UnobservedTaskException", e.Exception);
+            e.SetObserved();
+        };
+        bool telling = false;
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            // A mistake in one click must not take the chats down with it.
+            e.Handled = true;
+            DiagnosticsService.RecordCrash("App.DispatcherUnhandledException", e.Exception);
+            _ = BackendLogService.LogErrorAsync("App.DispatcherUnhandledException", e.Exception);
+            if (telling || desktop.MainWindow is not MainWindow { IsVisible: true } window)
+                return;
+            telling = true;
+            _ = TellAsync(window, e.Exception);
+        };
         desktop.Exit += (_, _) => DiagnosticsService.SaveOnExit();
+
+        async Task TellAsync(MainWindow window, Exception ex)
+        {
+            try
+            {
+                await PromptWindow.TellAsync(window, "Axiom — Error", "Axiom hit an unexpected error. The app will keep running."
+                    + $"\n\nDetails: {ex.Message}\n\nA full technical report was saved to:\n{Path.Combine(AppDataPaths.Logs, "backend-errors.log")}"
+                    + "\n\nIf this keeps happening, please attach that file to a GitHub issue.");
+            }
+            catch (Exception second)
+            {
+                _ = BackendLogService.LogErrorAsync("App.ErrorDialog", second);
+            }
+            finally
+            {
+                telling = false;
+            }
+        }
     }
 
     private sealed class AvaloniaUiThread : IUiThread

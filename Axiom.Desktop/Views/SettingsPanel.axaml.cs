@@ -32,6 +32,12 @@ public sealed partial class SettingsPanel : UserControl
     /// <summary>Settings always opens on Inference, as on Windows.</summary>
     public void Load() => ShowPage("Inference");
 
+    internal void SetCompact(bool compact)
+    {
+        Card.Margin = compact ? new Avalonia.Thickness(16) : new Avalonia.Thickness(28, 26);
+        Card.Padding = compact ? new Avalonia.Thickness(18, 14) : new Avalonia.Thickness(24, 18);
+    }
+
     internal void ShowPage(string page)
     {
         (string Name, Control View)[] pages = [("Inference", Inference), ("Cloud", Cloud), ("Connectors", Connectors), ("General", General), ("Profile", Profile), ("Usage", Usage)];

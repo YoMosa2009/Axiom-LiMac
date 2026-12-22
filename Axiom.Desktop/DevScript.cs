@@ -162,6 +162,10 @@ internal static class DevScript
                 return argument;
             case "read": // A line of text in the open dialog, by name.
                 return window.OwnedWindows.LastOrDefault()?.FindControl<TextBlock>(argument)?.Text ?? "(no dialog)";
+            case "throw": // An error nobody catches, on the interface thread.
+                Dispatcher.UIThread.Post(() => throw new InvalidOperationException(argument));
+                await Task.Delay(700);
+                return "thrown";
             case "notice":
                 return window.FindControl<TextBlock>("NoticeText")!.Text;
             case "stop":
@@ -285,6 +289,8 @@ internal static class DevScript
                 return File.Exists(argument) ? $"{new FileInfo(argument).Length} bytes" : "not written";
             case "canvasjs":
                 return await window.ProjectCanvas.View.Web!.InvokeScript(argument);
+            case "speed": // The readout and its tip.
+                return window.FindControl<TextBlock>("SpeedValue")!.Text + " | " + ToolTip.GetTip(window.FindControl<Control>("SpeedRow")!)?.ToString()?.ReplaceLineEndings(" / ");
             case "replies":
                 return string.Join(" || ", window.Session.Chats.Current.Messages.Select(m => $"{m.Role}: {m.RichRenderContent.ReplaceLineEndings(" ")}"));
             case "capability": // skills | plugins: opens the flyout.

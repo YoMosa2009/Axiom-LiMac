@@ -127,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
                 self.wfile.flush()
                 time.sleep(0.03)
-            self.wfile.write(b'data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":' + (b"10000000" if "BIGUSAGE" in asked else b"30") + b'}}\n\ndata: [DONE]\n\n')
+            self.wfile.write(b'data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"prompt_tokens_details":{"cached_tokens":8},"completion_tokens":20,"total_tokens":' + (b"10000000" if "BIGUSAGE" in asked else b"30") + b'}}\n\ndata: [DONE]\n\n')
         except (BrokenPipeError, ConnectionResetError):
             print("CLIENT STOPPED", flush=True)
 

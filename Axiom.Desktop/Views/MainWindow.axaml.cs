@@ -101,6 +101,12 @@ public sealed partial class MainWindow : Window
         // Beside an open Canvas the chat can get narrow: the title gives way first, and the buttons keep only their icons.
         ChatHeader.SizeChanged += (_, e) => HeaderTitle.MaxWidth = Math.Clamp(e.NewSize.Width - 340, 60, 420);
         Composer.SizeChanged += (_, e) => SkillsWord.IsVisible = PluginsWord.IsVisible = WebWord.IsVisible = e.NewSize.Width >= 540;
+        SizeChanged += (_, e) =>
+        {
+            Sidebar.Width = e.NewSize.Width < CompactWidth ? 256 : e.NewSize.Width >= WideWidth ? 276 : 268;
+            ChatHeader.Margin = e.NewSize.Width < CompactWidth ? new Thickness(20, 10, 12, 2) : new Thickness(28, 14, 12, 4);
+            Settings.SetCompact(e.NewSize.Width < CompactWidth);
+        };
         EffortPreferenceStore.Changed += _ => Dispatcher.UIThread.Post(UpdateComposer);
         Closing += OnClosing;
 
@@ -120,6 +126,8 @@ public sealed partial class MainWindow : Window
         Settings.General.Attach(this);
         _ = LoadBackgroundAsync();
     }
+
+    private const double CompactWidth = 1280, WideWidth = 1700;
 
     internal AppSession Session => _session;
     internal bool IsReplying => _reply != null;
