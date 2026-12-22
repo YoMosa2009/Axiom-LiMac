@@ -4,8 +4,10 @@
 PACKAGES=$1; OUT=$2; RUNTIME=$3; shift 3
 CASES=${*:-delta full bad-delta bad-full cut broken}
 START=$(date +%s); rm -rf "$OUT"; mkdir -p "$OUT"
-# In memory: a slow disk would only measure itself.
-TOP=$(mktemp -d -p /dev/shm); HERE=$(cd "$(dirname "$0")" && pwd)
+# In memory, on virtual screens and three at a time; or with REAL_SCREEN=:1 on that screen, on disk, one after another.
+if [ -n "$REAL_SCREEN" ]; then export DISPLAY=$REAL_SCREEN; TOP=$(mktemp -d -p "$HOME"); AT_ONCE=1
+else TOP=$(mktemp -d -p /dev/shm); AT_ONCE=3; fi
+on_screen() { if [ -n "$REAL_SCREEN" ]; then timeout 280 "$@"; else timeout 280 xvfb-run -a -s "-screen 0 1280x800x24" "$@"; fi; }; HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir "$TOP/packages"; cp "$PACKAGES"/Axiom-v1.18.0.[12]-"$RUNTIME"* "$TOP/packages/"; PACKAGES=$TOP/packages
 export LIBGL_ALWAYS_SOFTWARE=1 HERE OUT PACKAGES RUNTIME
 tar xzf "$PACKAGES/Axiom-v1.18.0.1-$RUNTIME.tar.gz" -C "$TOP"; mkdir "$TOP/two"; tar xzf "$PACKAGES/Axiom-v1.18.0.2-$RUNTIME.tar.gz" -C "$TOP/two"
@@ -32,7 +34,9 @@ run_case() {
   n=0; until grep -q ready "$OUT/$CASE-server.txt" || [ $n -ge 40 ]; do sleep 0.5; n=$((n + 1)); done
   printf 'version\nnext %s\nupdate\nversion\n' "$WORK/second" > "$WORK/first"
   printf 'version\nwait 1500\nstatus\nwait 17000\n' > "$WORK/second"
-  AXIOM_DEV_SCRIPT="$WORK/first" timeout 200 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- sh -c '
+  export AXIOM_DEV_SCRIPT="$WORK/first"
+  [ -z "$REAL_SCREEN" ] || (n=0; until grep -q works "$AXIOM_DATA_DIR/Updates/swap/log" 2> /dev/null || [ $n -ge 250 ]; do sleep 1; n=$((n + 1)); done; sleep 8; screenshot "$OUT/$CASE.png") &
+  on_screen dbus-run-session -- sh -c '
     "$0/Axiom" | grep -a --line-buffered "^DEV"
     n=0; while [ $n -lt 90 ] && [ -e "$AXIOM_DATA_DIR/Updates/swap" ] && ! grep -aq "wait -> 17000" "$AXIOM_DATA_DIR/Updates/swap/output"; do sleep 1; n=$((n+1)); done; sleep 1' "$APP"
   kill $SERVER
@@ -45,8 +49,8 @@ run_case() {
 }
 PORT=18100
 echo "prepared after $(($(date +%s) - START)) s"
-for CASE in $CASES; do # Three at a time: more of them slow each other down until requests time out.
+for CASE in $CASES; do # More at once slow each other down until requests time out.
   PORT=$((PORT + 1)); (run_case "$CASE" $PORT) &
-  [ $(((PORT - 18100) % 3)) -ne 0 ] || wait
+  [ $(((PORT - 18100) % AT_ONCE)) -ne 0 ] || wait
 done; wait; echo "finished after $(($(date +%s) - START)) s"
 rm -rf "$TOP"
