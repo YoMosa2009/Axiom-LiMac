@@ -84,7 +84,20 @@
           <Button x:Name="ShowSidebarButton" Classes="tab" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
           <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           <TextBlock x:Name="HeaderModel" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+          <StackPanel x:Name="ContextMeter" Margin="4,0,0,0" Spacing="4" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal">
+              <ProgressBar x:Name="ContextBar" Width="44" Height="4" MinWidth="44" MinHeight="4" CornerRadius="2" Maximum="100" VerticalAlignment="Center" Background="{DynamicResource NotebookBorderBrush}" />
+              <TextBlock x:Name="ContextLabel" Margin="7,0,0,0" FontSize="11" VerticalAlignment="Center" />
+            </StackPanel>
+            <DockPanel x:Name="SpeedRow" IsVisible="False" Background="Transparent">
+              <TextBlock x:Name="SpeedTitle" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource DarkSecondaryBrush}" />
+              <TextBlock x:Name="SpeedValue" Margin="8,0,0,0" FontSize="10" HorizontalAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" />
+            </DockPanel>
+          </StackPanel>
         </StackPanel>
+        <Border x:Name="ContextNotice" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left" Margin="28,4,28,4" Padding="10,6" CornerRadius="8" Background="{DynamicResource NotebookSurfaceBrush}" BorderThickness="1">
+          <TextBlock x:Name="ContextNoticeText" FontSize="10" TextWrapping="Wrap" />
+        </Border>
         <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="720" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
           <StackPanel>
             <Border x:Name="Quote" IsVisible="False" Margin="10,10,10,0" Padding="10,6,6,6" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" AutomationProperties.Name="Attached context">

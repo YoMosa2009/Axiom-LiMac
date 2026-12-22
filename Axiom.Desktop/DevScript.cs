@@ -92,6 +92,9 @@ internal static class DevScript
                     return "[[WEB SEARCH DATA]]\n" + argument + " https://example.com/source\n[[END WEB SEARCH DATA]]";
                 };
                 return argument;
+            case "meter":
+                return $"{window.FindControl<TextBlock>("ContextLabel")!.Text} | {window.FindControl<TextBlock>("SpeedTitle")!.Text} {window.FindControl<TextBlock>("SpeedValue")!.Text} | "
+                    + (window.FindControl<Border>("ContextNotice")!.IsVisible ? window.FindControl<TextBlock>("ContextNoticeText")!.Text : "no notice");
             case "activity":
                 return window.FindControl<TextBlock>("ActivityLine")!.Text ?? string.Empty;
             case "stop":

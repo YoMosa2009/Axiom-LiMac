@@ -21,6 +21,9 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
     public bool WebSearchEnabled { get; set; }
     public AxiomCapabilityRegistry? Skills { get; set; }
 
+    /// <summary>The speed of the reply in progress, or of the last one.</summary>
+    internal GenerationMonitor Speed { get; } = new();
+
     /// <summary>What a tool is doing right now, or null when it has finished. Not raised on the UI thread.</summary>
     public event Action<string?>? Activity;
 
@@ -49,6 +52,7 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         if (!service.HasCredentialForModel(ModelId))
             throw new InvalidOperationException("Add an OpenRouter key or your own server in Settings to start chatting.");
 
+        using IDisposable speed = GenerationTelemetry.Use(Speed);
         ChatMessage[] history = messages.ToArray();
         string userText = history.Last(message => message.Role == "user").Content;
         List<OpenRouterMessage> request = BuildHistory(history[..^1]);
@@ -120,6 +124,21 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
             Remove(messages, reply);
             throw;
         }
+    }
+
+    public int ContextWindowTokens => Math.Max(512, service.GetApproximateContextWindowTokens(ModelId));
+
+    /// <summary>
+    /// How much of the model's context the chat takes: the provider's last exact count plus an estimate of what came
+    /// after it, or an estimate of everything before there is one. As in the Windows app.
+    /// </summary>
+    public (int Tokens, bool HasProviderBaseline) CountContextTokens(IEnumerable<ChatMessage> messages)
+    {
+        List<ChatMessage> conversation = messages.Where(message => message.Role is "user" or "assistant").ToList();
+        int lastExact = conversation.FindLastIndex(message => message.CloudTotalTokens > 0);
+        int estimate = service.EstimateConversationTokensForBudget(conversation.Skip(lastExact + 1)
+            .Select(message => new OpenRouterMessage(message.Role, ChatReplyText.CleanAssistantContentForOpenRouterHistory(message.Content))));
+        return lastExact < 0 ? (estimate, false) : (Math.Max(0, conversation[lastExact].CloudTotalTokens + estimate), true);
     }
 
     /// <summary>True when the chosen model can look at pictures.</summary>

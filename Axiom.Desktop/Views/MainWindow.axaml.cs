@@ -69,6 +69,8 @@ public sealed partial class MainWindow : Window
         session.Engine.Activity += label => Dispatcher.UIThread.Post(() => ShowActivity(label));
         session.Engine.Notice += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
         _activityTimer.Tick += (_, _) => UpdateActivity();
+        _speedTimer.Tick += (_, _) => UpdateSpeed();
+        session.Engine.Speed.LiveChanged += () => Dispatcher.UIThread.Post(UpdateSpeed);
         RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
         BranchBox.SelectionChanged += (_, _) => OpenSelectedBranch();
         AttachButton.Click += (_, _) => _ = PickFilesAsync();
@@ -86,6 +88,7 @@ public sealed partial class MainWindow : Window
 
         session.Chats.Changed += OnChatsChanged;
         session.ModelChanged += UpdateComposer;
+        session.ModelChanged += UpdateContextMeter;
         EffortPreferenceStore.Changed += _ => Dispatcher.UIThread.Post(UpdateComposer);
         Closing += (_, _) => _reply?.Cancel();
 
@@ -281,6 +284,7 @@ public sealed partial class MainWindow : Window
         Title = named ? chat.Name + " - Axiom" : "Axiom";
         FillBranches();
         FillTray();
+        UpdateContextMeter();
         Greeting.IsVisible = chat.Messages.Count == 0 && _transcript != null;
         // Hidden rather than covered: a native web view would be drawn over the greeting.
         if (_transcript != null)
@@ -530,6 +534,61 @@ public sealed partial class MainWindow : Window
         ActivityLine.Text = _activity == null ? string.Empty : $"{_activity}  {(int)_activityClock.Elapsed.TotalSeconds}s ›";
     }
 
+    // ── Context meter and reply speed ──────────────────────────────────────
+
+    private readonly DispatcherTimer _speedTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+
+    private void UpdateContextMeter()
+    {
+        CloudChatEngine engine = _session.Engine;
+        (int used, bool exact) = engine.CountContextTokens(_session.Chats.Current.Messages);
+        int window = engine.ContextWindowTokens;
+        double percent = Math.Clamp(used * 100d / window, 0, 100);
+        ContextBar.Value = percent;
+        ContextLabel.Text = $"{percent:F0}% context";
+        ToolTip.SetTip(ContextMeter, exact
+            ? $"{used:N0} of {window:N0} cloud context tokens used, based on the provider's last exact count plus any newer local estimate."
+            : $"Estimated {used:N0} of {window:N0} cloud context tokens used; this will correct after the next response.");
+
+        string level = percent >= 90 ? "DangerBrush" : percent >= 75 ? "PrimaryAccentBrush" : "SuccessBrush";
+        ContextBar[!ProgressBar.ForegroundProperty] = this.GetResourceObservable(level).ToBinding();
+        ContextLabel[!TextBlock.ForegroundProperty] = this.GetResourceObservable(percent >= 75 ? level : "MutedTextBrush").ToBinding();
+        ToolTip.SetTip(ContextBar, percent >= 90 ? "Warning: model may begin losing earlier context." : percent >= 75 ? "High context usage." : null);
+
+        int rounded = (int)Math.Round(percent);
+        ContextNotice.IsVisible = rounded >= 80;
+        if (!ContextNotice.IsVisible)
+            return;
+        bool critical = rounded >= 92;
+        ContextNoticeText.Text = $"{(critical ? "Cloud context nearly full" : "Cloud context getting full")} · {_session.ModelLabel} is using an estimated {used:N0} of {window:N0} tokens in this chat ({rounded}%).";
+        ContextNoticeText.Foreground = Brush.Parse(critical ? "#FFB4B4" : "#EDE8E3");
+        ContextNotice.BorderBrush = Brush.Parse(critical ? "#FF3B3B" : "#B8924A");
+    }
+
+    /// <summary>"31 tok/s · 412 tokens", for the reply in progress or the last one.</summary>
+    private void UpdateSpeed()
+    {
+        (GenerationStatsSnapshot? stats, string mode, bool live) = _session.Engine.Speed.Read();
+        _speedTimer.IsEnabled = live;
+        if (stats == null)
+        {
+            if (!live)
+                return; // The last reply's numbers stay.
+            SpeedTitle.Text = "Speed";
+            SpeedValue.Text = "waiting…";
+            ToolTip.SetTip(SpeedRow, $"Waiting for the first text from {(mode == "Hybrid Local" ? "your Hybrid Local server" : "the cloud model")}.");
+        }
+        else
+        {
+            SpeedTitle.Text = live ? "Speed" : "Last reply";
+            SpeedValue.Text = GenerationStatsFormatter.FormatSummary(stats);
+            ToolTip.SetTip(SpeedRow, live
+                ? $"Replying now ({mode}).\n" + GenerationStatsFormatter.FormatTooltip(stats, mode).Replace("Last reply", "So far", StringComparison.Ordinal)
+                : GenerationStatsFormatter.FormatTooltip(stats, mode));
+        }
+        SpeedRow.IsVisible = true;
+    }
+
     // ── Attached files ─────────────────────────────────────────────────────
 
     /// <summary>The files that go with the next message. Sent ones leave the tray and stay part of the conversation.</summary>
@@ -748,6 +807,7 @@ public sealed partial class MainWindow : Window
             ShowActivity(null);
             _session.Chats.Save(chat);
             UpdateComposer();
+            UpdateContextMeter();
         }
     }
 }
