@@ -78,7 +78,8 @@ internal sealed class ConfinedPageServer : IDisposable
         try
         {
             string path = context.Request.Url!.AbsolutePath;
-            if (context.Request.HttpMethod != "GET" || !path.StartsWith(_token, StringComparison.Ordinal))
+            // A page opened as a file cannot fetch other files; one that only worked here would mislead the agent.
+            if (context.Request.HttpMethod != "GET" || context.Request.Headers["Sec-Fetch-Dest"] == "empty" || !path.StartsWith(_token, StringComparison.Ordinal))
                 throw new UnauthorizedAccessException();
             string file = _root + "/" + Uri.UnescapeDataString(path[_token.Length..]);
             if (ConfinedFiles.Length(_scope, file) > 64_000_000)

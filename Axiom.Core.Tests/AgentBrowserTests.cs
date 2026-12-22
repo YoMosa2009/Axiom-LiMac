@@ -56,7 +56,7 @@ public sealed class AgentBrowserTests
         Assert.Equal("/home/u/snap/chromium/common/x", BrowserControlService.ScratchFolder("/snap/bin/chromium", "x", "/home/u"));
         Assert.Equal("/home/u/.var/app/com.google.Chrome/cache/x",
             BrowserControlService.ScratchFolder("/var/lib/flatpak/exports/bin/com.google.Chrome", "x", "/home/u"));
-        Assert.Equal(Path.Combine(Path.GetTempPath(), "x"), BrowserControlService.ScratchFolder("/usr/bin/chromium", "x", "/home/u"));
+        Assert.Equal(OperatingSystem.IsLinux() ? "/home/u/.cache/x" : Path.Combine(Path.GetTempPath(), "x"), BrowserControlService.ScratchFolder("/usr/bin/chromium", "x", "/home/u"));
     }
 
     [Fact]
@@ -100,6 +100,9 @@ public sealed class AgentBrowserTests
         }
         using HttpResponseMessage guessed = await web.GetAsync(new Uri(new Uri(address), "/0000/index.html"), token);
         Assert.False(guessed.IsSuccessStatusCode);
+        using var fetch = new HttpRequestMessage(HttpMethod.Get, address) { Headers = { { "Sec-Fetch-Dest", "empty" } } };
+        using HttpResponseMessage fetched = await web.SendAsync(fetch, token);
+        Assert.False(fetched.IsSuccessStatusCode); // as from a file: page
 
         Assert.Throws<ArgumentException>(() => server.Address(new Uri(Path.Combine(_folder, "link.html"))));
         Assert.Throws<ArgumentException>(() => server.Address(new Uri(Path.Combine(outside, "secret.html"))));

@@ -187,6 +187,8 @@ namespace Malx_AI.Agent
         internal static string ScratchFolder(string executable, string name, string home) =>
             executable.StartsWith("/snap/bin/", StringComparison.Ordinal) ? $"{home}/snap/{Path.GetFileName(executable)}/common/{name}"
             : executable.Contains("/flatpak/exports/bin/", StringComparison.Ordinal) ? $"{home}/.var/app/{Path.GetFileName(executable)}/cache/{name}"
+            // Every user shares /tmp on Linux; on a Mac each has a temporary folder of their own.
+            : OperatingSystem.IsLinux() ? $"{home}/.cache/{name}"
             : Path.Combine(Path.GetTempPath(), name);
 
         /// <summary>

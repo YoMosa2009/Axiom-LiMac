@@ -32,6 +32,13 @@ public sealed partial class AppSession
     internal Axiom.Core.Workplace.AgentWorkspace Workplace => _workplace ??= CreateWorkplace();
     private Axiom.Core.Workplace.AgentWorkspace? _workplace;
 
+    /// <summary>On exit: the hidden browser is a program of its own and would stay behind.</summary>
+    internal void CloseBrowser()
+    {
+        if (_workplace is { } workplace)
+            Task.Run(workplace.CloseBrowserAsync).Wait(TimeSpan.FromSeconds(5));
+    }
+
     /// <summary>How a cloud model is doing right now. A test build answers this itself.</summary>
     internal Func<string, Task<OpenRouterModelHealth>> ModelHealth { get; set; }
 

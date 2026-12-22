@@ -352,7 +352,8 @@ public sealed class WorkplaceTests
         workplace.GoalPause = TimeSpan.FromMilliseconds(10);
 
         Assert.True(await workplace.SendAsync("/goal write a file, done when a.txt exists"));
-        await Until(() => workplace.Goal!.Status != WorkplaceGoalStatus.Active);
+        // The last card comes after the status, and here on another thread.
+        await Until(() => workplace.Goal!.Status != WorkplaceGoalStatus.Active && workplace.Cards[^1].Content.StartsWith("Goal done"));
 
         Assert.Equal(WorkplaceGoalStatus.Complete, workplace.Goal!.Status);
         Assert.Equal(2, workplace.Goal.RunsUsed);

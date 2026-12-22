@@ -109,8 +109,6 @@ internal sealed partial class AgentWorkspace
             }
             finally
             {
-                // The background browser ends with the run.
-                await Task.Run(_browser.CloseAsync);
                 FinishRun();
             }
         }

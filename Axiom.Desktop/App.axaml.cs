@@ -29,6 +29,7 @@ public sealed class App : Application
             var session = new AppSession(platform, settings);
             // A connector sign-in may still be on its way into the key store.
             desktop.Exit += (_, _) => session.ConnectorStore.Pending.Wait(TimeSpan.FromSeconds(15));
+            desktop.Exit += (_, _) => session.CloseBrowser();
             desktop.MainWindow = new MainWindow(session);
 #if DEV_SCRIPT
             DevScript.Start((MainWindow)desktop.MainWindow, desktop);

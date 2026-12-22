@@ -216,6 +216,7 @@ internal sealed partial class AgentWorkspace
         WorkplaceSessionSnapshot saved = Sessions.Current.Snapshot;
         _task = null;
         _liveBrowser?.Reset();
+        _ = Task.Run(CloseBrowserAsync); // another session's page
         _undoable.Clear();
         _superseded.Clear();
         _journals.Clear();

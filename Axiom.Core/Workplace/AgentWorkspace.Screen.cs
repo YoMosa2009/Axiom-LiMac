@@ -18,6 +18,9 @@ internal sealed partial class AgentWorkspace
         _windowCapture = new AgentWindowCapture(desktop, encoder);
     }
 
+    /// <summary>Ends the hidden browser. As on Windows it stays for the next message until it was idle for 10 minutes.</summary>
+    public Task CloseBrowserAsync() => _browser.CloseAsync();
+
     private Task<AgentScreenshot> CaptureWindowAsync(string window, int maxWidth, CancellationToken token) =>
         _windowCapture is { } capture ? capture.CaptureAsync(window, maxWidth, token)
             : Task.FromResult(new AgentScreenshot([], 0, 0, _desktop.Status, []));
