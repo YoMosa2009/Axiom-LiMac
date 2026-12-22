@@ -33,14 +33,16 @@ core_tests() {
 # ── The desktop ────────────────────────────────────────────────────────
 start_kwin() { # Sets COMPOSITOR, WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
   rm -f "$LOG/xenv"; unset DISPLAY XAUTHORITY WAYLAND_DISPLAY
-  if [ -z "$NO_PICTURES" ]; then
+  # The live Computer Use run needs OpenGL compositing (KWin shares no screen without it), which KWin does on its own
+  # virtual screen with a graphics device, and not inside a screenless X server.
+  if [ -z "$NO_PICTURES$COMPUTER" ]; then
     # Fedora's Qt logs to the journal, which is not there: the reason for not starting would be lost.
     QT_FORCE_STDERR_LOGGING=1 kwin_wayland --x11-display $KDE_SCREEN --socket wayland-test --width 1920 --height 1080 --xwayland --no-lockscreen "$HOME/xenv.sh" \
       >> "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
     wait_for "[ -s $LOG/xenv ] || ! kill -0 $COMPOSITOR" 40
   fi
   if [ ! -s "$LOG/xenv" ]; then
-    if [ -z "$NO_PICTURES" ]; then
+    if [ -z "$NO_PICTURES$COMPUTER" ]; then
       # KWin 6.8 wants DRI3 1.2 of the X server it draws into, which a screen without a graphics card does not have.
       NO_PICTURES=$(grep -m1 -E 'DRI3|kwin_x11|X11 ' "$LOG/compositor.txt" | cut -c1-200)
       NO_PICTURES=${NO_PICTURES:-KWin did not start inside the X screen and did not say why}
@@ -97,9 +99,14 @@ start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
     export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
     # KWin's screenshot service needs a graphics card. So KWin draws into a window that fills a virtual X screen, and the
     # pictures are taken of that screen.
-    export KDE_SCREEN=:90
-    Xvfb $KDE_SCREEN -screen 0 1920x1080x24 -noreset > "$LOG/xvfb.txt" 2>&1 &
-    wait_for "xdpyinfo -display $KDE_SCREEN" 20
+    if [ -n "$COMPUTER" ]; then
+      unset KDE_SCREEN
+      export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 # The pictures of the dialog come from KWin itself.
+    else
+      export KDE_SCREEN=:90
+      Xvfb $KDE_SCREEN -screen 0 1920x1080x24 -noreset > "$LOG/xvfb.txt" 2>&1 &
+      wait_for "xdpyinfo -display $KDE_SCREEN" 20
+    fi
     start_kwin
     if [ "$SCALE" != 100 ]; then
       # As the user would in System Settings, and then signs in again: KWin gives X11 windows wrong sizes until then.
@@ -153,13 +160,20 @@ services() {
   # A signed-in desktop has its file portal running before any app asks for it, started after the session's variables
   # were set. One that something here started earlier did not have them, so it is replaced, and its own log is kept.
   pkill -u "$(id -u)" -f xdg-desktop-portal; sleep 1
+  # The backends too, so that what they say is kept and not lost with the message bus's own output.
+  : > "$LOG/portal.txt"
+  for BACKEND in /usr/libexec/xdg-desktop-portal-$PART /usr/lib/*/libexec/xdg-desktop-portal-$PART /usr/lib/xdg-desktop-portal-$PART /usr/libexec/xdg-desktop-portal-gtk /usr/lib/xdg-desktop-portal-gtk; do
+    [ -x "$BACKEND" ] && QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='xdp-kde*=true' G_MESSAGES_DEBUG=all "$BACKEND" >> "$LOG/portal.txt" 2>&1 &
+  done
+  sleep 2
   for DAEMON in /usr/libexec/xdg-desktop-portal /usr/lib/xdg-desktop-portal; do
     [ -x $DAEMON ] && { $DAEMON -v -r > "$LOG/portal-daemon.txt" 2>&1 & break; }
   done
   gdbus wait --session --timeout 15 org.freedesktop.portal.Desktop 2> /dev/null
-  { echo "portal FileChooser version:"; timeout 40 gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
-      --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.FileChooser version; echo "exit $?"; } > "$LOG/portal.txt" 2>&1
-  report INFO "$SCALE/portal" "$(tr '\n' ' ' < "$LOG/portal.txt" | cut -c1-240)"
+  VERSION=$( { echo "portal FileChooser version:"; timeout 40 gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
+      --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.FileChooser version; echo "exit $?"; } 2>&1 )
+  echo "$VERSION" >> "$LOG/portal.txt"
+  report INFO "$SCALE/portal" "$(echo "$VERSION" | tr '\n' ' ' | cut -c1-240)"
   dbus-monitor --session "interface='org.freedesktop.portal.FileChooser'" "interface='org.freedesktop.Notifications'" > "$LOG/dbus.txt" 2>&1 &
   { echo "xrdb:"; xrdb -query; echo "X screen:"; xdpyinfo | grep -E 'dimensions|resolution'
     xprop -root _NET_WORKAREA
@@ -465,6 +479,11 @@ computer_run() { # Computer Use against a window of its own, through the desktop
   chmod +x "$AXIOM_TESTS"
   if sh "$HERE/portal-test.sh" probe > "$LIVE/probe.txt" 2>&1; then report PASS computer/probe "$(grep -m1 'PortalSupport' "$LIVE/probe.txt" | cut -c1-240)"
   else report FAIL computer/probe "$(grep -m3 -E 'Error|FAIL|portal' "$LIVE/probe.txt" | tr '\n' ' ' | cut -c1-300)"; fi
+  if [ "$PART" = kde ]; then
+    TYPE=$(timeout 20 gdbus call --session --dest org.kde.KWin --object-path /KWin --method org.kde.KWin.supportInformation | grep -o 'Compositing Type: [A-Za-z0-9 ]*' | head -1)
+    case $TYPE in *OpenGL*) report PASS computer/graphics "$TYPE" ;;
+    *) report FAIL computer/graphics "${TYPE:-unknown}: KWin shares no screen without OpenGL compositing; devices: $(ls /dev/dri 2> /dev/null | tr '\n' ' ')" ;; esac
+  fi
   AXIOM_LIVE_OUT=$LIVE AXIOM_LIVE_HELPER=$HERE/linux-computer.py \
     sh "$HERE/portal-test.sh" share > "$LIVE/share.txt" 2>&1; CODE=$?
   [ -s "$LIVE/checks.txt" ] && sed 's/^\([A-Z]*\) /\1 computer\//' "$LIVE/checks.txt" | tee -a "$OUT/report.txt"

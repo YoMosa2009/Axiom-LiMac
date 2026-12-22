@@ -62,10 +62,11 @@ public class WaylandLiveTests(ITestOutputHelper output)
 
     // ── The whole run ──────────────────────────────────────────────────
 
-    private const string Harness = "Portal harness", Typed = "Hello from Axiom 42 é€";
+    private const string Harness = "Live target", Typed = "Hello from Axiom 42 é€";
 
     private readonly List<string> _failed = [];
     private bool _plasma;
+    private int _harnessProcess;
     private WaylandDesktop _desktop = null!;
 
     [Fact]
@@ -76,6 +77,7 @@ public class WaylandLiveTests(ITestOutputHelper output)
         _desktop = (WaylandDesktop)WaylandDesktop.Open(new MemorySecretStore("Test."));
         File.WriteAllText(Path.Combine(Out!, "checks.txt"), "");
         using Process window = Helper("window", Out!);
+        _harnessProcess = window.Id;
         try
         {
             await Until(() => State() != null, 20, "the harness window did not start");
@@ -209,8 +211,11 @@ public class WaylandLiveTests(ITestOutputHelper output)
         using KWinWindows windows = await KWinWindows.OpenAsync(bus, atSpi, () => false, TestSetup.NewFolder())
             ?? throw new InvalidOperationException("KWin's scripts did not answer.");
         DesktopWindow? found = null;
-        await Until(() => (found = windows.Windows().FirstOrDefault(w => w.Names.Any(n => n.Contains("portal", StringComparison.Ordinal)))) != null,
-            30, "KWin lists no window of the portal");
+        // The portal by its program's or its application's name; never the harness's own window.
+        await Until(() => (found = windows.Windows().FirstOrDefault(w => w.ProcessId != _harnessProcess
+                && w.Names.Any(n => n.Contains("xdg-desktop-portal", StringComparison.Ordinal) || n.Contains("impl.portal", StringComparison.Ordinal)))) != null,
+            30, "KWin lists no window of the portal; it lists: " + string.Join("; ", windows.Windows().Select(w => $"'{w.Title}' of {string.Join(", ", w.Names)}")));
+        await Task.Delay(1500); // Listed before it is drawn.
         return $"KWin window '{found!.Title}' of {string.Join(", ", found.Names)}";
     }
 
@@ -229,7 +234,15 @@ public class WaylandLiveTests(ITestOutputHelper output)
         Harnessed before = State()!;
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(_plasma ? 40 : 70));
         Task<string?> asked = _desktop.PrepareAsync(limit.Token);
-        Check("dialog/shown", true, await DialogShows());
+        try { Check("dialog/shown", true, await DialogShows()); }
+        catch
+        {
+            await Screenshot("01-no-dialog.png");
+            limit.Cancel();
+            try { await asked; }
+            catch (OperationCanceledException) { }
+            throw;
+        }
         await Screenshot("01-dialog.png");
         Check("dialog/still-waiting", !asked.IsCompleted, "the request has no answer yet");
         NothingWorks("dialog-open", before);
