@@ -23,6 +23,30 @@ $$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$
 """
 
 
+PAGE = """Here is the page.
+
+```html
+<!DOCTYPE html>
+<html><head><title>%s</title></head>
+<body style="font:16px sans-serif;background:#10233a;color:#fff"><h1>%s</h1><p id="p">Rows of the Canvas test page.</p>
+<button onclick="this.textContent='Clicked'">Press</button>
+<script>%s</script></body></html>
+```
+"""
+
+
+def canvas_reply(asked, system):
+    """A page for a Canvas turn: RUNBROKEN fails when it runs, TWICE fails the check of its source."""
+    if "You fix a page or SVG" in system:
+        return PAGE % ("Repaired page", "Repaired page", "document.getElementById('p').textContent='Fixed.';")
+    if "RUNBROKEN" in asked:
+        # Without the fence: a fenced page counts as a file and is not checked while it runs, as on Windows.
+        return (PAGE % ("Broken page", "Broken page", "missingFunction();")).replace("```html\n", "").replace("\n```", "")
+    if "TWICE" in asked:
+        return (PAGE % ("Twice page", "Twice page", "const a = 1;")).replace("<head>", "<head><style>")
+    return PAGE % ("Test page", "Test page", "document.getElementById('p').textContent='The script ran.';")
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -59,6 +83,11 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b'{"error":{"message":"The test server failed on purpose."}}')
             return
         text = "counting " * 400 if "LONG" in last else REPLY
+        system = str(messages[0]["content"]) if messages and messages[0]["role"] == "system" else ""
+        if "PROJECT CANVAS" in asked or "You fix a page or SVG" in system:
+            print("CANVAS TURN", "size-hint", "[PROJECT CANVAS SIZE]" in asked, "current-artifact", "[CURRENT PROJECT CANVAS ARTIFACT]" in asked,
+                  "repair", "You fix a page or SVG" in system, flush=True)
+            text = canvas_reply(asked, system)
         if results:
             text = "The tools answered:\n\n" + "\n\n".join("```\n" + result + "\n```" for result in results)
         if call and request.get("stream"):

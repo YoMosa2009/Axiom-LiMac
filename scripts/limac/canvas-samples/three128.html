@@ -1,0 +1,14 @@
+```html
+<!DOCTYPE html>
+<html><head><title>three.js r128 classic</title>
+<style>html,body{margin:0;background:#202830}#t{position:fixed;left:8px;top:8px;color:#fff;font:14px sans-serif}</style></head>
+<body><div id="t">loading</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+var r = new THREE.WebGLRenderer(); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+var s = new THREE.Scene(), c = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .1, 100); c.position.z = 3;
+var m = new THREE.Mesh(new THREE.TorusKnotGeometry(.6, .2, 100, 16), new THREE.MeshNormalMaterial()); s.add(m); new THREE.OrbitControls(c, r.domElement); r.render(s, c);
+document.getElementById('t').textContent = 'three r' + THREE.REVISION + ' rendered';
+</script></body></html>
+```

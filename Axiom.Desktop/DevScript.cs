@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Axiom.Desktop.Views;
 using Malx_AI;
 
@@ -14,6 +15,8 @@ namespace Axiom.Desktop;
 /// </summary>
 internal static class DevScript
 {
+    private static CustomSkillWindow? _skillDialog;
+
     public static void Start(MainWindow window, IClassicDesktopStyleApplicationLifetime app)
     {
         if (Environment.GetEnvironmentVariable("AXIOM_DEV_SCRIPT") is not { Length: > 0 } file)
@@ -152,8 +155,113 @@ internal static class DevScript
                 await Task.Delay(700);
                 await File.WriteAllTextAsync(argument + ".want", string.Empty);
                 return await UntilAsync(() => !File.Exists(argument + ".want"), 15);
+            case "canvasshow": // A file holding a reply: its artifact opens in the Canvas.
+                window.ProjectCanvas.Show(ArtifactRenderService.DetectForNormalChat(await File.ReadAllTextAsync(argument)));
+                await Task.Delay(2500);
+                return CanvasState(window);
+            case "canvas": // state | source | expand | close | a button of the header
+                if (argument == "close")
+                    window.ProjectCanvas.SetOpen(false);
+                else if (argument != "state")
+                    window.ProjectCanvas.GetVisualDescendants().OfType<Button>()
+                        .First(button => argument == "source" ? button.Content as string == "Source" : Avalonia.Automation.AutomationProperties.GetName(button)?.Contains("canvas", StringComparison.OrdinalIgnoreCase) == true)
+                        .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(2500);
+                return CanvasState(window);
+            case "canvassave": // As Save..., to this path, without the file dialog.
+                await window.ProjectCanvas.SaveToAsync(argument);
+                return File.Exists(argument) ? $"{new FileInfo(argument).Length} bytes" : "not written";
+            case "canvasjs":
+                return await window.ProjectCanvas.View.Web!.InvokeScript(argument);
+            case "replies":
+                return string.Join(" || ", window.Session.Chats.Current.Messages.Select(m => $"{m.Role}: {m.RichRenderContent.ReplaceLineEndings(" ")}"));
+            case "capability": // skills | plugins: opens the flyout.
+                window.FindControl<Button>(argument == "plugins" ? "PluginsButton" : "SkillsButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(600);
+                return argument;
+            case "attachskill": // name: as its Attach button.
+                AxiomSkillDefinition skill = window.Session.Engine.Skills!.Skills.First(found => found.Name == argument);
+                window.Session.Engine.Skills.SetSkillAttached(skill.Id, true);
+                return skill.Id + " attached";
+            case "newskill": // delivery name: shows the dialog filled in, "create" sends it.
+                string[] draft = argument.Split(' ', 2);
+                var dialog = new CustomSkillWindow();
+                dialog.Fill(draft[1], "Answer with one short page about the topic.", int.Parse(draft[0]));
+                _ = window.CreateSkillAsync(dialog);
+                _skillDialog = dialog;
+                return "shown";
+            case "create":
+                await _skillDialog!.SubmitAsync();
+                await Task.Delay(500);
+                return string.Join(", ", window.Session.Engine.Skills!.Skills.Where(found => !found.IsBuiltIn).Select(found => found.Name + " " + found.DeliverableFormat));
+            case "type": // Into the message box, with the caret after it.
+                TextBox input = window.FindControl<TextBox>("Input")!;
+                input.Focus();
+                input.Text = argument;
+                input.CaretIndex = argument.Length;
+                await Task.Delay(300);
+                return argument;
+            case "key": // Sent to the message box.
+                window.FindControl<TextBox>("Input")!.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Enum.Parse<Avalonia.Input.Key>(argument) });
+                await Task.Delay(300);
+                return window.FindControl<TextBox>("Input")!.Text ?? string.Empty;
+            case "canvasraw": // mode file: a page straight into a Canvas web view, for the attack test.
+                string[] raw = argument.Split(' ', 2);
+                return await CanvasAttackAsync(window, raw[0], raw[1]);
             default:
                 return "unknown command";
+        }
+    }
+
+    private static string CanvasState(MainWindow window)
+    {
+        ProjectCanvasPanel canvas = window.ProjectCanvas;
+        return $"open={canvas.IsOpen} width={canvas.Bounds.Width:F0} kind={canvas.Artifact.Kind} status={canvas.StatusLine} refusal={canvas.Refusal ?? "none"}";
+    }
+
+    /// <summary>AXIOM_DEV_ENGINE=gtk makes Linux use WebKitGTK although WPE WebKit is there.</summary>
+    internal static void ChooseEngine(Avalonia.Controls.WebViewEnvironmentRequestedEventArgs e)
+    {
+        if (e is Avalonia.Platform.LinuxWpeWebViewEnvironmentRequestedEventArgs wpe && Environment.GetEnvironmentVariable("AXIOM_DEV_ENGINE") == "gtk")
+#pragma warning disable CS0618 // Test builds only; the replacement is set on the control, not here.
+            wpe.PreferWebKitGtkInstead = true;
+#pragma warning restore CS0618
+    }
+
+    /// <summary>
+    /// full = as the app shows a page; page = policy and sandbox without the engine's blocking; guard = the engine's
+    /// blocking around the bare page; none = neither, to show that the attacks and the listener work.
+    /// </summary>
+    private static async Task<string> CanvasAttackAsync(MainWindow window, string mode, string file)
+    {
+        Environment.SetEnvironmentVariable("AXIOM_DEV_CANVAS_UNGUARDED", mode is "page" or "none" ? "1" : null);
+        string source = await File.ReadAllTextAsync(file);
+        var view = new CanvasView();
+        var host = new Avalonia.Controls.Window { Width = 700, Height = 600, Content = view, Title = "canvas " + mode };
+        host.Show();
+        try
+        {
+            string page = mode is "full" or "page" ? Axiom.Core.Chat.CanvasPage.Build(source, AppContext.BaseDirectory, probe: false, "#FFFFFF") : source;
+            if (await view.ShowAsync(page) is { } refusal)
+                return "REFUSED " + refusal;
+            int messages = 0;
+            view.Web!.WebMessageReceived += (_, m) => Say($"APP MESSAGE from the canvas {++messages}: {m.Body}");
+            string engine = view.Web.TryGetPlatformHandle()?.GetType().Name ?? "?";
+            // The page reports when it has run through; a slow start only makes that later.
+            string report = string.Empty;
+            for (int i = 0; i < 45 && report.Length == 0; i++)
+            {
+                await Task.Delay(1000);
+                report = CanvasView.Unquote(await view.Web.InvokeScript(Axiom.Core.Chat.CanvasPage.ReadProbeScript));
+            }
+            await Task.Delay(2000); // What the last moves may still send.
+            string address = CanvasView.Unquote(await view.Web.InvokeScript("location.href"));
+            return $"engine={engine} address={address} windows={window.OwnedWindows.Count} messages={messages} report={report}";
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AXIOM_DEV_CANVAS_UNGUARDED", null);
+            host.Close();
         }
     }
 

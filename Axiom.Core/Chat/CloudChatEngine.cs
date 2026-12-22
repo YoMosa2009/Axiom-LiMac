@@ -9,7 +9,7 @@ namespace Axiom.Core.Chat;
 /// <summary>
 /// One cloud chat turn: builds the request, streams the reply into a <see cref="ChatMessage"/> and settles it.
 /// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app; the tool loop is in the other half of this class.
-/// Not here yet: connectors, Canvas, and choosing older turns by topic (PORTING.md 2.x).
+/// Not here yet: connectors, and choosing older turns by topic (PORTING.md 2.x).
 /// </summary>
 public sealed partial class CloudChatEngine(OpenRouterChatService service)
 {
@@ -39,8 +39,12 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
     }
     internal Func<string?> FindPython { get; set; } = PythonInterpreter.Find;
     internal int PythonTimeoutMs { get; set; } = PythonSession.DefaultTimeoutMs;
-    // Canvas is not ported (PORTING.md 3), so no message asks for a Canvas artifact yet.
-    internal Func<string, bool> IsCanvasRequest { get; set; } = _ => false;
+    private Func<string, bool>? _isCanvasRequest;
+    internal Func<string, bool> IsCanvasRequest
+    {
+        get => _isCanvasRequest ?? ShouldRouteToCanvas;
+        set => _isCanvasRequest = value;
+    }
 
     /// <summary>
     /// Sends the last user message in <paramref name="messages"/> and adds the reply to the same list.
@@ -74,7 +78,7 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
         string systemPrompt = await Task.Run(() => AddFiles(BuildSystemPrompt(), userText, history, files, pictures), token);
 
-        var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = service.ResolveModelLabel(ModelId), IsThinkingInProgress = true, IsStreaming = true };
+        var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = service.ResolveModelLabel(ModelId), IsThinkingInProgress = true, IsStreaming = true, IsCanvasDeliveryTurn = IsCanvasRequest(userText) };
         UiThread.Invoke(() => messages.Add(reply));
         await using Turn turn = PrepareTools(userText, reply);
 
@@ -114,7 +118,10 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
             request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1], webContext, thinking), PreserveFullText: true,
                 ImageDataUrls: ChatDocumentContext.BuildImageDataUrls(pictures)));
             LoopResult result = await RunToolLoopAsync(turn, request, systemPrompt, thinking, OnToken, token).ConfigureAwait(false);
-            Settle(reply, result.Text, result.Reasoning, stopped: false, result.Usage);
+            // A canvas page or SVG is checked, and fixed once if needed, before it is shown.
+            string finalText = await PreflightCanvasAsync(userText, result.Text ?? string.Empty, token).ConfigureAwait(false);
+            Settle(reply, finalText, result.Reasoning, stopped: false, result.Usage);
+            RouteToCanvas(reply, userText, finalText);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -228,6 +235,7 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         var blocks = new List<string?>
         {
             Skills?.BuildSystemInstruction(userText, "Normal Chat / Cloud or Hybrid Local", capableModel: true, skillToolAvailable: true),
+            BuildCanvasInstruction(userText),
             BuildCloudCodingSystemInstruction(userText),
             string.IsNullOrWhiteSpace(webContext) ? null
                 : "[CLOUD WEB EVIDENCE FOR THIS TURN]\nA proactive web evidence block is attached below. Use it as authoritative for current/source-backed claims.",

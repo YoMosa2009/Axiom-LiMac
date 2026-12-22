@@ -195,5 +195,7 @@
     <Compile Include="..\Malx_AI\CalculatorToolAgent.cs" Link="Shared\CalculatorToolAgent.cs" />
     <Compile Include="..\Malx_AI\ConversationSearchContext.cs" Link="Shared\ConversationSearchContext.cs" />
     <Compile Include="..\Malx_AI\MessageHtmlRenderer.cs" Link="Shared\MessageHtmlRenderer.cs" />
+    <Compile Include="..\Malx_AI\ProjectCanvasRules.cs" Link="Shared\ProjectCanvasRules.cs" />
+    <Compile Include="..\Malx_AI\CapabilityPanelText.cs" Link="Shared\CapabilityPanelText.cs" />
   </ItemGroup>
 </Project>

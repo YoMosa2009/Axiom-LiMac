@@ -32,5 +32,7 @@
     <AvaloniaResource Include="..\Malx_AI\Assets\AxiomLogo.png" Link="Assets\AxiomLogo.png" />
     <Content Include="..\Malx_AI\Assets\Fonts\*.woff2;..\Malx_AI\Assets\Fonts\OFL.txt" Link="Assets\Fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Malx_AI\KaTeX\*.*" Link="KaTeX\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- three.js (MIT, its licence beside it) for 3D artifacts in the offline Canvas. -->
+    <Content Include="..\Malx_AI\Assets\vendor\**" Link="Assets\vendor\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
