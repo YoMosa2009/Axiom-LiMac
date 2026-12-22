@@ -18,7 +18,7 @@ public sealed record LocalChatSettings(string SystemPrompt, float Temperature, f
 /// SendUserMessageFromInputCoreAsync in the Windows app. Not here yet: tools, web search, Skills, Canvas, personas,
 /// pictures (PORTING.md), and keeping what the model already read for the next turn, so a long chat is read again each time.
 /// </summary>
-public sealed class LocalChatEngine
+public sealed partial class LocalChatEngine
 {
     private const int UiFlushTokens = 16;
     private const int UiFlushMs = 75;
@@ -97,6 +97,9 @@ public sealed class LocalChatEngine
                 Say($"Model ready: {ModelName}");
                 return;
             }
+
+            if (!VulkanLibraries.ProcessorCanRunModels)
+                throw new InvalidOperationException("Models on this computer need a processor with AVX, which most made since 2011 have. This one does not. Use a cloud model or your own server instead.");
 
             if (IsQwen3Model(modelPath))
                 name = ModelInferenceProfiles.GetQwen3DisplayName(modelPath);

@@ -10,15 +10,21 @@ namespace Axiom.Core.Local;
 /// </summary>
 internal static class VulkanLibraries
 {
+    /// <summary>The folder of the CPU build made for this processor.</summary>
+    public static string ProcessorLevel => Avx512F.IsSupported ? "avx512" : Avx2.IsSupported ? "avx2" : Avx.IsSupported ? "avx" : "noavx";
+
+    /// <summary>Every Linux build of llama.cpp that comes with LLamaSharp uses AVX, also the one called "noavx"; without it the app would be killed.</summary>
+    public static bool ProcessorCanRunModels =>
+        !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64 || Avx.IsSupported;
+
     public static void Use(NativeLibraryConfig config)
     {
         string native = Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native");
         string vulkan = Path.Combine(native, "vulkan");
-        string level = Avx512F.IsSupported ? "avx512" : Avx2.IsSupported ? "avx2" : Avx.IsSupported ? "avx" : "noavx";
         foreach (string library in new[]
         {
             Path.Combine(vulkan, "libggml-base.so"),
-            Path.Combine(native, level, "libggml-cpu.so"),
+            Path.Combine(native, ProcessorLevel, "libggml-cpu.so"),
             Path.Combine(vulkan, "libggml-vulkan.so"),
             Path.Combine(vulkan, "libggml.so"),
         })

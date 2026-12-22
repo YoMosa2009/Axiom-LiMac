@@ -1,0 +1,252 @@
+using System.Text.Json;
+using Axiom.Core.Local;
+using Axiom.Core.Workplace;
+using Malx_AI;
+using Malx_AI.Agent;
+using Xunit;
+using static Axiom.Core.Tests.FakeChatServer;
+
+namespace Axiom.Core.Tests;
+
+/// <summary>The Workplace agent against a fake server: real files, real tools, saved sessions.</summary>
+public sealed class WorkplaceTests
+{
+    private readonly string _folder = TestSetup.NewFolder();
+
+    private AgentWorkspace WorkplaceFor(FakeChatServer server, CommandReviewMode mode = CommandReviewMode.AutoReview)
+    {
+        var service = new OpenRouterChatService();
+        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", "test-model", contextWindowTokens: 32768);
+        var workplace = new AgentWorkspace(service, new LocalChatEngine(), new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json")))
+        {
+            SearchWeb = (_, _) => throw new InvalidOperationException("A test must not search the real web."),
+            OpenPage = _ => throw new InvalidOperationException("A test must not open a browser."),
+        };
+        workplace.StartNew(_folder);
+        workplace.UseModel(WorkplaceBackend.Hybrid);
+        workplace.SetReviewMode(mode);
+        return workplace;
+    }
+
+    private static Reply Write(string path, string content) => Call("write_file", JsonSerializer.Serialize(new { path, content }));
+
+    private static string Sent(FakeChatServer server, int request) => server.Requests[request].GetProperty("messages").ToString();
+
+    private static async Task Until(Func<bool> condition)
+    {
+        for (int i = 0; i < 400 && !condition(); i++)
+            await Task.Delay(25);
+        Assert.True(condition(), "Waited 10 seconds.");
+    }
+
+    [Fact]
+    public async Task ARunWritesAFileAnswersAndCanBeUndone()
+    {
+        using var server = new FakeChatServer(Write("notes.txt", "hello"), new Reply(["I wrote notes.txt."]), new Reply(["I wrote notes.txt."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        string file = Path.Combine(_folder, "notes.txt");
+
+        Assert.True(await workplace.SendAsync("Write hello to notes.txt"));
+
+        Assert.False(workplace.IsRunning);
+        Assert.Equal("hello", File.ReadAllText(file).Trim());
+        Assert.Equal(["user", "agent"], workplace.Cards.Select(card => card.Role));
+        WorkplaceChatMessage answer = workplace.Cards[1];
+        Assert.StartsWith("I wrote notes.txt.", answer.Content);
+        Assert.Contains("✓", answer.Content);
+        Assert.Equal("Created", Assert.Single(answer.FileChanges).Kind);
+        Assert.True(answer.CanUndoFileChanges);
+        Assert.Equal(string.Empty, workplace.ActivityText);
+
+        await workplace.UndoAsync(answer);
+
+        Assert.False(File.Exists(file));
+        Assert.False(answer.CanUndoFileChanges);
+        Assert.Contains("removed 1 file it created", workplace.Cards[^1].Content);
+    }
+
+    [Fact]
+    public async Task TheSessionComesBackAfterARestartAndTheModelStillKnowsIt()
+    {
+        using var server = new FakeChatServer(new Reply(["The code word is PLUM."]), new Reply(["It was PLUM."]));
+        AgentWorkspace first = WorkplaceFor(server);
+        await first.SendAsync("Pick a code word");
+        int id = first.Sessions.Current.Id;
+
+        var service = new OpenRouterChatService();
+        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", "test-model", contextWindowTokens: 32768);
+        var second = new AgentWorkspace(service, new LocalChatEngine(), new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json")));
+        Assert.True(second.Open(id));
+
+        Assert.Equal(first.Title, second.Title);
+        Assert.NotEqual(WorkplaceSessions.NewSessionName, second.Title);
+        Assert.Equal(_folder, second.ProjectFolder);
+        Assert.False(second.WholeComputer);
+        Assert.Equal(WorkplaceBackend.Hybrid, second.Backend);
+        Assert.Equal(first.Cards.Select(card => card.Content), second.Cards.Select(card => card.Content));
+
+        int before = server.Requests.Count;
+        await second.SendAsync("What was the code word?");
+        Assert.Contains("PLUM", Sent(server, before));
+    }
+
+    [Theory]
+    [InlineData(AgentApprovalOutcome.Approve, true)]
+    [InlineData(AgentApprovalOutcome.Deny, false)]
+    public async Task ManualReviewAsksBeforeAFileIsWritten(AgentApprovalOutcome outcome, bool written)
+    {
+        using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Finished."]), new Reply(["Finished."]));
+        AgentWorkspace workplace = WorkplaceFor(server, CommandReviewMode.ManualReview);
+
+        Task<bool> run = workplace.SendAsync("Write x to a.txt");
+        await Until(() => workplace.Approval != null);
+
+        Assert.False(File.Exists(Path.Combine(_folder, "a.txt")));
+        Assert.Contains("a.txt", workplace.Approval!.Detail);
+        Assert.False(workplace.Approval.CanAlwaysAllow);
+        workplace.Approval.Resolve(outcome);
+        await run;
+
+        Assert.Equal(written, File.Exists(Path.Combine(_folder, "a.txt")));
+        Assert.Null(workplace.Approval);
+    }
+
+    [Fact]
+    public async Task StopWhileItWaitsForApprovalMeansNo()
+    {
+        using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Finished."]));
+        AgentWorkspace workplace = WorkplaceFor(server, CommandReviewMode.ManualReview);
+        Task<bool> run = workplace.SendAsync("Write x to a.txt");
+        await Until(() => workplace.Approval != null);
+
+        workplace.Stop();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(File.Exists(Path.Combine(_folder, "a.txt")));
+        Assert.False(workplace.IsRunning);
+        Assert.Null(workplace.Approval);
+    }
+
+    [Fact]
+    public async Task NothingIsWrittenOutsideTheProjectFolder()
+    {
+        string outside = Path.Combine(TestSetup.NewFolder(), "outside.txt");
+        using var server = new FakeChatServer(Write(outside, "x"), Write("../outside.txt", "x"), new Reply(["Could not."]), new Reply(["Could not."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        await workplace.SendAsync("Write the file");
+
+        Assert.False(File.Exists(outside));
+        Assert.False(File.Exists(Path.Combine(_folder, "..", "outside.txt")));
+        Assert.Contains("✗", string.Concat(workplace.Cards.Select(card => card.Content)));
+    }
+
+    [Fact]
+    public async Task TheAnswerToAQuestionReachesTheModel()
+    {
+        using var server = new FakeChatServer(
+            Call("ask_user", """{"question":"Which colour should the page use?","options":"[{\"label\":\"Red\",\"description\":\"warm\"},{\"label\":\"Blue\",\"description\":\"cool\"}]"}"""),
+            new Reply(["Blue it is."]), new Reply(["Blue it is."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        string? notice = null;
+        workplace.Attention += text => notice ??= text;
+
+        Task<bool> run = workplace.SendAsync("Make a page and ask me for the colour first");
+        await Until(() => workplace.Question != null);
+        Assert.Equal(["Red", "Blue"], workplace.Question!.Current.Options.Select(option => option.Label));
+        Assert.Contains("question", notice);
+        workplace.Question.Toggle("Red");
+        workplace.Question.Toggle("Blue");
+        workplace.Question.Submit();
+        await run;
+
+        Assert.Null(workplace.Question);
+        Assert.Contains(workplace.Cards, card => card is { Role: "user", Content: "Blue" });
+        Assert.Contains("Blue", Sent(server, 1));
+        Assert.DoesNotContain("Red, Blue", Sent(server, 1));
+    }
+
+    [Fact]
+    public async Task AMessageSentDuringARunReachesIt()
+    {
+        using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Finished."]), new Reply(["Finished."]), new Reply(["Finished."]));
+        AgentWorkspace workplace = WorkplaceFor(server, CommandReviewMode.ManualReview);
+        Task<bool> run = workplace.SendAsync("Write x to a.txt");
+        await Until(() => workplace.Approval != null);
+
+        Assert.True(await workplace.SendAsync("Also use a PURPLE title"));
+        workplace.Approval!.Resolve(AgentApprovalOutcome.Approve);
+        await run;
+
+        Assert.Contains("PURPLE", Sent(server, 1));
+        Assert.Contains(workplace.Cards, card => card is { Role: "user", Content: "Also use a PURPLE title" });
+        Assert.Equal("agent", workplace.Cards[^1].Role);
+    }
+
+    [Fact]
+    public async Task RewindPutsFilesAndConversationBack()
+    {
+        string file = Path.Combine(_folder, "page.txt");
+        File.WriteAllText(file, "old");
+        using var server = new FakeChatServer(new Reply(["Hello."]), Call("read_file", """{"path":"page.txt"}"""), Write("page.txt", "new"),
+            new Reply(["Changed."]), new Reply(["Changed."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        await workplace.SendAsync("Hello there");
+        int before = workplace.Cards.Count;
+        await workplace.SendAsync("Change page.txt to new");
+        Assert.Equal("new", File.ReadAllText(file).Trim());
+
+        WorkplaceRewindPlan plan = workplace.PlanRewind(workplace.Cards[before], RewindScope.FilesAndConversation)!;
+        Assert.Equal([file], plan.Files);
+        string? text = await workplace.RewindAsync(plan);
+
+        Assert.Equal("Change page.txt to new", text);
+        Assert.Equal("old", File.ReadAllText(file));
+        Assert.Equal(before + 1, workplace.Cards.Count);
+        Assert.Equal("notice", workplace.Cards[^1].Role);
+    }
+
+    [Fact]
+    public async Task AttachedFilesAreCopiedAndNamedToTheModel()
+    {
+        string original = Path.Combine(TestSetup.NewFolder(), "facts.txt");
+        File.WriteAllText(original, "The answer is 7.");
+        using var server = new FakeChatServer(new Reply(["Read it."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        Assert.Empty(await workplace.AttachAsync([original]));
+        WorkplaceFile attached = Assert.Single(workplace.Files);
+        Assert.NotEqual(original, attached.Document.FilePath);
+        Assert.Equal("The answer is 7.", File.ReadAllText(attached.Document.FilePath));
+        await workplace.SendAsync("What does the file say?");
+
+        Assert.False(attached.IsPending);
+        Assert.Contains("[ATTACHED FILES ON DISK]", Sent(server, 0));
+        Assert.Contains("facts.txt", Sent(server, 0));
+    }
+
+    [Fact]
+    public async Task WithoutAModelNothingIsSentAndTheUserIsTold()
+    {
+        using var server = new FakeChatServer();
+        AgentWorkspace workplace = WorkplaceFor(server);
+        workplace.UseModel(WorkplaceBackend.Local);
+
+        Assert.False(await workplace.SendAsync("Hello"));
+
+        Assert.Equal("notice", Assert.Single(workplace.Cards).Role);
+        Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public async Task CommandsStayOffWhereTheSandboxIsNotSwitchedOn()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The Windows shell is the Windows app's own.");
+        using var server = new FakeChatServer(Call("run_command", """{"command":"echo hi > made.txt"}"""), new Reply(["No shell."]), new Reply(["No shell."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        await workplace.SendAsync("Run a command");
+
+        Assert.False(File.Exists(Path.Combine(_folder, "made.txt")));
+    }
+}

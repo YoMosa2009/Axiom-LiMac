@@ -31,6 +31,9 @@ internal sealed record GpuBackend(bool Usable, string Name, string Message, bool
         // loader are checked above instead, and the libraries are loaded from their folder in VulkanLibraries.
         if (Vulkan)
             VulkanLibraries.Use(config);
+        else if (OperatingSystem.IsLinux() && RuntimeInformation.RuntimeIdentifier.Contains("musl", StringComparison.Ordinal))
+            // LLamaSharp only takes its musl build when the system calls itself "alpine"; a packaged app says "linux-musl-x64".
+            config.WithLibrary(Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-musl-x64", "native", VulkanLibraries.ProcessorLevel, "libllama.so"));
         else
             config.WithVulkan(false);
     }

@@ -367,118 +367,7 @@ namespace Malx_AI
             }
         }
 
-        private static string DescribeToolCallProgress(string toolName, int argumentChars)
-        {
-            string size = argumentChars >= 1024 ? $"{argumentChars / 1024.0:0.0} KB" : $"{argumentChars} chars";
-            return toolName switch
-            {
-                AgentToolNames.WriteFile or AgentToolNames.AppendFile => $"Writing a file · {size}",
-                AgentToolNames.EditFile => $"Preparing an edit · {size}",
-                AgentToolNames.RunCommand => "Preparing a command",
-                _ => string.IsNullOrWhiteSpace(toolName) ? "Preparing the next step" : $"Preparing {toolName}"
-            };
-        }
-
         // ───────────────────────────────── live run card
-
-        private sealed class AgentRunCard
-        {
-            public required WorkplaceChatMessage Card { get; set; }
-            public required string Goal { get; init; }
-            public required string Title { get; init; }
-            public List<string> StepLines { get; } = new();
-
-            /// <summary>Names this card's step list, so whether it is open survives every redraw.</summary>
-            public string ActivityId { get; private set; } = NewActivityId();
-
-            private static string NewActivityId() => "run-" + Guid.NewGuid().ToString("N")[..12];
-
-            /// <summary>Steps that were actions (not thinking rows).</summary>
-            public int ActionCount => StepLines.Count(l => !l.StartsWith(AgentActivityRows.ThoughtMark, StringComparison.Ordinal));
-
-            /// <summary>What is happening right now, shown in italics under the steps.</summary>
-            public string? Status { get; set; }
-
-            /// <summary>
-            /// What the model says it is doing now (a sentence and a half), shown under the title
-            /// so the card reads as the model's own account, not just a list of commands.
-            /// </summary>
-            public string? Narration { get; set; }
-
-            /// <summary>The agent's live checklist (update_plan), shown above the steps.</summary>
-            public AgentPlan? Plan { get; set; }
-
-            public string Render()
-            {
-                var builder = new StringBuilder();
-                // The run kind and model are in the card header (AgentCardLabels.AgentCardHeader).
-                // The plan is its own compact checklist and the steps are muted one-liners
-                // (AgentCardMarkup), so the two no longer run together as one bold list.
-                if (Plan is { IsEmpty: false })
-                    builder.Append(RenderPlan(Plan)).Append("\n\n");
-                if (StepLines.Count > 0)
-                    builder.Append(ActivityBlock());
-                // The model's own "doing now" sentence sits under the compacted steps, where the
-                // eye lands while the run is working.
-                if (!string.IsNullOrWhiteSpace(Narration))
-                {
-                    if (StepLines.Count > 0 || Plan is { IsEmpty: false })
-                        builder.Append("\n\n");
-                    builder.Append("› ").Append(Narration);
-                }
-                if (!string.IsNullOrWhiteSpace(Status))
-                {
-                    if (builder.Length > 0)
-                        builder.Append("\n\n");
-                    builder.Append('_').Append(Status).Append('_');
-                }
-                return builder.ToString().TrimEnd();
-            }
-
-            /// <summary>
-            /// What a card keeps once the run moves on to a new card below it: the steps it
-            /// showed, without the live plan, "doing now" line or status (those move to the new
-            /// card, so they are not repeated on every earlier card).
-            /// </summary>
-            public string RenderFrozen()
-                => StepLines.Count == 0
-                    ? string.Empty
-                    // Every step, closed: the list opens, so nothing needs folding away (folded
-                    // steps on a finished card could never be seen again).
-                    : AgentCardMarkup.Activity(StepLines, AgentActivityView.DonePrefix + ActivityId + " " + AgentActivityRows.Summary(StepLines));
-
-            /// <summary>
-            /// The latest steps (thinking rows count as steps, so twice the usual number), with
-            /// the summary of the whole run so far, not only of the rows shown.
-            /// </summary>
-            private string ActivityBlock()
-                => AgentCardMarkup.Activity(
-                    AgentCardLabels.CompactLiveSteps(StepLines, AgentCardLabels.LiveVisibleSteps * 2),
-                    ActivityId + " " + AgentActivityRows.Summary(StepLines));
-
-            /// <summary>
-            /// Ends the current card with <paramref name="tail"/> under its steps and starts a
-            /// fresh card for the rest of the run. Returns the new card for the caller to add.
-            /// </summary>
-            public WorkplaceChatMessage SplitAfter(string? tail, string? newStatus)
-            {
-                string frozen = RenderFrozen();
-                if (!string.IsNullOrWhiteSpace(tail))
-                    frozen = frozen.Length == 0 ? tail.Trim() : frozen + "\n\n" + tail.Trim();
-                Card.Content = frozen;
-                Card.ViewedImagePaths = Array.Empty<string>();
-                Card = new WorkplaceChatMessage { Role = "agent", ModelLabel = Card.ModelLabel };
-                ActivityId = NewActivityId();
-                StepLines.Clear();
-                Narration = null;
-                Status = newStatus;
-                Card.Content = Render();
-                return Card;
-            }
-
-            /// <summary>Done steps struck through, the current one in bold (the Codex plan view).</summary>
-            public static string RenderPlan(AgentPlan plan) => AgentCardMarkup.Plan(plan);
-        }
 
         /// <summary>Shows the model's own "doing now" sentence on the live run card.</summary>
         private void ShowAgentNarration(AgentRunCard run, string narration)
@@ -696,56 +585,14 @@ namespace Malx_AI
             FollowChatToEnd();
         }
 
-        private static string DescribeAgentStepLine(AgentStep step)
-        {
-            string action = step.Call.DescribeShort();
-            if (step.ElapsedMilliseconds >= 1000)
-                action += $" ({step.ElapsedMilliseconds / 1000d:0.0}s)";
-            if (step.Result == null)
-                return $"⊘ {action} — {step.Note}";
-            if (step.Result.Succeeded)
-            {
-                string counts = AgentCardMarkup.LineCounts(step.Call);
-                string line = counts.Length == 0 ? $"✓ {action}" : $"✓ {action} {counts}";
-                // A screenshot row keeps the picture's file so it can be opened up close later.
-                return step.Call.Tool == AgentToolNames.TakeScreenshot
-                    ? AgentActivityRows.WithDetail(line, step.Result.ImagePath)
-                    : line;
-            }
-
-            string reason = (step.Result.Error ?? "failed").Split('\n')[0].Trim();
-            if (reason.Length > 90)
-                reason = reason[..89].TrimEnd() + "…";
-            return $"✗ {action} — {reason}";
-        }
-
         private void CompleteAgentRunCard(AgentRunCard run, string finalMessage)
         {
             Dispatcher.Invoke(() =>
             {
-                string trimmed = (finalMessage ?? string.Empty).Trim();
-                if ((trimmed.Length == 0 || string.Equals(trimmed, "Done.", StringComparison.OrdinalIgnoreCase))
-                    && run.ActionCount > 0)
-                {
-                    trimmed = $"The run ended after **{run.ActionCount}** action(s). Open activity to review the tool results.";
-                }
-                else if (trimmed.StartsWith("I reached the ", StringComparison.Ordinal)
-                    && !trimmed.Contains("### What was done this turn", StringComparison.Ordinal)
-                    && _activeAgentTaskState?.TouchedFiles.Count > 0)
-                {
-                    var touchedNames = _activeAgentTaskState.TouchedFiles
-                        .Where(f => !string.IsNullOrWhiteSpace(f))
-                        .Select(f => "- `" + f + "`");
-                    trimmed += "\n\n### Work Completed in Workspace\n" + string.Join("\n", touchedNames);
-                }
-                string steps = run.StepLines.Count == 0
-                    ? string.Empty
-                    : $"\n\n### Steps Executed ({run.StepLines.Count})\n" + string.Join("\n", run.StepLines.Select(l => "- " + l));
-                if (run.Plan is { IsEmpty: false })
-                    steps = "\n\n" + AgentRunCard.RenderPlan(run.Plan) + steps;
+                string text = run.FinalText(finalMessage, _activeAgentTaskState?.TouchedFiles);
                 run.Status = null;
                 run.Card.ViewedImagePaths = Array.Empty<string>();
-                run.Card.Content = trimmed + steps;
+                run.Card.Content = text;
                 if (ReferenceEquals(_activeAgentRunCard, run))
                     _activeAgentRunCard = null;
                 FollowChatToEnd();
@@ -768,10 +615,8 @@ namespace Malx_AI
 
             Dispatcher.Invoke(() =>
             {
-                AgentApprovalTitleText.Text = string.Equals(call.Tool, AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase)
-                    ? "Run this command?"
-                    : $"Allow this change? ({call.Tool})";
-                AgentApprovalDetailText.Text = DescribeCallForApproval(call);
+                AgentApprovalTitleText.Text = AgentRunText.ApprovalTitle(call);
+                AgentApprovalDetailText.Text = AgentRunText.DescribeCallForApproval(call);
                 AgentApproveAlwaysButton.Visibility =
                     string.Equals(call.Tool, AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase)
                         ? Visibility.Visible
@@ -791,38 +636,6 @@ namespace Malx_AI
                 registration.Dispose();
                 return task.Result;
             }, TaskScheduler.Default);
-        }
-
-        private static string DescribeCallForApproval(AgentToolCall call)
-        {
-            if (string.Equals(call.Tool, AgentToolNames.RunCommand, StringComparison.OrdinalIgnoreCase))
-            {
-                string cwd = call.Arg("cwd");
-                return string.IsNullOrWhiteSpace(cwd) ? call.Arg("command") : $"{call.Arg("command")}\n(in {cwd})";
-            }
-            if (string.Equals(call.Tool, AgentToolNames.BrowserControl, StringComparison.OrdinalIgnoreCase))
-                return call.Arg("preview", call.DescribeShort());
-
-            var builder = new StringBuilder();
-            builder.AppendLine(call.Arg("path"));
-            if (string.Equals(call.Tool, AgentToolNames.EditFile, StringComparison.OrdinalIgnoreCase))
-            {
-                builder.AppendLine();
-                builder.AppendLine("- " + Clip(call.Arg("old_string"), 200));
-                builder.Append("+ " + Clip(call.Arg("new_string"), 200));
-            }
-            else
-            {
-                builder.Append(Clip(call.Arg("content"), 400));
-            }
-
-            return builder.ToString();
-        }
-
-        private static string Clip(string value, int max)
-        {
-            string text = value ?? string.Empty;
-            return text.Length <= max ? text : text[..max] + "…";
         }
 
         private void AgentApprove_Click(object sender, RoutedEventArgs e) => ResolveAgentApproval(AgentApprovalOutcome.Approve);
@@ -1078,32 +891,14 @@ namespace Malx_AI
             // If documents or images are attached, inform the agent of their paths
             if (_documents.Count > 0)
             {
-                var fileDetails = new StringBuilder();
-                fileDetails.AppendLine("[ATTACHED FILES ON DISK]");
-                fileDetails.AppendLine("The user attached these for you to use. Read them with read_file at the path shown (they may be outside the project folder; that is allowed for these files); PDF, Word, PowerPoint and Excel files come back as text. Do not upload them to any website, and do not change them: write results inside the project folder.");
-                foreach (DocumentInfo doc in _documents)
-                {
-                    string kind = doc.IsImage ? "Image" : "File";
-                    string origin = !string.IsNullOrWhiteSpace(doc.OriginalPath)
-                        && !string.Equals(doc.OriginalPath, doc.FilePath, StringComparison.OrdinalIgnoreCase)
-                        ? $" (copy of \"{doc.OriginalPath}\")"
-                        : string.Empty;
-                    fileDetails.AppendLine($"- {doc.Name} ({kind}): Path = \"{doc.FilePath}\"{origin}");
-                }
-
+                string attached = AgentRunText.DescribeAttachments(_documents.Select(doc => (doc.Name, doc.IsImage, doc.FilePath, doc.OriginalPath)));
                 string attachmentManifest = BuildWorkplaceAttachmentIndexBlock(userQuery);
-                if (!string.IsNullOrWhiteSpace(attachmentManifest))
-                {
-                    fileDetails.AppendLine();
-                    fileDetails.AppendLine(attachmentManifest);
-                }
-
-                effectiveGoal = $"{effectiveGoal}\n\n{fileDetails.ToString().Trim()}";
+                effectiveGoal = $"{effectiveGoal}\n\n{(string.IsNullOrWhiteSpace(attachmentManifest) ? attached : attached + "\n\n" + attachmentManifest.Trim())}";
             }
 
             // Rules the user set in earlier turns ride with the goal, which compaction never
             // drops; the model only sees the last few turns of the chat itself.
-            string standingRules = ConstraintLedger.BuildBlock(EarlierUserTurns(_chatHistory, userQuery));
+            string standingRules = ConstraintLedger.BuildBlock(AgentRunText.EarlierUserTurns(_chatHistory, userQuery));
             if (standingRules.Length > 0)
                 effectiveGoal = $"{effectiveGoal}\n\n{standingRules}";
             if (repoMapSection.Length > 0)
@@ -1302,7 +1097,7 @@ namespace Malx_AI
                         NoteAgentModelResponding();
                         _ = BackendLogService.LogEventAsync("ComputerAgent.Tool",
                             $"tool:{step.Call.Tool} elapsedMs:{step.ElapsedMilliseconds} succeeded:{step.Result?.Succeeded}");
-                        AppendAgentRunCardLine(runCard, DescribeAgentStepLine(step));
+                        AppendAgentRunCardLine(runCard, AgentRunText.DescribeAgentStepLine(step));
                         if (step.Call.Tool == AgentToolNames.TakeScreenshot && step.Result is { Succeeded: true, ImagePath: { } imagePath })
                         {
                             Dispatcher.BeginInvoke(() =>
@@ -1403,7 +1198,7 @@ namespace Malx_AI
 
             UpdateStageIndicator(null, false, true, false);
 
-            string backupNote = DescribeBackups(fileBackup, backupsBeforeRun);
+            string backupNote = AgentRunText.DescribeBackups(fileBackup, backupsBeforeRun);
             if (backupNote.Length > 0)
                 finalChatMessage = $"{finalChatMessage}\n\n{backupNote}";
 
@@ -1428,15 +1223,6 @@ namespace Malx_AI
         /// path rewrites the system prompt with council role identity and advertises web_search /
         /// run_python instead, so the model concluded it had no machine access and refused.
         /// </remarks>
-        /// <summary>The user's turns before the current one, oldest first.</summary>
-        internal static IEnumerable<string> EarlierUserTurns(IReadOnlyList<(string Role, string Content)> history, string currentMessage)
-        {
-            var turns = history.Where(turn => turn.Role == "user").Select(turn => turn.Content).ToList();
-            if (turns.Count > 0 && string.Equals(turns[^1], currentMessage, StringComparison.Ordinal))
-                turns.RemoveAt(turns.Count - 1);
-            return turns;
-        }
-
         private IAgentModel BuildAgentModel(AgentTier tier, string systemPrompt, IReadOnlyList<(string Role, string Content)>? chatHistory, int observationChars)
         {
             if (_isCloudModeEnabled)
@@ -1483,7 +1269,7 @@ namespace Malx_AI
                     },
                 };
                 cloudModel.OnToolCallProgress = (toolName, chars) =>
-                    ReportAgentActivityDetail(DescribeToolCallProgress(toolName, chars));
+                    ReportAgentActivityDetail(AgentRunText.DescribeToolCallProgress(toolName, chars));
                 cloudModel.OnWaiting = message => ReportAgentActivityDetail(message);
                 cloudModel.OnReasoning = QueueLiveReasoning;
                 cloudModel.OnText = chunk =>
@@ -1579,26 +1365,7 @@ namespace Malx_AI
         /// </summary>
         private async Task<IReadOnlyList<string>> ReviewAgentWorkAsync(AgentReviewRequest request, string? workingDirectory, CancellationToken token)
         {
-            var files = new List<(string Path, string Content)>();
-            foreach (string changed in request.ChangedFiles.Take(8))
-            {
-                try
-                {
-                    string full = Path.IsPathRooted(changed) || string.IsNullOrWhiteSpace(workingDirectory)
-                        ? changed
-                        : Path.Combine(workingDirectory, changed);
-                    var info = new FileInfo(full);
-                    if (!info.Exists || info.Length > 400_000)
-                        continue;
-                    string content = await File.ReadAllTextAsync(full, token).ConfigureAwait(true);
-                    if (content.Contains('\0'))
-                        continue;
-                    files.Add((changed, content));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                }
-            }
+            var files = await AgentRunText.ReadChangedFilesAsync(request.ChangedFiles, workingDirectory, token).ConfigureAwait(true);
             if (files.Count == 0)
                 return [];
 
@@ -1669,18 +1436,11 @@ namespace Malx_AI
         /// <summary>How much of one tool result this run's model sees.</summary>
         private int AgentObservationBudget(AgentTier tier, LocalModelCapabilityProfile? capability)
         {
-            int baseChars = ObservationBudgetFor(tier);
+            int baseChars = AgentRunText.ObservationBudgetFor(tier);
             return tier == AgentTier.Full
                 ? AgentOutputClip.ObservationBudget(baseChars, BuildAgentCompactionPolicy(capability, string.Empty).ContextTokens)
                 : baseChars;
         }
-
-        private static int ObservationBudgetFor(AgentTier tier) => tier switch
-        {
-            AgentTier.Micro => 1200,
-            AgentTier.Compact => 3000,
-            _ => 6000
-        };
 
         /// <summary>True while a Workplace run is working (the sidebar will not delete its session then).</summary>
         internal bool IsAgentRunActive => _isProcessing;
@@ -1740,59 +1500,6 @@ namespace Malx_AI
             string folder = Path.Combine(AppDataPaths.Root, "AgentBackups");
             AgentFileBackup.PruneOld(folder, TimeSpan.FromDays(14));
             return new AgentFileBackup(Path.Combine(folder, DateTime.Now.ToString("yyyy-MM-dd_HHmmss")));
-        }
-
-        /// <summary>Tells the user which of their existing files were changed and where the originals are.</summary>
-        private static string DescribeBackups(AgentFileBackup backup, int savedBefore)
-        {
-            List<AgentBackedUpFile> saved = backup.Saved.Skip(savedBefore).ToList();
-            if (saved.Count == 0)
-                return string.Empty;
-
-            string names = string.Join(", ", saved.Take(6).Select(file => Path.GetFileName(file.OriginalPath)));
-            if (saved.Count > 6)
-                names += $" and {saved.Count - 6} more";
-            string noun = saved.Count == 1 ? "file that already existed" : "files that already existed";
-            return $"Before changing {saved.Count} {noun} ({names}), Axiom saved the originals in `{backup.Root}`. Use **Undo these changes** below the chat to put them back.";
-        }
-    }
-
-    /// <summary>Small key/value store for the agent's own switches, kept out of session state.</summary>
-    internal static class AgentSettings
-    {
-        private static readonly string SettingsPath =
-            Path.Combine(AppDataPaths.ChatHistory, "agent_settings.json");
-
-        private static Dictionary<string, string> Load()
-        {
-            try
-            {
-                if (!File.Exists(SettingsPath))
-                    return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(SettingsPath))
-                       ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            }
-        }
-
-        public static string? Read(string key) => Load().TryGetValue(key, out string? value) ? value : null;
-
-        public static void Write(string key, string value)
-        {
-            try
-            {
-                Dictionary<string, string> all = Load();
-                all[key] = value;
-                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath) ?? AppDataPaths.ChatHistory);
-                AtomicFileWriter.WriteAllText(SettingsPath, System.Text.Json.JsonSerializer.Serialize(all));
-            }
-            catch
-            {
-                // A settings write failure must never take down a run in progress.
-            }
         }
     }
 }

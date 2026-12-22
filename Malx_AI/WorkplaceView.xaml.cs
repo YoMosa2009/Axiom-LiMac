@@ -12353,7 +12353,7 @@ namespace Malx_AI
                     decomposition,
                     _isWebSearchEnabled,
                     _documents.Count,
-                    ConstraintLedger.BuildBlock(EarlierUserTurns(_chatHistory, userQuery)));
+                    ConstraintLedger.BuildBlock(AgentRunText.EarlierUserTurns(_chatHistory, userQuery)));
                 contextState.TaskContract = BuildCouncilGoalContractBlock(runContext.GoalContract)
                     + BuildCouncilCapabilityCard(_isWebSearchEnabled, runContext.IsCloudExecution, _connectedWorkspace.CodebaseEditAccessEnabled);
                 runContext.Complexity = EstimateTaskComplexity(decomposition.Requirements.Count);
