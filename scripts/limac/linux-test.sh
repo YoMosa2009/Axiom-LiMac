@@ -1,10 +1,11 @@
 #!/bin/sh
 # One part of the Linux desktop test, as root inside a throwaway container (.github/workflows/linux-test.yml). It installs
 # packages and makes a user, so never run it on a computer you keep.
-#   linux-test.sh tests|gnome|kde|x11|attack OUTDIR
+#   linux-test.sh tests|gnome|kde|x11|attack|computer-gnome|computer-kde OUTDIR
 # The repo holds .out/ (packages made with --dev-script) and .cache/tests-linux (the published tests).
 # Every check writes its own line to OUTDIR/report.txt and nothing stops the rest.
 PART=$1 OUT=$2
+DESKTOP=${PART#computer-} # computer-gnome, computer-kde: the same desktop, for the live Computer Use run.
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 [ -e /.dockerenv ] || [ -e /run/.containerenv ] || { echo "refusing: this is not a container"; exit 2; }
 mkdir -p "$OUT"; : > "$OUT/report.txt"
@@ -31,7 +32,8 @@ fedora)
     libxkbcommon libwayland-client libwayland-cursor libwayland-egl webkit2gtk4.1 wpewebkit wpebackend-fdo libwpe glib2 dconf
     xorg-x11-server-Xwayland xdpyinfo wl-clipboard xclip xorg-x11-xauth xprop xrdb libnotify pipewire pipewire-pulseaudio wireplumber
     pulseaudio-utils pulseaudio-libs alsa-lib espeak-ng gnome-keyring libsecret xdg-desktop-portal bubblewrap google-noto-sans-fonts"
-  case $PART in
+  case $PART in computer-*) LIST="$LIST gtk3 at-spi2-core pipewire-utils" ;; esac
+  case $DESKTOP in
     gnome) LIST="$LIST gnome-shell mutter nautilus python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet qca-qt6-ossl xdg-desktop-portal-kde kscreen
       xorg-x11-server-Xvfb ImageMagick" ;;
@@ -47,7 +49,8 @@ fedora)
     libwpewebkit-2.0-1 libwpe-1.0-1 libwpebackend-fdo-1.0-1 libglib2.0-bin dconf-gsettings-backend dconf-service xwayland
     wl-clipboard xclip xauth x11-utils x11-xserver-utils libnotify-bin pipewire pipewire-pulse wireplumber pulseaudio-utils
     libpulse0 libasound2t64 espeak-ng gnome-keyring libsecret-tools xdg-desktop-portal bubblewrap fonts-noto-core"
-  case $PART in
+  case $PART in computer-*) LIST="$LIST gir1.2-gtk-3.0 gir1.2-atspi-2.0 at-spi2-core pipewire-bin" ;; esac
+  case $DESKTOP in
     gnome) LIST="$LIST gnome-shell gjs nautilus mutter-common python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
       [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
     kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen libkscreen-bin
@@ -72,7 +75,7 @@ mkdir -p /tmp/.X11-unix /run/dbus "/run/user/$TESTER"; chmod 1777 /tmp/.X11-unix
 chown tester "/run/user/$TESTER"; chmod 700 "/run/user/$TESTER"
 dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork || echo "INFO setup: no system message bus" >> "$OUT/report.txt"
 # GNOME Shell does not start without the login service, and there is no systemd in a container.
-[ "$PART" = gnome ] && { python3 -m dbusmock --system --template logind > "$OUT/logind.txt" 2>&1 & sleep 2; }
+[ "$DESKTOP" = gnome ] && { python3 -m dbusmock --system --template logind > "$OUT/logind.txt" 2>&1 & sleep 2; }
 chmod -R a+rwX "$OUT"; [ -d "$REPO/.cache/tests-linux" ] && chmod -R a+rwX "$REPO/.cache/tests-linux"
 
 if [ "$PART" = attack ]; then # The Canvas against a page that tries everything to reach the network.
