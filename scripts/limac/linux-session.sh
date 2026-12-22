@@ -69,7 +69,7 @@ start_compositor() { # Sets WAYLAND_DISPLAY, DISPLAY and XAUTHORITY.
   x11)
     Xvfb :99 -screen 0 1920x1080x24 > "$LOG/compositor.txt" 2>&1 & COMPOSITOR=$!
     export DISPLAY=:99; wait_for "xdpyinfo" 20
-    echo "Xft.dpi: $((96 * SCALE / 100))" | xrdb -merge
+    echo "Xft.dpi: $((96 * SCALE / 100))" | xrdb -nocpp -merge # no C preprocessor here
     openbox > "$LOG/openbox.txt" 2>&1 & ;;
   esac
   kill -0 $COMPOSITOR 2> /dev/null

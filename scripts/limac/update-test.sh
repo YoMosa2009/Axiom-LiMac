@@ -6,7 +6,11 @@ CASES=${*:-delta full bad-delta bad-full cut broken}
 START=$(date +%s); rm -rf "$OUT"; mkdir -p "$OUT"
 # In memory, on virtual screens and three at a time; or with REAL_SCREEN=:1 on that screen, on disk, one after another.
 if [ -n "$REAL_SCREEN" ]; then export DISPLAY=$REAL_SCREEN; TOP=$(mktemp -d -p "$HOME"); AT_ONCE=1
-else TOP=$(mktemp -d -p /dev/shm); AT_ONCE=3; fi
+else
+  TOP=$(mktemp -d -p /dev/shm); AT_ONCE=3
+  # Containers often forbid programs to run from there.
+  printf '#!/bin/sh\n' > "$TOP/runs"; chmod +x "$TOP/runs"; "$TOP/runs" 2> /dev/null || { rm -rf "$TOP"; TOP=$(mktemp -d); }
+fi
 on_screen() { if [ -n "$REAL_SCREEN" ]; then timeout 280 "$@"; else timeout 280 xvfb-run -a -s "-screen 0 1280x800x24" "$@"; fi; }; HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir "$TOP/packages"; cp "$PACKAGES"/Axiom-v1.18.0.[12]-"$RUNTIME"* "$TOP/packages/"; PACKAGES=$TOP/packages
 export LIBGL_ALWAYS_SOFTWARE=1 HERE OUT PACKAGES RUNTIME
