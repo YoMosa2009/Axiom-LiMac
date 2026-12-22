@@ -8,6 +8,20 @@ export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVAL
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
 sw_vers; uname -m
 
+# Chrome alone, without Axiom: does the Mac survive what the agent's background browser starts?
+case $PART in chrome-*)
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; "$CHROME" --version
+WORK=$(mktemp -d); echo '<h1>Hello</h1>' > "$WORK/index.html"; vm_stat | head -4
+set -- --headless=new --no-first-run --no-default-browser-check --disable-extensions --disable-background-networking --hide-scrollbars \
+  --window-size=1280,900 --password-store=basic --use-mock-keychain --disable-breakpad --disable-crash-reporter "--user-data-dir=$WORK/profile"
+case $PART in
+chrome-shot) "$CHROME" "$@" --virtual-time-budget=2000 "--screenshot=$WORK/page.png" "file://$WORK/index.html" > "$OUT/chrome.txt" 2>&1 & ;;
+chrome-session) "$CHROME" "$@" --remote-debugging-port=0 about:blank > "$OUT/chrome.txt" 2>&1 & ;;
+esac
+PID=$!; sleep 10; ps -axo pid,ppid,%cpu,rss,command | grep "$WORK" | cut -c1-200; ls -la "$WORK"; vm_stat | head -4
+kill -STOP $PID; pkill -KILL -P $PID; kill -KILL $PID; sleep 5; ps -axo pid,ppid,command | grep -c "$WORK"; cat "$OUT/chrome.txt"; exit 0 ;;
+esac
+
 MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; } # SECONDS COMMAND: macOS has no timeout command
 case $PART in sandbox | tests* | app) # tests-Class or tests-Class.Method: only that; tests-not-Name: all but that one

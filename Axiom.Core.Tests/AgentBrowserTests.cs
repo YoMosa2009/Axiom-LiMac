@@ -198,16 +198,22 @@ public sealed class AgentBrowserTests
             Assert.DoesNotContain(Directory.GetDirectories("/proc"), process =>
                 int.TryParse(Path.GetFileName(process), out _) && CommandLine(process).Contains(profile, StringComparison.Ordinal));
 
-        // take_screenshot with a url renders the same page on its own.
-        AgentScreenshot render = await AgentPageCapture.CaptureAsync(new Uri(page).AbsoluteUri, scope, token);
-        Assert.Contains(new Uri(page).AbsoluteUri, render.Description);
-        Assert.True(render.Width > 0 && render.PngBytes.Length > 100);
-
         static string CommandLine(string process)
         {
             try { return File.ReadAllText(process + "/cmdline"); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return string.Empty; }
         }
+    }
+
+    [Fact]
+    public async Task ALocalPageIsRenderedOnItsOwn() // take_screenshot with a url
+    {
+        Assert.SkipWhen(HeadlessBrowserSession.FindBrowser() == null, "No Chrome, Chromium, Edge or Brave on this computer.");
+        string page = Path.Combine(_folder, "index.html");
+        File.WriteAllText(page, "<!doctype html><title>Render</title><h1>Hello</h1>");
+        AgentScreenshot render = await AgentPageCapture.CaptureAsync(new Uri(page).AbsoluteUri, AgentScope.Folder(_folder), TestContext.Current.CancellationToken);
+        Assert.Contains(new Uri(page).AbsoluteUri, render.Description);
+        Assert.True(render.Width > 0 && render.PngBytes.Length > 100);
     }
 
     // ── Windows of other programs ───────────────────────────────────────
