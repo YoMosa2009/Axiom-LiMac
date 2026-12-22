@@ -34,7 +34,7 @@ public static class DesktopGuard
         "universalaccessauthwarn", "usernotificationcenter", "i3lock", "xsecurelock", "light-locker", "swaylock",
     };
 
-    private static readonly string[] SecretParts = ["pinentry", "polkit", "policykit", "authentication-agent", "askpass", "kwallet", "gnome-keyring", "keepass", "screensaver", "keyring"];
+    private static readonly string[] SecretParts = ["pinentry", "polkit", "policykit", "authentication-agent", "askpass", "xdg-desktop-portal", "impl.portal", "kwallet", "gnome-keyring", "keepass", "screensaver", "keyring"];
 
     private static readonly Regex PromptTitle = new(
         @"^\s*(authentication required|authenticate\b|authorization required|password required|enter (your |the )?(password|passphrase)|unlock (keyring|login keyring|private key|database)|privacy\s*&\s*security|users\s*&\s*groups)",

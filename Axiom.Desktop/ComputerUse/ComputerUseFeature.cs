@@ -1,4 +1,5 @@
 using Axiom.Core.ComputerUse;
+using Axiom.Core.ComputerUse.Wayland;
 using Axiom.Core.Platform;
 
 namespace Axiom.Desktop.ComputerUse;
@@ -18,7 +19,18 @@ internal static class ComputerUseFeature
     private sealed class Views(IDesktop desktop, SpokenReplies speech) : IComputerUseViews
     {
         public IComputerUsePanel CreatePanel() => new SessionPanel(desktop, speech);
-        public IComputerUsePointer CreatePointer() => new PointerWindow(desktop);
-        public IComputerUseGlow? CreateGlow() => new ScreenGlow(desktop);
+        // On Wayland a window cannot be placed over other programs; the desktop itself shows that the screen is shared.
+        public IComputerUsePointer CreatePointer() => desktop is WaylandDesktop ? new NoPointer() : new PointerWindow(desktop);
+        public IComputerUseGlow? CreateGlow() => desktop is WaylandDesktop ? null : new ScreenGlow(desktop);
+    }
+
+    private sealed class NoPointer : IComputerUsePointer
+    {
+        public bool IsVisible => false;
+        public nint Handle => 0;
+        public void Show() { }
+        public void Hide() { }
+        public void Close() { }
+        public void PlaceAt(int x, int y) { }
     }
 }

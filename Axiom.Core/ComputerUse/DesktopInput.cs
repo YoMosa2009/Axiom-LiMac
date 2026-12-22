@@ -15,7 +15,11 @@ internal sealed class DesktopInput(IDesktop desktop)
             throw new ComputerUseRefusedException(refusal);
     }
 
-    private void AllowAt(int x, int y) => Allow(DesktopGuard.Window(desktop.WindowAt(x, y)));
+    private void AllowAt(int x, int y)
+    {
+        Allow(desktop.Refusal(pointer: true));
+        Allow(DesktopGuard.Window(desktop.WindowAt(x, y)));
+    }
 
     private static InvalidOperationException NotAccepted(string what) => new($"The system did not accept the {what}.");
 
@@ -104,6 +108,7 @@ internal sealed class DesktopInput(IDesktop desktop)
     {
         (int x, int y) = desktop.Cursor();
         AllowAt(x, y);
+        Allow(desktop.Refusal(pointer: false));
         string modifier = desktop.IsMac ? Keys.Meta : Keys.Ctrl;
         desktop.Key(modifier, true);
         try { desktop.Wheel(0, steps == 0 ? 1 : Math.Clamp(steps, -6, 6)); }
@@ -112,6 +117,7 @@ internal sealed class DesktopInput(IDesktop desktop)
 
     private DesktopWindow Keyboard(bool onlyMovesFocus = false)
     {
+        Allow(desktop.Refusal(pointer: false));
         DesktopWindow? front = desktop.FrontWindow();
         Allow(DesktopGuard.Window(front));
         Allow(DesktopGuard.Typing(front, desktop.Focus(front!), onlyMovesFocus));

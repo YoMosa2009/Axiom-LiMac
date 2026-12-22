@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Axiom.Core.ComputerUse.Wayland;
 using Axiom.Core.Updates;
 using Malx_AI;
 
@@ -54,6 +55,24 @@ public sealed partial class GeneralPage : UserControl
     internal void Attach(AppSession session, UpdateController updates)
     {
         _session = session;
+        // Only Wayland asks through a dialog whose answer Axiom can keep; elsewhere the system's own settings hold it.
+        if (session.Platform.ScreenAndInput is WaylandDesktop wayland)
+        {
+            ScreenSharingSection.IsVisible = true;
+            _sharing = wayland.Permission;
+            RememberSharingBox.IsCheckedChanged += (_, _) =>
+            {
+                if (_filling)
+                    return;
+                _sharing.Remember = RememberSharingBox.IsChecked == true;
+                ShowSharing();
+            };
+            ForgetSharingButton.Click += (_, _) =>
+            {
+                _sharing.Forget();
+                ShowSharing();
+            };
+        }
         NotifyBox.IsEnabled = session.Platform.Notifier.IsAvailable;
         NotifyNote.IsVisible = !NotifyBox.IsEnabled;
         NotifyBox.IsCheckedChanged += (_, _) =>
@@ -109,11 +128,26 @@ public sealed partial class GeneralPage : UserControl
         }
     }
 
+    private WaylandPermission? _sharing;
+
+    private void ShowSharing()
+    {
+        if (_sharing == null)
+            return;
+        bool kept = _sharing.IsRemembered;
+        ForgetSharingButton.IsEnabled = kept;
+        SharingNote.Text = kept ? "Remembered: the next Computer Use session starts without your desktop's dialog."
+            : _sharing.Remember ? "Nothing is remembered yet. The dialog comes next time; after that the desktop may skip it."
+            : "Your desktop asks every time Computer Use starts.";
+    }
+
     public void Load()
     {
         if (_session == null)
             return;
+        ShowSharing();
         _filling = true;
+        RememberSharingBox.IsChecked = _sharing?.Remember == true;
         UserProfileSummary profile = UserProfileStatsService.Shared.GetSummary(DateTime.Now);
         ProfileName.Text = profile.DisplayName;
         ProfileLine.Text = $"{profile.FormattedLifetimeTokens} lifetime tokens · {profile.CurrentStreakDays} day streak";

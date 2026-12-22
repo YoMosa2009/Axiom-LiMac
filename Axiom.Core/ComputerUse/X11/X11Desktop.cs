@@ -153,7 +153,7 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
         return (classes, pid.Length > 0 ? (int)pid[0] : 0);
     }
 
-    private static string ProgramName(int process)
+    internal static string ProgramName(int process)
     {
         if (process <= 0)
             return "";
@@ -471,7 +471,7 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
         }
     }
 
-    private static nint Keysym(string key) => key switch
+    internal static nint Keysym(string key) => key switch
     {
         Keys.Ctrl => 0xffe3, Keys.Alt => 0xffe9, Keys.Shift => 0xffe1, Keys.Meta => 0xffeb, Keys.Enter => 0xff0d, Keys.Escape => 0xff1b,
         Keys.Tab => 0xff09, Keys.Space => 0x20, "backspace" => 0xff08, "delete" => 0xffff, "home" => 0xff50, "end" => 0xff57,
