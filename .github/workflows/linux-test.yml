@@ -1,7 +1,16 @@
 name: Linux test
 # Started by hand only. Builds the unfinished Linux app and tries it in GNOME, KDE Plasma and plain X11 desktops with no
-# screen, inside containers on GitHub's Linux computers. Publishes nothing.
+# screen, inside containers on GitHub's Linux computers. Publishes nothing. While this file is not on the default branch,
+# it is started through mac-test.yml with system=linux.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      only:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       ref:
