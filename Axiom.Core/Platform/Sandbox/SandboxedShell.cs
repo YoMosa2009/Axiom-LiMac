@@ -79,7 +79,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
                 AgentScope.RealPath(Home), AgentScope.RealPath(AppDataPaths.Root));
         });
 
-    private static PosixRun Prepare(string[] program, string workingDirectory, Func<string, SandboxPolicy>? confine)
+    private static PosixRun Prepare(string[] program, string workingDirectory, Func<string, SandboxPolicy>? confine, bool trial = false)
     {
         Dictionary<string, string> environment = CommandEnvironment(confine == null);
         var start = new ProcessStartInfo
@@ -101,7 +101,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             line.AddRange(["--", .. program]);
         else
         {
-            if (OperatingSystem.IsLinux() && LinuxUnavailable.Value is { } reason)
+            if (OperatingSystem.IsLinux() && !trial && LinuxUnavailable.Value is { } reason)
                 throw new InvalidOperationException("The command did not run: " + reason);
             // /tmp and short: a socket path has room for about 100 characters.
             temp = Path.Combine(AgentScope.RealPath("/tmp"), "axc-" + Path.GetRandomFileName()[..8]);
@@ -200,10 +200,42 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         {
             using Process? process = SystemTool.Start(Unshare, [.. Namespaces, "--", "/bin/sh", "-c", ":"]);
             if (process != null && process.WaitForExit(10_000) && process.ExitCode == 0)
-                return null;
+                return TrySandbox();
         }
         return "this system does not let Axiom make a sandbox (it needs /usr/bin/unshare and unprivileged user namespaces; "
             + "Ubuntu 23.10 and later turn these off for apps without an AppArmor profile). Commands work with whole-computer access only.";
+    }
+
+    /// <summary>
+    /// The whole sandbox once, around a command that does nothing. Some systems allow the namespaces and then refuse the
+    /// mounts inside them; better one clear answer here than an odd one from every command.
+    /// </summary>
+    private static string? TrySandbox()
+    {
+        string folder = Path.Combine(AgentScope.RealPath("/tmp"), "axc-try-" + Path.GetRandomFileName()[..8]);
+        try
+        {
+            Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            using PosixRun run = Prepare(["/bin/sh", "-c", ":"], folder, temp =>
+                new SandboxPolicy([folder, temp, temp], [], AgentScope.RealPath(Home), AgentScope.RealPath(AppDataPaths.Root)), trial: true);
+            using Process process = Process.Start(run.StartInfo)!;
+            process.StandardInput.Close();
+            Task<string> error = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(20_000))
+                run.Kill(process);
+            else if (process.ExitCode == 0)
+                return null;
+            string said = error.Wait(2000) ? error.Result.Trim() : "no answer";
+            return "this system does not let Axiom confine it (" + (said.Length > 300 ? said[..300] : said) + "). Commands work with whole-computer access only.";
+        }
+        catch (Exception ex)
+        {
+            return "this system does not let Axiom confine it (" + ex.GetBaseException().Message + "). Commands work with whole-computer access only.";
+        }
+        finally
+        {
+            Delete(folder);
+        }
     }
 
     /// <summary>A Mac app gets a short PATH, so the login shell is asked once. The answer is only ever used as text.</summary>
