@@ -85,6 +85,9 @@ public sealed partial class SandboxTests : IDisposable
             run.Kill(process);
             Assert.Fail("The command did not end: " + command);
         }
+        // As the app does: a child that keeps the output open does not keep the run open.
+        if (!Task.WaitAll([output, error], 1000))
+            run.Dispose();
         string text = output.Result + error.Result;
         // A sandbox that fails to start would pass every attack.
         Assert.DoesNotContain("Axiom sandbox:", text);

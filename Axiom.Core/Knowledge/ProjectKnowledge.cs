@@ -56,8 +56,10 @@ public sealed class ProjectKnowledge(KnowledgeShelf shelf)
                 return;
             }
             Notice?.Invoke("system", $"Adding {sources.Count} file(s) to this project knowledge base...");
+            string project = shelf.ProjectId();
             foreach (ProjectKnowledgeSourceFile source in sources)
-                await AddOneAsync(source);
+                if (!await AddOneAsync(source, project))
+                    return; // Another session is open now; these files are not for it.
             Notice?.Invoke("system", $"✓ Project knowledge base now contains {Documents.Count} file(s)");
             _indexed = Signature();
             shelf.Saved();
@@ -74,22 +76,23 @@ public sealed class ProjectKnowledge(KnowledgeShelf shelf)
         }
     }
 
-    private async Task AddOneAsync(ProjectKnowledgeSourceFile source)
+    /// <summary>False when the project changed meanwhile.</summary>
+    private async Task<bool> AddOneAsync(ProjectKnowledgeSourceFile source, string project)
     {
         string stored;
         try
         {
-            stored = await Task.Run(() => ProjectKnowledgeStorage.CopyIntoProjectAsync(shelf.ProjectId(), source.SourcePath, source.RelativePath));
+            stored = await Task.Run(() => ProjectKnowledgeStorage.CopyIntoProjectAsync(project, source.SourcePath, source.RelativePath));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Notice?.Invoke("warning", $"Could not retain {Path.GetFileName(source.SourcePath)}: {ex.Message}");
-            return;
+            return true;
         }
 
         StringComparison same = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (Documents.Any(document => string.Equals(document.FilePath, stored, same)))
-            return;
+            return true;
 
         string name = Path.GetFileName(stored);
         string extension = Path.GetExtension(stored).TrimStart('.');
@@ -100,8 +103,14 @@ public sealed class ProjectKnowledge(KnowledgeShelf shelf)
             Type = extension.Length == 0 ? "FILE" : extension.ToUpperInvariant(), FileSizeBytes = new FileInfo(stored).Length, IndexStatus = "Stored"
         };
         await IndexAsync(document, announce: true);
+        if (shelf.ProjectId() != project)
+        {
+            ProjectKnowledgeStorage.RemoveStoredFile(project, stored);
+            return false;
+        }
         shelf.Add(document);
         Changed?.Invoke();
+        return true;
     }
 
     private async Task IndexAsync(WorkplaceDocumentDto document, bool announce)
@@ -222,18 +231,21 @@ public sealed class ProjectKnowledge(KnowledgeShelf shelf)
     {
         if (Signature() == _indexed)
             return;
+        string project = shelf.ProjectId();
         _retriever.ClearChunks();
         foreach (WorkplaceDocumentDto document in Documents)
             document.RetrievalKey = string.Empty;
         foreach (WorkplaceDocumentDto document in Documents.ToList())
         {
+            if (shelf.ProjectId() != project)
+                return; // Another session is open now; its own change starts this again.
             // Sessions from before the knowledge base get a copy of their own now.
-            if (!ProjectKnowledgeStorage.IsStoredWithinProject(shelf.ProjectId(), document.FilePath) && File.Exists(document.FilePath))
+            if (!ProjectKnowledgeStorage.IsStoredWithinProject(project, document.FilePath) && File.Exists(document.FilePath))
             {
                 string original = document.FilePath;
                 try
                 {
-                    document.FilePath = await ProjectKnowledgeStorage.CopyIntoProjectAsync(shelf.ProjectId(), original,
+                    document.FilePath = await ProjectKnowledgeStorage.CopyIntoProjectAsync(project, original,
                         document.RelativePath.Length > 0 ? document.RelativePath : document.Name);
                     if (document.OriginalPath.Length == 0)
                         document.OriginalPath = original;
@@ -253,6 +265,8 @@ public sealed class ProjectKnowledge(KnowledgeShelf shelf)
             document.FileSizeBytes = new FileInfo(document.FilePath).Length;
             await IndexAsync(document, announce: false);
         }
+        if (shelf.ProjectId() != project)
+            return;
         _indexed = Signature();
         shelf.Saved();
         Changed?.Invoke();

@@ -339,6 +339,7 @@ internal static class DevScript
         var agent = page.Workspace;
         string[] parts = argument.Split(' ', 2);
         string rest = parts.Length > 1 ? parts[1] : string.Empty;
+        Avalonia.Controls.Window Owner() => (Avalonia.Controls.Window)TopLevel.GetTopLevel(page)!;
         switch (parts[0])
         {
             case "ready":
@@ -357,13 +358,28 @@ internal static class DevScript
             case "attach":
                 await page.AttachAsync(rest.Split(' '));
                 return agent.Files.Count + " files";
+            case "knowledge": // A file to add, if any; then the panel opens (or closes, with "close").
+                if (rest == "close")
+                {
+                    foreach (Avalonia.Controls.Window open in Owner().OwnedWindows.ToList())
+                        open.Close();
+                    return rest;
+                }
+                if (rest.Length > 0)
+                    await agent.Knowledge.AddAsync(rest.Split(' '));
+                _ = KnowledgePanel.ShowAsync(Owner(), agent.Knowledge);
+                await Task.Delay(800);
+                return string.Join(" | ", agent.Knowledge.Documents.Select(file => file.Name));
             case "until": // idle | approval | question
                 return await UntilAsync(() => rest switch { "approval" => agent.Approval != null, "question" => agent.Question != null, _ => !agent.IsRunning }, 60);
             case "mode":
                 agent.SetReviewMode(Enum.Parse<Malx_AI.Agent.CommandReviewMode>(rest));
                 return rest;
             case "tap":
-                page.FindControl<Button>(rest)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                if (page.FindControl<Button>(rest) is Avalonia.Controls.Primitives.ToggleButton toggle)
+                    toggle.IsChecked = toggle.IsChecked != true;
+                else
+                    page.FindControl<Button>(rest)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 await Task.Delay(400);
                 return rest;
             case "pick": // An option of the open question, by its place.

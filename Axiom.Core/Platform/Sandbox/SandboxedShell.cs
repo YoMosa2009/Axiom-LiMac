@@ -135,6 +135,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
     {
         string cache = policy.Write[2];
         environment["TMPDIR"] = policy.Write[1];
+        environment["TMPPREFIX"] = Path.Combine(policy.Write[1], "zsh"); // zsh writes here-documents to /tmp/zsh… whatever TMPDIR says
         environment["XDG_CACHE_HOME"] = cache;
         environment["XDG_DATA_HOME"] = Path.Combine(cache, "data");
         environment["DOTNET_CLI_HOME"] = Path.Combine(cache, "dotnet");

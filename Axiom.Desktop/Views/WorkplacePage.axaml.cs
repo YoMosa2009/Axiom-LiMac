@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Axiom.Core.Speech;
 using Axiom.Core.Workplace;
 using Malx_AI;
 using Malx_AI.Agent;
@@ -23,6 +24,7 @@ public sealed partial class WorkplacePage : UserControl
     private WorkplaceTranscriptView? _transcript;
     private int _shownSession = -1;
     private WorkplaceQuestion? _shownQuestion;
+    private DictationSession? _dictation;
 
     public WorkplacePage() => InitializeComponent();
 
@@ -85,6 +87,9 @@ public sealed partial class WorkplacePage : UserControl
         Side.TabChanged += ShowPanelButtons;
         Side.FileRequested += file => _ = OpenInCanvasAsync(file);
         SetUpCanvas();
+        _dictation = DictationButton.Attach(MicButton, Input, _workspace.ShowNotice);
+        // Files that came with a message, and those of a session opened again; nothing happens when they did not change.
+        _workspace.Changed += () => _ = _workspace.Knowledge.RefreshAsync();
         DiffButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Diff);
         ContextButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
         ContextText.PointerReleased += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
@@ -413,6 +418,8 @@ public sealed partial class WorkplacePage : UserControl
 
     internal async Task SendAsync(string? text = null)
     {
+        if (_dictation != null)
+            await _dictation.StopQuietlyAsync(); // The words still being spoken are in the box after this.
         text ??= Input.Text ?? string.Empty;
         // Cleared first: a run takes minutes, and the next message is typed meanwhile.
         Input.Text = string.Empty;
@@ -534,6 +541,7 @@ public sealed partial class WorkplacePage : UserControl
         var menu = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
         menu.Items.Add(Item("Select Project", () => OpenProjectFlyout(PlusButton), enabled: !_workspace.IsRunning));
         menu.Items.Add(Item("Attach Files…", () => _ = PickFilesAsync()));
+        menu.Items.Add(Item(_workspace.Files.Count == 0 ? "Knowledge base…" : $"Knowledge base · {_workspace.Files.Count}", () => _ = KnowledgePanel.ShowAsync(Owner, _workspace.Knowledge), "Files that stay with this Workplace project"));
         menu.Items.Add(Item("Set a goal…", StartGoalText, "Work toward one goal over several runs until it is done and checked"));
         menu.Items.Add(new Separator());
         menu.Items.Add(review);
@@ -591,6 +599,7 @@ public sealed partial class WorkplacePage : UserControl
             row.Click += (_, _) => Choose(folder);
             body.Children.Add(row);
         }
+        body.Children.Add(new KnowledgeSection(_workspace.Knowledge));
         flyout.Content = body;
         flyout.ShowAt(target);
     }

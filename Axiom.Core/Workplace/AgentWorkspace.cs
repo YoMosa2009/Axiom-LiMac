@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Axiom.Core.Knowledge;
 using Axiom.Core.Local;
 using Axiom.Core.Platform;
 using Malx_AI;
@@ -40,6 +41,20 @@ internal sealed partial class AgentWorkspace
 
     /// <summary>Files of this session. Those still pending go with the next message.</summary>
     public List<WorkplaceFile> Files { get; } = [];
+
+    /// <summary>The same files as the project's knowledge base: copies of Axiom's own, indexed for cited passages.</summary>
+    public ProjectKnowledge Knowledge => _knowledge ??= MakeKnowledge();
+    private ProjectKnowledge? _knowledge;
+
+    private ProjectKnowledge MakeKnowledge()
+    {
+        var knowledge = new ProjectKnowledge(new KnowledgeShelf(() => _knowledgeBaseId, () => Files.Select(file => file.Document).ToList(),
+            document => Files.Add(new WorkplaceFile(document) { IsPending = false }),
+            document => Files.RemoveAll(file => file.Document == document),
+            () => { Save(); Changed?.Invoke(); }));
+        knowledge.Notice += AddLog;
+        return knowledge;
+    }
 
     public string Title { get; private set; } = WorkplaceSessions.NewSessionName;
     public bool IsRunning { get; private set; }
