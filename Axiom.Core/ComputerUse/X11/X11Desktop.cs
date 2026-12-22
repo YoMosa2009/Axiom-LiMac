@@ -611,10 +611,10 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
 
     private AtSpi Accessibility => _atSpi ??= new AtSpi();
 
-    public IReadOnlyList<Control> Controls(DesktopWindow window) => Accessibility.Controls(window);
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => Accessibility.Controls(window);
     public FocusKind Focus(DesktopWindow window) => Accessibility.Focus(window);
-    public bool Invoke(Control control) => Accessibility.Invoke(control);
-    public bool SetValue(Control control, string value) => Accessibility.SetValue(control, value);
+    public bool Invoke(ScreenControl control) => Accessibility.Invoke(control);
+    public bool SetValue(ScreenControl control, string value) => Accessibility.SetValue(control, value);
     public IReadOnlyList<InstalledApp> Apps() => DesktopEntries.Read(DesktopEntries.Folders());
     public bool Launch(InstalledApp app) => DesktopEntries.Launch(app);
 
@@ -646,7 +646,11 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
     /// <summary>X11 has no way to leave a window out of a screenshot.</summary>
     public bool ExcludeFromCapture(nint ownWindow) => false;
 
-    /// <summary>Limits the visible part of one of Axiom's windows, so it needs no compositor to look right.</summary>
+    public bool Composited
+    {
+        get { lock (_gate) return X.XGetSelectionOwner(_display, Atom("_NET_WM_CM_S" + _screen)) != 0; }
+    }
+
     public void Shape(nint ownWindow, IReadOnlyList<Area> parts)
     {
         short* rectangles = stackalloc short[parts.Count * 4];

@@ -7,11 +7,11 @@ internal static class ControlCatalog
 {
     private const int MaxTargets = 160;
 
-    public static IReadOnlyList<ComputerUseUiTarget> Targets(IReadOnlyList<Control> controls, Area screen)
+    public static IReadOnlyList<ComputerUseUiTarget> Targets(IReadOnlyList<ScreenControl> controls, Area screen)
     {
         var targets = new List<ComputerUseUiTarget>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Control control in controls)
+        foreach (ScreenControl control in controls)
         {
             if (!control.Showing || !control.Enabled || !IsClickable(control.Role))
                 continue;
@@ -45,10 +45,10 @@ internal static class ControlCatalog
             }).ToList();
     }
 
-    public static IReadOnlyList<ComputerUseUiRegion> Regions(IReadOnlyList<Control> controls, Area screen, Area window)
+    public static IReadOnlyList<ComputerUseUiRegion> Regions(IReadOnlyList<ScreenControl> controls, Area screen, Area window)
     {
         var regions = new List<ComputerUseUiRegion>();
-        foreach (Control control in controls)
+        foreach (ScreenControl control in controls)
         {
             string name = Name(control);
             Area bounds = control.Bounds;
@@ -76,13 +76,13 @@ internal static class ControlCatalog
         return regions;
     }
 
-    public static ComputerUseBrowserState? Browser(string windowTitle, IReadOnlyList<Control> controls)
+    public static ComputerUseBrowserState? Browser(string windowTitle, IReadOnlyList<ScreenControl> controls)
     {
         string address = "", documentAddress = "", activeTab = "";
         bool addressHasFocus = false, documentError = false, sawTab = false;
         var tabs = new List<string>();
         var tabIds = new List<string>();
-        foreach (Control control in controls)
+        foreach (ScreenControl control in controls)
         {
             if (control.Role == "TabItem")
             {
@@ -126,7 +126,7 @@ internal static class ControlCatalog
         };
     }
 
-    private static string Name(Control control)
+    private static string Name(ScreenControl control)
     {
         string name = control.Name.Trim();
         // The account button names the person; the model needs the control, not the name.

@@ -69,7 +69,7 @@ internal sealed class DesktopCamera(IDesktop desktop, ICaptureEncoder encoder)
                 : "The screen could not be read.");
 
         var (width, height) = ComputerUseImageGeometry.GetSizeForDetailLevel(screen.Width, screen.Height, level);
-        IReadOnlyList<Control> controls = details && target != null && target.ProcessId != Environment.ProcessId ? desktop.Controls(target) : [];
+        IReadOnlyList<ScreenControl> controls = details && target != null && target.ProcessId != Environment.ProcessId ? desktop.Controls(target) : [];
         string title = note ?? target?.Title ?? "";
         return new ComputerUseCapture
         {

@@ -9,7 +9,7 @@ namespace Axiom.Core.ComputerUse;
 /// </summary>
 internal sealed class LiveBrowserSession(IDesktop desktop)
 {
-    internal sealed record Target(string Id, string Name, string Kind, Control Control);
+    internal sealed record Target(string Id, string Name, string Kind, ScreenControl Control);
     private sealed record Snapshot(nint Window, string DocumentId, string Title, string Address, IReadOnlyList<Target> Targets);
     private Snapshot? _snapshot;
 
@@ -98,13 +98,13 @@ internal sealed class LiveBrowserSession(IDesktop desktop)
         if (window is null || DesktopGuard.Window(window) != null)
             return null;
 
-        IReadOnlyList<Control> controls = desktop.Controls(window);
-        Control? document = controls.FirstOrDefault(c => c.Role == "Document" && c.Showing);
+        IReadOnlyList<ScreenControl> controls = desktop.Controls(window);
+        ScreenControl? document = controls.FirstOrDefault(c => c.Role == "Document" && c.Showing);
         if (document is null)
             return null;
 
         var targets = new List<Target>();
-        foreach (Control control in controls)
+        foreach (ScreenControl control in controls)
         {
             string name = control.Name.Trim();
             if (!control.InDocument || control.Role is not ("Button" or "Hyperlink" or "Edit")

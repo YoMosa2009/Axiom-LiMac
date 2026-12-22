@@ -132,7 +132,7 @@ internal sealed class AtSpi : IDisposable
 
     // ── What the desktop asks for ──────────────────────────────────────
 
-    public IReadOnlyList<Control> Controls(DesktopWindow window)
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window)
     {
         try { return Wait(() => WalkAsync(window)); }
         // Accessibility is optional: a screenshot-only turn must stay usable.
@@ -197,11 +197,11 @@ internal sealed class AtSpi : IDisposable
         _ => null,
     };
 
-    private async Task<IReadOnlyList<Control>> WalkAsync(DesktopWindow window)
+    private async Task<IReadOnlyList<ScreenControl>> WalkAsync(DesktopWindow window)
     {
         if (await WindowNodeAsync(window).ConfigureAwait(false) is not { } root)
             return [];
-        var controls = new List<Control>();
+        var controls = new List<ScreenControl>();
         // Some toolkits (GTK 4) answer screen coordinates relative to their window.
         Area frame = await OrAsync(ExtentsAsync(root), default).ConfigureAwait(false);
         (int shiftX, int shiftY) = frame is { X: 0, Y: 0, Width: > 0 } ? (window.Bounds.X, window.Bounds.Y) : (0, 0);
@@ -233,7 +233,7 @@ internal sealed class AtSpi : IDisposable
                     (ref MessageWriter w) => w.WriteString("DocURL")), "").ConfigureAwait(false);
             }
             Area bounds = await OrAsync(ExtentsAsync(node), default).ConfigureAwait(false);
-            controls.Add(new Control(name, await OrAsync(NameAsync(node), "").ConfigureAwait(false), bounds with { X = bounds.X + shiftX, Y = bounds.Y + shiftY })
+            controls.Add(new ScreenControl(name, await OrAsync(NameAsync(node), "").ConfigureAwait(false), bounds with { X = bounds.X + shiftX, Y = bounds.Y + shiftY })
             {
                 Value = value,
                 Address = address,
@@ -252,7 +252,7 @@ internal sealed class AtSpi : IDisposable
         return controls;
     }
 
-    public bool Invoke(Control control)
+    public bool Invoke(ScreenControl control)
     {
         if (control.Handle is not Node node || _bus == null)
             return false;
@@ -260,7 +260,7 @@ internal sealed class AtSpi : IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 
-    public bool SetValue(Control control, string value)
+    public bool SetValue(ScreenControl control, string value)
     {
         if (control.Handle is not Node node || _bus == null || control.Password || !control.Editable)
             return false;

@@ -130,9 +130,9 @@ internal sealed unsafe class MacAccessibility : IDisposable
         _ => null,
     };
 
-    public IReadOnlyList<Control> Controls(string title)
+    public IReadOnlyList<ScreenControl> Controls(string title)
     {
-        var controls = new List<Control>();
+        var controls = new List<ScreenControl>();
         nint window = Window(title);
         if (window == 0)
             return controls;
@@ -164,7 +164,7 @@ internal sealed unsafe class MacAccessibility : IDisposable
             if (position != 0 && size != 0 && AXValueGetValue(position, 1, &at) != 0 && AXValueGetValue(size, 2, &extent) != 0)
                 bounds = new Area((int)at.X, (int)at.Y, (int)extent.X, (int)extent.Y);
 
-            controls.Add(new Control(role, name, bounds)
+            controls.Add(new ScreenControl(role, name, bounds)
             {
                 Value = value,
                 Address = role == "Document" ? String(element, "AXURL") : "",
@@ -184,7 +184,7 @@ internal sealed unsafe class MacAccessibility : IDisposable
         return controls;
     }
 
-    public bool Invoke(Control control)
+    public bool Invoke(ScreenControl control)
     {
         if (control.Handle is not nint element)
             return false;
@@ -193,7 +193,7 @@ internal sealed unsafe class MacAccessibility : IDisposable
         finally { CFRelease(press); }
     }
 
-    public bool SetValue(Control control, string value)
+    public bool SetValue(ScreenControl control, string value)
     {
         if (control.Handle is not nint element || control.Password || !control.Editable)
             return false;

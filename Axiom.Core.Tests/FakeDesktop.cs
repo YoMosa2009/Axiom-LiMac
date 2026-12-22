@@ -13,7 +13,7 @@ internal sealed class FakeDesktop : IDesktop
     public List<DesktopWindow> Open { get; } = [];
     public List<string> Sent { get; } = [];
     public FocusKind FocusNow { get; set; } = FocusKind.Normal;
-    public List<Control> ControlsNow { get; } = [];
+    public List<ScreenControl> ControlsNow { get; } = [];
     public List<InstalledApp> Installed { get; } = [];
     public (int X, int Y) At { get; private set; }
     public Func<int, int, DesktopWindow?>? Hit { get; set; }
@@ -37,10 +37,10 @@ internal sealed class FakeDesktop : IDesktop
     public bool Key(string key, bool down) { Sent.Add($"key {key} {(down ? "down" : "up")}"); return true; }
     public bool TypeCharacter(int rune) { Sent.Add("char " + char.ConvertFromUtf32(rune)); Typed?.Invoke(); return true; }
     public bool Activate(DesktopWindow window) { Open.Remove(window); Open.Insert(0, window); return true; }
-    public IReadOnlyList<Control> Controls(DesktopWindow window) => ControlsNow;
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => ControlsNow;
     public FocusKind Focus(DesktopWindow window) => FocusNow;
-    public bool Invoke(Control control) { Sent.Add("invoke " + control.Name); return true; }
-    public bool SetValue(Control control, string value) { Sent.Add($"set {control.Name}={value}"); return true; }
+    public bool Invoke(ScreenControl control) { Sent.Add("invoke " + control.Name); return true; }
+    public bool SetValue(ScreenControl control, string value) { Sent.Add($"set {control.Name}={value}"); return true; }
     public IReadOnlyList<InstalledApp> Apps() => Installed;
     public bool Launch(InstalledApp app) { Sent.Add("launch " + app.Name); Open.Insert(0, Window(30, app.Command[0], app.Name, 700)); return true; }
     public void Hide(nint ownWindow) { }

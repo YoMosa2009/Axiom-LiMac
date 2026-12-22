@@ -377,7 +377,7 @@ public sealed unsafe class MacDesktop : IDesktop
         return accessibility.HasMinimizedWindow();
     }
 
-    public IReadOnlyList<Control> Controls(DesktopWindow window)
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window)
     {
         // The handles of the last reading stay valid until the next one.
         _last?.Dispose();
@@ -391,8 +391,8 @@ public sealed unsafe class MacDesktop : IDesktop
         return accessibility.Focus();
     }
 
-    public bool Invoke(Control control) => _last?.Invoke(control) == true;
-    public bool SetValue(Control control, string value) => _last?.SetValue(control, value) == true;
+    public bool Invoke(ScreenControl control) => _last?.Invoke(control) == true;
+    public bool SetValue(ScreenControl control, string value) => _last?.SetValue(control, value) == true;
 
     // ── Apps ───────────────────────────────────────────────────────────
 
@@ -448,6 +448,18 @@ public sealed unsafe class MacDesktop : IDesktop
         if (ownWindow != 0)
             Send(ownWindow, sel_registerName("setIgnoresMouseEvents:"), 1);
     }
+
+    public bool Place(nint ownWindow, int x, int y)
+    {
+        if (ownWindow == 0)
+            return false;
+        // Cocoa counts upwards from the bottom of the main display.
+        SendPoint(ownWindow, sel_registerName("setFrameTopLeftPoint:"), new Point(x, CGDisplayBounds(CGMainDisplayID()).Height - y));
+        return true;
+    }
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern void SendPoint(nint receiver, nint selector, Point point);
 
     public bool ExcludeFromCapture(nint ownWindow)
     {

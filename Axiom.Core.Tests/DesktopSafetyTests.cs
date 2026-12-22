@@ -244,10 +244,10 @@ public class DesktopSafetyTests
         var screen = new Area(100, 0, 800, 600);
         var targets = ControlCatalog.Targets(
         [
-            new Control("Edit", "Password", new Area(200, 100, 100, 20)) { Password = true, Value = "hunter2" },
-            new Control("Button", "Signed in as Someone", new Area(200, 200, 40, 40)),
-            new Control("Button", "New tab", new Area(200, 500, 40, 40)),
-            new Control("Button", "Gone", new Area(200, 300, 40, 40)) { Showing = false },
+            new ScreenControl("Edit", "Password", new Area(200, 100, 100, 20)) { Password = true, Value = "hunter2" },
+            new ScreenControl("Button", "Signed in as Someone", new Area(200, 200, 40, 40)),
+            new ScreenControl("Button", "New tab", new Area(200, 500, 40, 40)),
+            new ScreenControl("Button", "Gone", new Area(200, 300, 40, 40)) { Showing = false },
         ], screen);
         Assert.Equal(["New tab", "Account", "Password"], targets.Select(t => t.Name));
         Assert.Equal("", targets[2].Value);

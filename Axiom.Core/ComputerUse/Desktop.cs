@@ -28,7 +28,7 @@ public enum MouseButton { Left, Right }
 public enum FocusKind { Unknown, Normal, Password, Terminal }
 
 /// <summary>A control read through the system's accessibility. Roles use the names of the Windows app.</summary>
-public sealed record Control(string Role, string Name, Area Bounds)
+public sealed record ScreenControl(string Role, string Name, Area Bounds)
 {
     public string Value { get; init; } = "";
     public bool Enabled { get; init; } = true;
@@ -82,10 +82,10 @@ public interface IDesktop : IScreenAndInput
     bool TypeCharacter(int rune);
     bool Activate(DesktopWindow window);
 
-    IReadOnlyList<Control> Controls(DesktopWindow window);
+    IReadOnlyList<ScreenControl> Controls(DesktopWindow window);
     FocusKind Focus(DesktopWindow window);
-    bool Invoke(Control control);
-    bool SetValue(Control control, string value);
+    bool Invoke(ScreenControl control);
+    bool SetValue(ScreenControl control, string value);
 
     IReadOnlyList<InstalledApp> Apps();
     bool Launch(InstalledApp app);
@@ -94,6 +94,12 @@ public interface IDesktop : IScreenAndInput
     void Hide(nint ownWindow);
     /// <summary>Lets clicks pass through one of Axiom's own windows.</summary>
     void ClickThrough(nint ownWindow);
+    /// <summary>Moves one of Axiom's own windows (top left corner); false where the toolkit does that in these units.</summary>
+    bool Place(nint ownWindow, int x, int y) => false;
+    /// <summary>Limits one of Axiom's windows to these parts, so it needs no compositor to look right.</summary>
+    void Shape(nint ownWindow, IReadOnlyList<Area> parts) { }
+    /// <summary>False when transparent parts of a window would show as black.</summary>
+    bool Composited => true;
     /// <summary>Keeps one of Axiom's own windows out of screenshots; false when the system cannot.</summary>
     bool ExcludeFromCapture(nint ownWindow);
 }
@@ -118,10 +124,10 @@ public sealed class UnavailableDesktop(string why, bool isMac = false) : IDeskto
     public bool Key(string key, bool down) => false;
     public bool TypeCharacter(int rune) => false;
     public bool Activate(DesktopWindow window) => false;
-    public IReadOnlyList<Control> Controls(DesktopWindow window) => [];
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => [];
     public FocusKind Focus(DesktopWindow window) => FocusKind.Unknown;
-    public bool Invoke(Control control) => false;
-    public bool SetValue(Control control, string value) => false;
+    public bool Invoke(ScreenControl control) => false;
+    public bool SetValue(ScreenControl control, string value) => false;
     public IReadOnlyList<InstalledApp> Apps() => [];
     public bool Launch(InstalledApp app) => false;
     public void Hide(nint ownWindow) { }
