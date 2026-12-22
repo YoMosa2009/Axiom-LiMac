@@ -716,7 +716,8 @@ public sealed partial class MainWindow : Window
             // The message stays in the chat, as on Windows; the notice says why there is no answer.
             if (chat == _session.Chats.Current)
                 ShowNotice(ex.Message);
-            _ = BackendLogService.LogErrorAsync("MainWindow.Send", ex);
+            if (ex.InnerException is not OperationCanceledException) // Stop is not an error.
+                _ = BackendLogService.LogErrorAsync("MainWindow.Send", ex);
         }
         finally
         {
