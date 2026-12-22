@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Mac app and tries it on a Mac that belongs to nobody, such as GitHub's: tests, signature, chat with the fake
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
-# PART app: the tests and the app itself; PART install: the Canvas attack, updates and a downloaded copy; none: everything.
+# PART app: the tests and the app itself; install: the Canvas attack and updates; download: a downloaded copy.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
@@ -9,7 +9,7 @@ sw_vers; uname -m
 
 MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small models there for the runs below.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; } # SECONDS COMMAND: macOS has no timeout command
-if [ "$PART" != install ]; then
+if [ "$PART" = app ]; then
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
 TESTS=$(ls Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
 # First only the question whether the clean-up after a command would find the right process. When it would not, the tests
@@ -21,11 +21,11 @@ echo "== core tests"; limit 270 dotnet "$TESTS" $SKIP > "$OUT/core-tests.txt" 2>
 grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
 fi
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
-python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script osx-arm64 >> "$OUT/packages.txt" 2>&1
+[ "$PART" = download ] || python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script osx-arm64 >> "$OUT/packages.txt" 2>&1
 cat "$OUT/packages.txt"
 
 TOP=$(mktemp -d); TOP=$(cd "$TOP" && pwd -P)
-for V in 1 2; do mkdir "$TOP/v$V"; tar xzf .out/Axiom-v1.18.0.$V-osx-arm64.tar.gz -C "$TOP/v$V"; done
+for V in 1 2; do [ -e .out/Axiom-v1.18.0.$V-osx-arm64.tar.gz ] || continue; mkdir "$TOP/v$V"; tar xzf .out/Axiom-v1.18.0.$V-osx-arm64.tar.gz -C "$TOP/v$V"; done
 { codesign --verify --deep --strict --verbose=2 "$TOP/v1/Axiom.app"; codesign -dvvv -r- "$TOP/v1/Axiom.app"; spctl -a -vv "$TOP/v1/Axiom.app"; } > "$OUT/signature.txt" 2>&1; cat "$OUT/signature.txt"
 
 python3 scripts/limac/fake_server.py 18080 > "$OUT/server.txt" 2>&1 &
@@ -43,7 +43,7 @@ watch_until() { # DATA TEXT SECONDS
   done
 }
 
-if [ "$PART" != install ]; then
+if [ "$PART" = app ]; then
 DATA=$TOP/chat; mkdir "$DATA"; printf 'one\ntwo\n' > "$TOP/notes.md"
 FEED=http://127.0.0.1:9/none
 cat > "$TOP/chat.txt" <<END
@@ -202,7 +202,7 @@ echo "== Computer Use"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/desktop.txt"; wa
 head -c 2000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/desktop-logs"; pkill -x TextEdit
 
 fi
-if [ "$PART" != app ]; then
+if [ "$PART" = install ]; then
 # The Canvas attack test, as canvas-attack/run.sh does it on Linux: "full" must count nothing. The -lan runs aim at this
 # machine's own network address, because macOS may treat 127.0.0.1 apart from every other address, and at names that are
 # only ever looked up: a look-up can carry data out too.
@@ -253,7 +253,9 @@ update() { # NAME FAULTS
 update delta "" 75
 update full nodelta 75
 update broken "" 150
+fi
 
+if [ "$PART" = download ]; then
 # As a person installs it: downloaded, unpacked by the Finder's own tool, refused by macOS once, allowed in Privacy &
 # Security, moved to Applications. Only the clicks are left out: the marks they leave on the app are set here. 0083 is a
 # fresh download, 0x40 is "Open Anyway", 0x100 is "moved in Finder", without which macOS runs it from a temporary place.
@@ -265,12 +267,13 @@ n=0; while [ $n -lt 40 ] && ! { [ -d "$WORK/Axiom.app" ] && ! pgrep -x "Archive 
 ls "$WORK"; APP=/Applications/Axiom.app; mv "$WORK/Axiom.app" "$APP"; echo "mark: $(xattr -p com.apple.quarantine "$APP")"; codesign --verify --deep --strict "$APP" && echo "signature valid"
 mark() { find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "'"$1"';${Q#*;}" "$F"; done' _ {} +; }
 printf 'version\nstatus\nwait 308\n' > "$WORK/script"
-start "$APP" "$WORK/data" "$WORK/script"; watch_until "$WORK/data" "wait -> 308" 15
+# "open" itself waits until somebody answers the message that macOS shows, so it runs beside this script.
+start "$APP" "$WORK/data" "$WORK/script" & watch_until "$WORK/data" "wait -> 308" 20
 [ -e "$WORK/data/dev.log" ] && echo "STARTED WITHOUT PERMISSION" || echo "refused by macOS until it is allowed"
-screencapture -x "$OUT/21-refused.png"; pkill -x CoreServicesUIAgent
-mark 00c3; start "$APP" "$WORK/data" "$WORK/script"; watch_until "$WORK/data" "wait -> 308" 45; screencapture -x "$OUT/22-allowed.png"
-echo "allowed, not moved in Finder:"; cat "$WORK/data/dev.log"; ps -axo command | grep -m1 "[A]xiom.app/Contents/MacOS/Axiom"; sleep 2; pkill -x Axiom
-mark 01c3; start "$APP" "$WORK/data2" "$WORK/script"; watch_until "$WORK/data2" "wait -> 308" 45
+screencapture -x "$OUT/21-refused.png"; pkill -x CoreServicesUIAgent; pkill -x open; sleep 2
+mark 00c3; start "$APP" "$WORK/data" "$WORK/script" & sleep 1; watch_until "$WORK/data" "wait -> 308" 45; screencapture -x "$OUT/22-allowed.png"; echo "mark: $(xattr -p com.apple.quarantine "$APP")"
+echo "allowed, not moved in Finder:"; cat "$WORK/data/dev.log"; ps -axo command | grep -m1 "[A]xiom.app/Contents/MacOS/Axiom"; sleep 2; pkill -x Axiom; pkill -x open; sleep 2
+mark 01c3; start "$APP" "$WORK/data2" "$WORK/script" & sleep 1; watch_until "$WORK/data2" "wait -> 308" 45
 echo "allowed and moved:"; cat "$WORK/data2/dev.log"; cp -r "$WORK/data2/logs" "$OUT/download-logs"
 fi
 ls ~/Library/Logs/DiagnosticReports 2> /dev/null | grep -i axiom; cp ~/Library/Logs/DiagnosticReports/Axiom* "$OUT/" 2> /dev/null

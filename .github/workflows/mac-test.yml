@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.version == '' && '["app", "install"]' || '["release"]') }}
+        part: ${{ fromJSON(inputs.version == '' && '["app", "install", "download"]' || '["release"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

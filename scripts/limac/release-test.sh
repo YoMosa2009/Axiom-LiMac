@@ -18,7 +18,7 @@ mv Axiom.app "$APP"; echo "mark: $(xattr -p com.apple.quarantine "$APP")"; versi
 sums "$APP" > before
 # What "Open Anyway" and a move in the Finder leave behind.
 find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "01c3;${Q#*;}" "$F"; done' _ {} +
-open "$APP"; sleep 20; screencapture -x "$OUT/1-started.png"; ps -axo pid,command | grep "[A]xiom.app/Contents/MacOS/Axiom" || echo "NOT RUNNING"
+open "$APP" & sleep 25; screencapture -x "$OUT/1-started.png"; ps -axo pid,command | grep "[A]xiom.app/Contents/MacOS/Axiom" || echo "NOT RUNNING"
 if [ -n "$NEXT" ]; then
   pick() { osascript - "$1" <<'END'
 on run {act}
