@@ -156,7 +156,7 @@ public sealed class UnavailableDesktop(string why, bool isMac = false) : IDeskto
 public static class SystemDesktop
 {
     /// <summary>The desktop of this computer. Never pretends: whatever cannot work says so.</summary>
-    public static IDesktop Create()
+    public static IDesktop Create(Platform.ISecretStore secrets)
     {
         if (OperatingSystem.IsMacOS())
             return new Mac.MacDesktop();
@@ -164,7 +164,7 @@ public static class SystemDesktop
             return new UnavailableDesktop("This build is for Linux and macOS.");
         // XWayland also sets DISPLAY, but it only sees X programs and its input does not reach the others.
         if (IsWayland(Environment.GetEnvironmentVariable))
-            return Wayland.WaylandDesktop.Open();
+            return Wayland.WaylandDesktop.Open(secrets);
         if (LinuxRefusal(Environment.GetEnvironmentVariable) is { } why)
             return new UnavailableDesktop(why);
         try

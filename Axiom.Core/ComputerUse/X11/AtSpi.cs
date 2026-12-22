@@ -202,12 +202,13 @@ internal sealed class AtSpi : IDisposable
                         return null;
                     var next = await Task.WhenAll(level.Select(async node =>
                     {
-                        ulong states = await OrAsync(StatesAsync(node), 0UL).ConfigureAwait(false);
+                        // A part that does not answer fails the whole question: "unknown" must not turn into "no".
+                        ulong states = await StatesAsync(node).ConfigureAwait(false);
                         bool showing = (states & 1UL << 25) != 0;
                         // Applications say nothing about showing; their windows do.
                         bool descend = showing || node.Path == RootPath;
                         return (Focused: showing && (states & 1UL << 12) != 0,
-                            Children: descend ? await OrAsync(ChildrenAsync(node), []).ConfigureAwait(false) : []);
+                            Children: descend ? await ChildrenAsync(node).ConfigureAwait(false) : []);
                     })).ConfigureAwait(false);
                     if (next.Any(found => found.Focused))
                         return true;

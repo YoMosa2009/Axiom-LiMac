@@ -22,15 +22,17 @@ public sealed record PlatformServices(
             AgentShellHost.Posix = shell;
             Malx_AI.JavaExecutionService.Confine = Sandbox.CodeSandbox.Java;
         }
-        IScreenAndInput screen = Axiom.Core.ComputerUse.SystemDesktop.Create();
+        ISecretStore secrets = OperatingSystem.IsMacOS() ? new MacKeychainSecretStore() : OperatingSystem.IsLinux() ? new LinuxSecretServiceStore()
+            : new MemorySecretStore("This build is for Linux and macOS.");
+        IScreenAndInput screen = Axiom.Core.ComputerUse.SystemDesktop.Create(secrets);
         if (OperatingSystem.IsMacOS())
-            return new("macOS", new MacKeychainSecretStore(), shell, new UnixBrowserLocator(UnixBrowserLocator.MacPaths),
+            return new("macOS", secrets, shell, new UnixBrowserLocator(UnixBrowserLocator.MacPaths),
                 new CommandSpeechOutput("say"), new MacNotifier(), screen, new CommandLinkOpener("open"));
         if (OperatingSystem.IsLinux())
-            return new("Linux", new LinuxSecretServiceStore(), shell, new UnixBrowserLocator(UnixBrowserLocator.LinuxPaths),
+            return new("Linux", secrets, shell, new UnixBrowserLocator(UnixBrowserLocator.LinuxPaths),
                 new CommandSpeechOutput("spd-say", "espeak-ng", "espeak"), new LinuxNotifier(), screen, new CommandLinkOpener("xdg-open"));
         // Windows runs this app only for development; the WPF app is the Windows edition.
-        return new("Windows (development)", new MemorySecretStore("This build is for Linux and macOS."), shell, new UnixBrowserLocator([]),
+        return new("Windows (development)", secrets, shell, new UnixBrowserLocator([]),
             new CommandSpeechOutput(), new NoNotifier(), screen, new CommandLinkOpener());
     }
 }

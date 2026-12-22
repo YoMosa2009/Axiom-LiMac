@@ -1,5 +1,6 @@
 using Axiom.Core.ComputerUse;
 using Axiom.Core.ComputerUse.Wayland;
+using Axiom.Core.Platform;
 using Tmds.DBus.Protocol;
 using Xunit;
 
@@ -26,7 +27,7 @@ public class WaylandLiveTests(ITestOutputHelper output)
     public async Task SharingAsTheUserWouldGetsAPicture()
     {
         Assert.SkipUnless(Mode == "share", "Only from scripts/limac/portal-test.sh share.");
-        var desktop = (WaylandDesktop)WaylandDesktop.Open();
+        var desktop = (WaylandDesktop)WaylandDesktop.Open(new MemorySecretStore("Test."));
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60)); // Somebody, or the script's permission, has to answer.
         try
         {

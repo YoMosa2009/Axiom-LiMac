@@ -1,4 +1,5 @@
 using Axiom.Core.ComputerUse.X11;
+using Axiom.Core.Platform;
 using Malx_AI;
 using Microsoft.Win32.SafeHandles;
 using Tmds.DBus.Protocol;
@@ -64,14 +65,14 @@ public sealed class WaylandDesktop : IDesktop
 
     internal TimeSpan FirstFrame { get; init; } = TimeSpan.FromSeconds(8);
 
-    internal WaylandDesktop(string? address, string folder, string desktop, Func<SafeFileHandle, uint, IFrameSource> frames)
+    internal WaylandDesktop(string? address, string folder, string desktop, ISecretStore secrets, Func<SafeFileHandle, uint, IFrameSource> frames)
     {
         (_address, _desktop, _frames) = (address, desktop, frames);
-        (Permission, _folder) = (new WaylandPermission(folder), folder);
+        (Permission, _folder) = (new WaylandPermission(folder, secrets), folder);
     }
 
-    internal static IDesktop Open()
-        => new WaylandDesktop(DBusAddress.Session, AppDataPaths.Root, Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "",
+    internal static IDesktop Open(ISecretStore secrets)
+        => new WaylandDesktop(DBusAddress.Session, AppDataPaths.Root, Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "", secrets,
             static (remote, node) => new PipeWireStream(remote, node));
 
     public bool IsAvailable => _address != null;

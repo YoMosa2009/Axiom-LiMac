@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Axiom.Core.ComputerUse;
 using Axiom.Core.ComputerUse.Wayland;
+using Axiom.Core.Platform;
 using Axiom.Core.Tests;
 using Axiom.Core.Workplace;
 using Malx_AI;
@@ -65,27 +66,33 @@ public class WaylandFormatTests
     }
 
     [Fact]
-    public void ThePermissionIsOffByDefaultAndCanBeForgotten()
+    public async Task ThePermissionIsOffByDefaultAndCanBeForgotten()
     {
         string folder = TestSetup.NewFolder();
-        var permission = new WaylandPermission(folder);
+        var secrets = new MemorySecretStore("Test.");
+        var permission = new WaylandPermission(folder, secrets);
         permission.Keep("token-1");
         Assert.False(permission.IsRemembered);
 
         permission.Remember = true;
         permission.Keep("token-2");
         Assert.True(permission.IsRemembered);
-        if (!OperatingSystem.IsWindows())
-            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(folder, "wayland-permission.json")));
+        // The token skips a safety question: it is in the key store and in no file.
+        Assert.Equal("token-2", secrets.Load(WaylandPermission.SecretName));
+        Assert.DoesNotContain(Directory.GetFiles(folder), file => File.ReadAllText(file).Contains("token-2"));
         Assert.Equal("token-2", permission.Take());
         Assert.Null(permission.Take()); // It works once.
 
         permission.Keep("token-3");
         permission.Forget();
         Assert.False(permission.IsRemembered);
+        await permission.Forgotten;
+        Assert.Null(secrets.Load(WaylandPermission.SecretName));
         permission.Keep("token-4");
         permission.Remember = false;
-        Assert.Empty(Directory.GetFiles(folder));
+        Assert.False(permission.IsRemembered);
+        await permission.Forgotten;
+        Assert.Null(secrets.Load(WaylandPermission.SecretName));
     }
 }
 
@@ -131,7 +138,7 @@ public class WaylandTests : IDisposable
             fake.Windows.AddRange(kwin);
             _fakes.Add(fake);
         }
-        _desktop = new WaylandDesktop(_bus!.Address, _folder, desktop, (handle, _) =>
+        _desktop = new WaylandDesktop(_bus!.Address, _folder, desktop, new MemorySecretStore("Test."), (handle, _) =>
         {
             handle.Dispose();
             var frames = new FakeFrames(800, 600);
