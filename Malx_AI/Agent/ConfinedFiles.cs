@@ -143,6 +143,12 @@ namespace Malx_AI.Agent
         /// </summary>
         public static IEnumerable<string> Files(AgentScope scope, string root, string pattern, int depth = 12)
         {
+            // "src/*.cs" means "*.cs" from src down, as it does for Directory.EnumerateFiles.
+            if (pattern.LastIndexOf('/') is >= 0 and var slash)
+            {
+                root = Path.Combine(root, pattern[..(slash + 1)]);
+                pattern = pattern[(slash + 1)..];
+            }
             List<(string Name, bool IsFolder, bool IsLink)> entries;
             try { entries = List(scope, root); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { yield break; }

@@ -111,6 +111,9 @@ public sealed partial class SandboxTests
         Assert.Contains("three", (await Call(tools, AgentToolNames.ReadFile, ("path", "a/b/c.txt"))).Output);
         Assert.Contains("c.txt:2", (await Call(tools, AgentToolNames.SearchText, ("pattern", "three"))).Output);
         Assert.Contains("c.txt", (await Call(tools, AgentToolNames.FindFiles, ("pattern", "*.txt"))).Output);
+        Assert.Contains("c.txt", (await Call(tools, AgentToolNames.FindFiles, ("pattern", "a/*.txt"))).Output);
+        Assert.Contains("no matching files", (await Call(tools, AgentToolNames.FindFiles, ("pattern", _outside + "/*"))).Output);
+        Assert.Contains("no matching files", (await Call(tools, AgentToolNames.FindFiles, ("pattern", "../outside/*"))).Output);
         Assert.Contains("dir   b", (await Call(tools, AgentToolNames.ListDirectory, ("path", "a"))).Output);
         Assert.True((await Call(tools, AgentToolNames.TakeScreenshot, ("save_path", "shots/s.png"), ("delay_ms", "0"))).Succeeded);
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(In("shots/s.png")));
@@ -140,6 +143,24 @@ public sealed partial class SandboxTests
         Assert.Equal(Kept, File.ReadAllText(Out("made")));
         Assert.Empty(undone.Restored);
         Assert.Empty(undone.Removed);
+    }
+
+    [Fact]
+    public void UndoKeepsAScriptExecutable()
+    {
+        NeedsSandbox();
+        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        File.WriteAllText(In("run.sh"), "old");
+        File.SetUnixFileMode(In("run.sh"), mode);
+        var journal = new AgentRunJournal(Path.Combine(TestSetup.DataFolder, "journal-" + Guid.NewGuid().ToString("N")));
+        journal.BeforeChange(In("run.sh"), _scope);
+        File.WriteAllText(In("run.sh"), "new");
+        journal.Seal();
+
+        journal.Undo();
+
+        Assert.Equal("old", File.ReadAllText(In("run.sh")));
+        Assert.Equal(mode, File.GetUnixFileMode(In("run.sh")));
     }
 
     [Fact]

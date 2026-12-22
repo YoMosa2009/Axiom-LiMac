@@ -322,6 +322,9 @@ namespace Malx_AI.Agent
                 // Through the open file: the path may mean something else by now.
                 try { File.SetLastWriteTimeUtc(output.SafeFileHandle, File.GetLastWriteTimeUtc(input.SafeFileHandle)); }
                 catch { /* the timestamp is a hint; the hash decides */ }
+                // A script must still be executable after its copy is put back.
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(output.SafeFileHandle, File.GetUnixFileMode(input.SafeFileHandle) & (UnixFileMode)0x1FF);
             }
         }
 
