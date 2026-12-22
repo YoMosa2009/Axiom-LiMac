@@ -39,6 +39,20 @@
     <Compile Include="..\Malx_AI\WorkplaceContextUsage.cs" Link="Shared\WorkplaceContextUsage.cs" />
     <Compile Include="..\Malx_AI\Mcp\McpModels.cs" Link="Shared\Mcp\McpModels.cs" />
     <Compile Include="..\Malx_AI\Mcp\McpMentionHelper.cs" Link="Shared\Mcp\McpMentionHelper.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpConnectorService.cs" Link="Shared\Mcp\McpConnectorService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpConnectorTexts.cs" Link="Shared\Mcp\McpConnectorTexts.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpFeatureFlags.cs" Link="Shared\Mcp\McpFeatureFlags.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpHttp.cs" Link="Shared\Mcp\McpHttp.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpOAuthBuiltIns.cs" Link="Shared\Mcp\McpOAuthBuiltIns.cs" />
+    <Compile Include="..\Malx_AI\Mcp\McpOAuthConfig.cs" Link="Shared\Mcp\McpOAuthConfig.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GoogleOAuthService.cs" Link="Shared\Mcp\GoogleOAuthService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GoogleApiConnectors.cs" Link="Shared\Mcp\GoogleApiConnectors.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GitHubOAuthService.cs" Link="Shared\Mcp\GitHubOAuthService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\GitHubApiConnectors.cs" Link="Shared\Mcp\GitHubApiConnectors.cs" />
+    <Compile Include="..\Malx_AI\Mcp\TodoistOAuthService.cs" Link="Shared\Mcp\TodoistOAuthService.cs" />
+    <Compile Include="..\Malx_AI\Mcp\TodoistApiConnectors.cs" Link="Shared\Mcp\TodoistApiConnectors.cs" />
+    <!-- Written by a release script only, and git-ignored. -->
+    <Compile Include="..\Malx_AI\Mcp\McpOAuthBuiltIns.Generated.cs" Link="Shared\Mcp\McpOAuthBuiltIns.Generated.cs" Condition="Exists('..\Malx_AI\Mcp\McpOAuthBuiltIns.Generated.cs')" />
     <Compile Include="..\Malx_AI\LocalVisionSupport.cs" Link="Shared\LocalVisionSupport.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\ComputerUseModels.cs" Link="Shared\ComputerUse\ComputerUseModels.cs" />
     <Compile Include="..\Malx_AI\ComputerUse\BrowserActionRisk.cs" Link="Shared\ComputerUse\BrowserActionRisk.cs" />
@@ -95,6 +109,8 @@
     <Compile Include="..\Malx_AI\PersonaReplyPresentation.cs" Link="Shared\PersonaReplyPresentation.cs" />
     <Compile Include="..\Malx_AI\PersonaModelContext.cs" Link="Shared\PersonaModelContext.cs" />
     <Compile Include="..\Malx_AI\PersonaMemoryService.cs" Link="Shared\PersonaMemoryService.cs" />
+    <Compile Include="..\Malx_AI\PersonaMemoryViewModel.cs" Link="Shared\PersonaMemoryViewModel.cs" />
+    <Compile Include="..\Malx_AI\RelayCommand.cs" Link="Shared\RelayCommand.cs" />
     <Compile Include="..\Malx_AI\ArtifactRenderService.cs" Link="Shared\ArtifactRenderService.cs" />
     <Compile Include="..\Malx_AI\JavaExecutionService.cs" Link="Shared\JavaExecutionService.cs" />
     <Compile Include="..\Malx_AI\JsonPersistenceRecovery.cs" Link="Shared\JsonPersistenceRecovery.cs" />
@@ -123,6 +139,10 @@
     <Compile Include="..\Malx_AI\LocalModelFitAdvisor.cs" Link="Shared\LocalModelFitAdvisor.cs" />
     <Compile Include="..\Malx_AI\FeedbackReport.cs" Link="Shared\FeedbackReport.cs" />
     <Compile Include="..\Malx_AI\DiagnosticsReport.cs" Link="Shared\DiagnosticsReport.cs" />
+    <Compile Include="..\Malx_AI\DiagnosticsService.cs" Link="Shared\DiagnosticsService.cs" />
+    <Compile Include="..\Malx_AI\FeedbackDelivery.cs" Link="Shared\FeedbackDelivery.cs" />
+    <Compile Include="..\Malx_AI\FeedbackFacts.cs" Link="Shared\FeedbackFacts.cs" />
+    <Compile Include="..\Malx_AI\OpenRouterUsageRefreshThrottle.cs" Link="Shared\OpenRouterUsageRefreshThrottle.cs" />
     <Compile Include="..\Malx_AI\GenerationStats.cs" Link="Shared\GenerationStats.cs" />
     <Compile Include="..\Malx_AI\LocalModelCapabilityProfile.cs" Link="Shared\LocalModelCapabilityProfile.cs" />
     <Compile Include="..\Malx_AI\GgufMetadataReader.cs" Link="Shared\GgufMetadataReader.cs" />

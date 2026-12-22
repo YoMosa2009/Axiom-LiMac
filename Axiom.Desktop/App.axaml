@@ -76,6 +76,28 @@
         </Style>
       </ControlTheme>
 
+      <!-- SubtleButtonStyle and PremiumButtonStyle of the Windows app. -->
+      <ControlTheme x:Key="SubtleButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+        <Setter Property="Background" Value="{DynamicResource NotebookSurfaceBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="10,2" />
+        <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.45" /></Style>
+      </ControlTheme>
+
+      <ControlTheme x:Key="PremiumButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+        <Setter Property="Background" Value="{DynamicResource PrimaryAccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource NotebookBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrimaryAccentBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource AccentMutedBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource NotebookBackgroundBrush}" />
+        </Style>
+      </ControlTheme>
+
       <ControlTheme x:Key="PlainTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />

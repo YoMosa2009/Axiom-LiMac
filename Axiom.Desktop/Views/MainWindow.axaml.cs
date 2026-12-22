@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
         Settings.Closed += () => ShowSettings(false);
         SettingsButton.Click += (_, _) => ShowSettings(true);
         InitializeLocalModels();
+        Persona.Attach();
         InitializeFirstRunGuide();
         NewChatButton.Click += (_, _) => NewChat();
         ChatTab.Click += (_, _) => ShowPage(ChatTab);
@@ -70,6 +71,7 @@ public sealed partial class MainWindow : Window
         WebButton.IsCheckedChanged += (_, _) => SetWebSearch(WebButton.IsChecked == true);
         session.Engine.Activity += label => Dispatcher.UIThread.Post(() => ShowActivity(label));
         session.Engine.Notice += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
+        session.Engine.ConfirmWrite = question => Dispatcher.UIThread.InvokeAsync(() => PromptWindow.AllowAsync(this, "Allow this action?", question));
         _activityTimer.Tick += (_, _) => UpdateActivity();
         session.Engine.Compacting += active => Dispatcher.UIThread.Post(() => CompactionStatus.IsVisible = active);
         _speedTimer.Tick += (_, _) => UpdateSpeed();
@@ -107,6 +109,7 @@ public sealed partial class MainWindow : Window
         };
         FitToScreen();
         _keysLoaded = session.LoadKeysAsync();
+        _ = session.LoadConnectorsAsync();
     }
 
     internal AppSession Session => _session;
@@ -188,8 +191,10 @@ public sealed partial class MainWindow : Window
         foreach (Button other in new[] { ChatTab, WorkplaceTab, PersonaTab })
             other.Classes.Set("active", other == tab);
         ChatPage.IsVisible = tab == ChatTab;
-        NotPortedPage.IsVisible = tab != ChatTab;
-        NotPortedTitle.Text = tab == WorkplaceTab ? "Workplace" : "Persona Memory";
+        Persona.IsVisible = tab == PersonaTab;
+        NotPortedPage.IsVisible = tab == WorkplaceTab;
+        NotPortedTitle.Text = "Workplace";
+        ShowTitle();
         ShowSettings(false);
     }
 
@@ -284,7 +289,7 @@ public sealed partial class MainWindow : Window
         bool named = chat.Name.Length > 0 && chat.Name != ChatLibrary.NewChatName;
         HeaderTitle.Text = named ? chat.Name : ChatLibrary.NewChatName;
         HeaderTitle.Classes.Set("muted", !named);
-        Title = named ? chat.Name + " - Axiom" : "Axiom";
+        ShowTitle();
         FillBranches();
         FillTray();
         UpdateContextMeter();
@@ -293,6 +298,13 @@ public sealed partial class MainWindow : Window
         if (_transcript != null)
             _transcript.IsVisible = chat.Messages.Count > 0;
         _ = FillChatListAsync();
+    }
+
+    /// <summary>The window title names what is open: the chat, or Persona memory while that page shows.</summary>
+    private void ShowTitle()
+    {
+        string name = Persona.IsVisible ? "Persona memory" : _shownChat?.Name ?? string.Empty;
+        Title = name.Length > 0 && name != ChatLibrary.NewChatName ? name + " - Axiom" : "Axiom";
     }
 
     private async Task FillChatListAsync()
@@ -743,7 +755,7 @@ public sealed partial class MainWindow : Window
     private void OpenModelMenu()
     {
         (string Id, string Label)[] models = _session.Models.ToArray();
-        var entries = models.Select(model => (model.Label, !_session.UsingLocal && model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToList();
+        var entries = models.Select(model => (model.Label, !_session.LocalSelected && model.Id == _session.Engine.ModelId, (Action)(() => _session.SelectModel(model.Id)))).ToList();
         if (_session.Local.IsLoaded)
         {
             entries.Add((_session.Local.ModelName + " (on this computer)", _session.UsingLocal, () => _session.SelectLocalModel()));
@@ -819,8 +831,10 @@ public sealed partial class MainWindow : Window
             ShowStatus("The model is still loading.");
             return false;
         }
-        bool ready = _session.UsingLocal || _session.Cloud.HasCredentialForModel(_session.Engine.ModelId);
-        ShowNotice(ready ? null : "Add an OpenRouter key or your own server in Settings to start chatting.");
+        bool ready = _session.UsingLocal || (!_session.LocalSelected && _session.Cloud.HasCredentialForModel(_session.Engine.ModelId));
+        ShowNotice(ready ? null
+            : _session.LocalSelected ? "ERROR: No model loaded. Import a model first."
+            : "Add an OpenRouter key or your own server in Settings to start chatting.");
         return ready;
     }
 
@@ -831,6 +845,12 @@ public sealed partial class MainWindow : Window
         _session.Chats.AddUserMessage(text);
         var reply = _reply = new CancellationTokenSource();
         UpdateComposer();
+        // Anonymous usage counts (mode and effort only, never content); off when diagnostics are off.
+        DiagnosticsService.RecordFeature("Chat.Send", _session.UsingLocal ? "local"
+            : _session.Cloud.IsCustomEndpointModel(_session.Engine.ModelId) ? "hybrid" : "openrouter");
+        DiagnosticsService.RecordFeature("Effort", EffortPreferenceStore.Current.ToString());
+        // Every reply of this turn reports its speed here, a local one too.
+        using IDisposable speed = GenerationTelemetry.Use(_session.Engine.Speed);
         try
         {
             await (_session.UsingLocal

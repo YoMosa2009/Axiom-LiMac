@@ -15,7 +15,7 @@ public sealed record LocalChatSettings(string SystemPrompt, float Temperature, f
 
 /// <summary>
 /// A model on this computer: load, answer, unload. Follows ImportModelFromPathAsync and the local half of
-/// SendUserMessageFromInputCoreAsync in the Windows app. Not here yet: tools, web search, Skills, Canvas, personas,
+/// SendUserMessageFromInputCoreAsync in the Windows app. Not here yet: tools, web search, Skills, Canvas,
 /// pictures (PORTING.md), and keeping what the model already read for the next turn, so a long chat is read again each time.
 /// </summary>
 public sealed partial class LocalChatEngine
@@ -32,6 +32,8 @@ public sealed partial class LocalChatEngine
     public string ModelName { get; private set; } = string.Empty;
     public string ModelPath { get; private set; } = string.Empty;
     public InferenceBackendPlan? Plan { get; private set; }
+
+    public PersonaMemoryService? Persona { get; set; }
 
     public Func<LocalChatSettings> Settings { get; set; } = () => new LocalChatSettings(LocalModelDefaults.SystemPrompt, 0.7f, 0.05f);
 
@@ -252,7 +254,8 @@ public sealed partial class LocalChatEngine
         string userText = all.Last(message => message.Role == "user").Content;
         LocalChatSettings settings = Settings();
         files = files.ToArray();
-        Turn turn = await Task.Run(() => Prepare(all, userText, files, settings), token);
+        string persona = Persona == null ? string.Empty : await Persona.GetModelContextAsync(token);
+        Turn turn = await Task.Run(() => Prepare(all, userText, files, settings, persona), token);
 
         var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = ModelName, IsThinkingInProgress = turn.Thinking, IsStreaming = true };
         UiThread.Invoke(() => messages.Add(reply));
@@ -296,7 +299,7 @@ public sealed partial class LocalChatEngine
     }
 
     /// <summary>PrepareNormalChatRequestContextAsync of the Windows app, without the parts that are not ported.</summary>
-    private Turn Prepare(ChatMessage[] all, string userText, IReadOnlyList<ChatDocumentAttachment> files, LocalChatSettings settings)
+    private Turn Prepare(ChatMessage[] all, string userText, IReadOnlyList<ChatDocumentAttachment> files, LocalChatSettings settings, string persona)
     {
         var capability = LocalModelCapabilityProfile.FromModel(string.IsNullOrWhiteSpace(ModelPath) ? ModelName : ModelPath);
         bool subOneB = capability.IsSubOneB;
@@ -311,6 +314,9 @@ public sealed partial class LocalChatEngine
         bool documentAttached = !string.IsNullOrWhiteSpace(documentContext);
 
         string prompt = CloudChatPrompts.AppendSystemInstruction(settings.SystemPrompt, EffortPolicy.BuildSystemInstruction());
+        // Sub-1B models skip the notes: their prompts are deliberately minimal and they copy stray text.
+        if (!subOneB)
+            prompt = CloudChatPrompts.AppendSystemInstruction(prompt, persona);
         if (files.Count > 0)
             prompt += "\n\n" + BuildAttachedDocumentMemoryBlock(files, userText, imagesAreVisible: false);
         if (thinking)

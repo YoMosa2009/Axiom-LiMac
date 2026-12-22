@@ -55,9 +55,9 @@ namespace Malx_AI.Mcp
 
         public event Action? Changed;
 
-        public McpConnectorService(DatabaseService? database)
+        public McpConnectorService(McpSecureStore store)
         {
-            _store = new McpSecureStore(database);
+            _store = store;
             _state = _store.Load();
             _connectors =
             [

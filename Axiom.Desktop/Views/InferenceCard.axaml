@@ -1,33 +1,53 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.InferenceCard">
-  <Border Classes="card">
-    <StackPanel Spacing="8">
-      <TextBlock Classes="title" Text="Inference Settings" />
-      <Grid ColumnDefinitions="*,*,*" ColumnSpacing="24">
-        <StackPanel>
-          <TextBlock Classes="label" Text="Temperature" />
-          <Slider x:Name="TemperatureSlider" Minimum="0" Maximum="2" TickFrequency="0.1" AutomationProperties.Name="Temperature" />
-          <TextBlock x:Name="TemperatureText" Classes="value" />
-        </StackPanel>
-        <StackPanel Grid.Column="1">
-          <TextBlock x:Name="TopPLabel" Classes="label" Text="Min-P" />
-          <Slider x:Name="MinPSlider" Minimum="0" Maximum="1" TickFrequency="0.05" AutomationProperties.Name="Min-P" />
-          <TextBlock x:Name="MinPText" Classes="value" />
-        </StackPanel>
-        <StackPanel Grid.Column="2">
-          <TextBlock Classes="label" Text="Context Length" />
-          <Slider x:Name="ContextSlider" Minimum="512" Maximum="32768" TickFrequency="512" AutomationProperties.Name="Context Length" />
-          <TextBlock x:Name="ContextText" Classes="value" />
-        </StackPanel>
-      </Grid>
-      <TextBlock x:Name="SourceText" Classes="note" />
-      <TextBlock Classes="label" Text="System Prompt" />
-      <TextBox x:Name="PromptBox" Classes="field" AcceptsReturn="True" TextWrapping="Wrap" Height="80" FontSize="11" AutomationProperties.Name="System Prompt" />
-      <TextBlock Classes="label" Text="Processing Mode" />
-      <ComboBox x:Name="ModeBox" Width="220" FontSize="12" AutomationProperties.Name="Processing Mode">
-        <ComboBoxItem Content="CPU Only" />
-        <ComboBoxItem Content="GPU Accelerated" />
-      </ComboBox>
-      <TextBlock x:Name="RecommendationText" Classes="note" Text="Recommended: Detecting hardware..." />
-    </StackPanel>
-  </Border>
+  <StackPanel>
+    <TextBlock Classes="title" Text="Inference Settings" Margin="0,0,0,16" />
+    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="24" Margin="0,0,0,20">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="label" Text="Temperature" />
+        <Slider x:Name="TemperatureSlider" Minimum="0" Maximum="2" TickFrequency="0.1" AutomationProperties.Name="Temperature" />
+        <TextBlock x:Name="TemperatureText" Classes="value" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="4">
+        <TextBlock x:Name="TopPLabel" Classes="label" Text="Min-P" />
+        <Slider x:Name="MinPSlider" Minimum="0" Maximum="1" TickFrequency="0.05" AutomationProperties.Name="Min-P" />
+        <TextBlock x:Name="MinPText" Classes="value" />
+      </StackPanel>
+      <StackPanel Grid.Column="2" Spacing="4">
+        <TextBlock Classes="label" Text="Context Length" />
+        <Slider x:Name="ContextSlider" Minimum="512" Maximum="32768" TickFrequency="512" AutomationProperties.Name="Context Length" />
+        <TextBlock x:Name="ContextText" Classes="value" />
+      </StackPanel>
+    </Grid>
+    <TextBlock x:Name="SourceText" Classes="note" Margin="0,-10,0,18" />
+    <Border Classes="section">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="label" Text="System Prompt" />
+        <TextBox x:Name="PromptBox" Classes="field" AcceptsReturn="True" TextWrapping="Wrap" Height="80" FontSize="11" AutomationProperties.Name="System Prompt" />
+      </StackPanel>
+    </Border>
+    <Border Classes="section">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="label" Text="Processing Mode" />
+        <ComboBox x:Name="ModeBox" Width="220" FontSize="12" AutomationProperties.Name="Processing Mode">
+          <ComboBoxItem Content="CPU Only" />
+          <ComboBoxItem Content="GPU Accelerated" />
+        </ComboBox>
+        <TextBlock x:Name="RecommendationText" Classes="note" Text="Recommended: Detecting hardware..." />
+        <TextBlock x:Name="ModeStatus" Classes="note" IsVisible="False" />
+      </StackPanel>
+    </Border>
+    <Border Classes="section">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Inference Source" Margin="0,0,0,10" />
+        <Border Classes="card" Padding="2" CornerRadius="8" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button x:Name="LocalButton" Classes="pill" Theme="{StaticResource QuietButton}" Content="Local" ToolTip.Tip="Use the local on-device model" />
+            <Button x:Name="HybridButton" Classes="pill" Theme="{StaticResource QuietButton}" Content="Hybrid Local" ToolTip.ShowOnDisabled="True" />
+            <Button x:Name="CloudButton" Classes="pill" Theme="{StaticResource QuietButton}" Content="Cloud" ToolTip.ShowOnDisabled="True" />
+          </StackPanel>
+        </Border>
+        <TextBlock Classes="note" Margin="0,8,0,0" Text="Local runs on-device. Hybrid Local sends compute to your own self-hosted inference server. Cloud uses your Axiom subscription or OpenRouter API key." />
+      </StackPanel>
+    </Border>
+  </StackPanel>
 </UserControl>

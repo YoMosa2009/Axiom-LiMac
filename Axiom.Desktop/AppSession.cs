@@ -15,7 +15,8 @@ public sealed partial class AppSession
         Chats = new ChatLibrary();
         CloudToolReliability.UseStoragePath(Path.Combine(AppDataPaths.Root, "cloud_tool_reliability.json"));
         ModelHealth = id => Cloud.GetModelHealthAsync(id);
-        Engine = new CloudChatEngine(Cloud) { Skills = AxiomCapabilityRegistry.Shared };
+        Engine = new CloudChatEngine(Cloud) { Skills = AxiomCapabilityRegistry.Shared, Persona = PersonaMemoryService.Shared };
+        Local.Persona = PersonaMemoryService.Shared;
         string saved = settings.Get(SettingsStore.SelectedModelSetting);
         if (Models.Any(model => model.Id == saved))
             Engine.ModelId = saved;
@@ -55,7 +56,7 @@ public sealed partial class AppSession
         .Where(model => !Cloud.IsManagedEndpointModel(model.Id) && !Cloud.IsCustomEndpointModel(model.Id))
         .Append((OpenRouterChatService.CustomEndpointModelId, "Hybrid Local"));
 
-    public string ModelLabel => UsingLocal ? Local.ModelName : Cloud.ResolveModelLabel(Engine.ModelId);
+    public string ModelLabel => UsingLocal ? Local.ModelName : LocalSelected ? "Local" : Cloud.ResolveModelLabel(Engine.ModelId);
 
     public void SelectModel(string id)
     {
@@ -88,6 +89,16 @@ public sealed partial class AppSession
             ModelChanged?.Invoke();
         return works;
     }
+
+    /// <summary>Removes every key from the system's key store. False when one may still be there.</summary>
+    public Task<bool> DeleteSecretsAsync() => Task.Run(async () =>
+    {
+        ConnectorStore.Save(new Malx_AI.Mcp.McpConnectorStateFile());
+        bool removed = await ConnectorStore.Pending;
+        foreach (string name in new[] { SettingsStore.OpenRouterKeyName, SettingsStore.CustomEndpointKeyName })
+            removed &= Platform.Secrets.Save(name, string.Empty) || Platform.Secrets.Load(name) == null;
+        return removed;
+    });
 
     private void ApplyCustomEndpoint(string key) =>
         Cloud.SetCustomEndpoint(Settings.Get(SettingsStore.CustomEndpointUrlSetting), ServerKey = key, Settings.Get(SettingsStore.CustomEndpointModelSetting));

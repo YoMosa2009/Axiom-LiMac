@@ -22,9 +22,16 @@ public sealed partial class InferenceCard : UserControl
         PromptBox.TextChanged += (_, _) => Keep(() => session.SystemPrompt = PromptBox.Text ?? string.Empty);
         ModeBox.SelectionChanged += (_, _) =>
         {
-            if (!_filling && ModeBox.SelectedIndex >= 0)
-                _ = session.SetProcessingModeAsync(ModeBox.SelectedIndex == 1 ? InferenceComputeMode.GpuAccelerated : InferenceComputeMode.CpuOnly);
+            if (_filling || ModeBox.SelectedIndex < 0)
+                return;
+            bool gpu = ModeBox.SelectedIndex == 1;
+            ModeStatus.Text = gpu ? "Processing mode set to GPU Accelerated." : "Processing mode set to CPU Only.";
+            ModeStatus.IsVisible = true;
+            _ = session.SetProcessingModeAsync(gpu ? InferenceComputeMode.GpuAccelerated : InferenceComputeMode.CpuOnly);
         };
+        LocalButton.Click += (_, _) => session.SelectLocalModel();
+        HybridButton.Click += (_, _) => session.SelectModel(OpenRouterChatService.CustomEndpointModelId);
+        CloudButton.Click += (_, _) => session.SelectCloud();
         session.ModelChanged += () =>
         {
             if (IsEffectivelyVisible)
@@ -45,8 +52,16 @@ public sealed partial class InferenceCard : UserControl
         if (_session == null)
             return;
         _filling = true;
-        // With a local model in use the controls are live; otherwise they show what the cloud model uses.
-        bool local = _session.UsingLocal || !_session.Cloud.HasCredentialForModel(_session.Engine.ModelId);
+        // With the local source the controls are live; otherwise they show what the cloud model uses.
+        bool local = _session.ShowsLocalSource;
+        bool hybrid = !local && _session.Cloud.IsCustomEndpointModel(_session.Engine.ModelId);
+        LocalButton.Classes.Set("on", local);
+        HybridButton.Classes.Set("on", hybrid);
+        CloudButton.Classes.Set("on", !local && !hybrid);
+        HybridButton.IsEnabled = _session.Cloud.HasValidCustomEndpoint;
+        CloudButton.IsEnabled = _session.Cloud.HasValidCloudCredential;
+        ToolTip.SetTip(HybridButton, HybridButton.IsEnabled ? "Send compute to your self-hosted inference server" : "Configure a custom endpoint in Settings to enable Hybrid Local");
+        ToolTip.SetTip(CloudButton, CloudButton.IsEnabled ? "Use Axiom subscription or OpenRouter cloud inference" : "Sign in to an Axiom account or add an OpenRouter API key in Settings to enable cloud mode");
         OpenRouterInferenceSettingsSnapshot? cloud = local ? null : _session.Cloud.GetInferenceSettingsSnapshot(_session.Engine.ModelId);
         TopPLabel.Text = local ? "Min-P" : "Top-P";
         TemperatureSlider.Value = cloud?.Temperature ?? _session.LocalTemperature;

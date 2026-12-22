@@ -58,6 +58,31 @@ internal static class OpenRouterKeyUsage
         string.Create(CultureInfo.CurrentCulture,
             $"{RemainingPercent(info):0.#}% left · {info.RequestsRemaining:N0} / {info.RequestsLimit:N0} requests");
 
+    /// <summary>The line under the daily usage bar.</summary>
+    public static string Hint(OpenRouterKeyInfo info, DateTimeOffset? fetchedAt)
+    {
+        string hint = !info.FetchSucceeded ? "Unable to refresh usage from OpenRouter. Try refreshing again." :
+            !info.HasDailyRequestUsage ? "OpenRouter did not report a daily request counter. Remaining usage cannot be calculated." :
+            $"{info.RequestsUsed:N0} / {info.RequestsLimit:N0} used today · resets at 00:00 UTC. Updated {fetchedAt:HH:mm:ss} UTC.";
+        if (IsExhausted(info))
+            hint = "Daily free-model quota exhausted. Resets at 00:00 UTC. " + hint;
+        return hint;
+    }
+
+    public static bool IsExhausted(OpenRouterKeyInfo info) =>
+        info.FetchSucceeded && info.HasDailyRequestUsage && info.RequestsRemaining == 0;
+
+    /// <summary>What Settings says when testing a key failed.</summary>
+    public static string FailureText(OpenRouterConnectionTestFailureReason reason) => reason switch
+    {
+        OpenRouterConnectionTestFailureReason.InvalidKey => "Invalid key",
+        OpenRouterConnectionTestFailureReason.RequestFormatError => "Request format error, check logs",
+        OpenRouterConnectionTestFailureReason.RateLimited => "Rate limited, try again shortly",
+        OpenRouterConnectionTestFailureReason.ProviderUnavailable => "Provider/model temporarily unavailable, retrying or switch models",
+        OpenRouterConnectionTestFailureReason.NetworkError => "Connection failed, check your network",
+        _ => "Test failed, check logs"
+    };
+
     public static bool IsFresh(DateTimeOffset? fetchedAt, DateTimeOffset now) =>
         fetchedAt is { } fetched && fetched.UtcDateTime.Date == now.UtcDateTime.Date &&
         now >= fetched && now - fetched < TimeSpan.FromSeconds(30);

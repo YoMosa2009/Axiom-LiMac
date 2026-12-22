@@ -16,7 +16,7 @@ namespace Malx_AI
     /// deletes anything still waiting to be sent. Builds without a configured gateway send
     /// nothing. See <see cref="DiagnosticsReport"/> for what an event contains.
     /// </summary>
-    internal static class DiagnosticsService
+    internal static partial class DiagnosticsService
     {
         public const string EnabledSettingKey = "diagnostics_enabled";
         private const string InstallIdSettingKey = "diagnostics_install_id";
@@ -48,20 +48,22 @@ namespace Malx_AI
             }
             try
             {
-                using var db = new DatabaseService();
-                string stored = db.GetSetting(EnabledSettingKey);
-                bool enabled = !string.Equals(stored, "false", StringComparison.OrdinalIgnoreCase);
-                string id = db.GetSetting(InstallIdSettingKey);
-                if (!DiagnosticsReport.IsValidInstallId(id))
+                WithSettings((read, save) =>
                 {
-                    id = DiagnosticsReport.NewInstallId();
-                    db.SaveSetting(InstallIdSettingKey, id);
-                }
-                lock (Gate)
-                {
-                    _enabled = enabled;
-                    _installId = id;
-                }
+                    string stored = read(EnabledSettingKey);
+                    bool enabled = !string.Equals(stored, "false", StringComparison.OrdinalIgnoreCase);
+                    string id = read(InstallIdSettingKey);
+                    if (!DiagnosticsReport.IsValidInstallId(id))
+                    {
+                        id = DiagnosticsReport.NewInstallId();
+                        save(InstallIdSettingKey, id);
+                    }
+                    lock (Gate)
+                    {
+                        _enabled = enabled;
+                        _installId = id;
+                    }
+                });
             }
             catch
             {
@@ -89,8 +91,7 @@ namespace Malx_AI
             }
             try
             {
-                using var db = new DatabaseService();
-                db.SaveSetting(EnabledSettingKey, enabled ? "true" : "false");
+                WithSettings((_, save) => save(EnabledSettingKey, enabled ? "true" : "false"));
             }
             catch
             {

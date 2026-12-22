@@ -8,7 +8,7 @@ namespace Axiom.Core.Chat;
 
 /// <summary>
 /// The tool loop of one turn. Follows MainWindow.RunCloudToolCallingLoopAsync and ExecuteCloudToolCallAsync in the
-/// Windows app, with the same limits, order and wording. Not here yet: connectors (PORTING.md 6).
+/// Windows app, with the same limits, order and wording.
 /// </summary>
 public sealed partial class CloudChatEngine
 {
@@ -22,6 +22,7 @@ public sealed partial class CloudChatEngine
         public Dictionary<string, string> Unavailable { get; } = new(StringComparer.Ordinal);
         public bool CanvasRequested { get; init; }
         public PythonSession? Python { get; set; }
+        public List<ConnectorToolCatalog.Tool>? DeferredConnectorTools { get; set; }
 
         public ValueTask DisposeAsync() => Python?.DisposeAsync() ?? ValueTask.CompletedTask;
     }
@@ -46,8 +47,10 @@ public sealed partial class CloudChatEngine
         if (Skills?.Skills.Any(skill => skill.IsAttached) == true)
             turn.Tools.Add(UseSkillToolDefinition);
         turn.Tools.AddRange([WebSearchToolDefinition, RunPythonToolDefinition, CalculateToolDefinition, RunJavaToolDefinition]);
+        AddConnectorTools(turn);
         turn.ProgramTools = turn.Tools.Select(tool => tool.Name)
-            .Where(name => name is "web_search" or "calculate" || name == ConversationEvidence.ToolDefinition.Name)
+            .Where(name => name is "web_search" or "calculate" or ConnectorToolCatalog.SearchToolName
+                || name == ConversationEvidence.ToolDefinition.Name || IsReadOnlyConnectorTool(name))
             .ToList();
         turn.Tools.Add(new OpenRouterToolDefinition(ToolProgram.ToolName, ToolProgram.Description(turn.ProgramTools), ToolProgram.Schema(turn.ProgramTools)));
 
@@ -72,6 +75,8 @@ public sealed partial class CloudChatEngine
             messages[^1] = messages[^1] with { Text = toolNotice + "\n\n" + messages[^1].Text };
         List<string> toolNames = turn.Tools.Select(tool => tool.Name).ToList();
         systemPrompt += "\n\n" + CloudFinishInOneReplyRule;
+        if (turn.DeferredConnectorTools != null)
+            systemPrompt += "\n\n" + ConnectorToolCatalog.BuildCatalog(turn.DeferredConnectorTools);
         string toolHabits = CloudToolReliability.BuildHints(ModelId, toolNames);
         if (toolHabits.Length > 0)
             systemPrompt += "\n\n" + toolHabits;
@@ -232,6 +237,9 @@ public sealed partial class CloudChatEngine
                 if (string.Equals(name, ToolProgram.ToolName, StringComparison.OrdinalIgnoreCase))
                     return await ExecuteProgramAsync(turn, call, conversation, token).ConfigureAwait(false);
 
+                if (await ExecuteDeferredToolAsync(turn, name, root, call, conversation, token).ConfigureAwait(false) is { } deferred)
+                    return deferred;
+
                 if (string.Equals(name, "web_search", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!NormalChatToolHarness.TryReadStringArgument(root, "query", out string query))
@@ -270,6 +278,9 @@ public sealed partial class CloudChatEngine
                     ShowActivity("Running Java");
                     return await JavaExecutionService.ExecuteAsync(code, token).ConfigureAwait(false);
                 }
+
+                if (await ExecuteConnectorToolAsync(turn, name, NormalChatToolHarness.NormalizeArgumentsJson(call.ArgumentsJson), token).ConfigureAwait(false) is { } connected)
+                    return connected;
 
                 return NormalChatToolHarness.UnknownToolError(name, turn.Tools.Select(tool => tool.Name).ToList());
             }

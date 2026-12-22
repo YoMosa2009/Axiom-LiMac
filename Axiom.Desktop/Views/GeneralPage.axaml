@@ -1,0 +1,96 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.GeneralPage">
+  <StackPanel>
+    <TextBlock Classes="title" Text="General" Margin="0,0,0,12" />
+
+    <Border Classes="card" Margin="0,0,0,14">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Border Width="34" Height="34" CornerRadius="17" Margin="0,0,12,0" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1">
+          <Path Width="14" Height="15" Stretch="Uniform" StrokeThickness="1.4" Stroke="{DynamicResource AccentBrightBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M7,7 A3,3 0 1 0 7,1 A3,3 0 1 0 7,7 M1.5,15 C1.5,11.5 4,10 7,10 C10,10 12.5,11.5 12.5,15" />
+        </Border>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock x:Name="ProfileName" Text="Your Name" FontSize="12" FontWeight="SemiBold" />
+          <TextBlock x:Name="ProfileLine" Classes="note" Margin="0,2,12,0" />
+        </StackPanel>
+        <Button x:Name="ProfileButton" Grid.Column="2" Height="30" MinWidth="120" Theme="{StaticResource SubtleButton}" Content="Your Profile" />
+      </Grid>
+    </Border>
+
+    <Border Classes="card" Margin="0,0,0,16">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Path Width="18" Height="17" Margin="0,0,12,0" Stretch="Uniform" StrokeThickness="1.4" Stroke="{DynamicResource PrimaryAccentBrush}" VerticalAlignment="Center" Data="M1,1 H17 V12 H8 L4,16 V12 H1 Z" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock Text="Send feedback or report a problem" FontSize="12" FontWeight="SemiBold" />
+          <TextBlock Classes="note" Margin="0,3,12,0" Text="Found a bug or have an idea? Tell the developer directly. Chats, files and keys are never included." />
+        </StackPanel>
+        <Button x:Name="FeedbackButton" Grid.Column="2" Height="32" MinWidth="140" Theme="{StaticResource SubtleButton}" Content="Send feedback…" />
+      </Grid>
+    </Border>
+
+    <Border Classes="section" BorderThickness="0,0,0,1" Padding="0,0,0,16" Margin="0,0,0,16">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Theme" Margin="0,0,0,8" />
+        <TextBlock Classes="note" Margin="0,0,0,10" Text="Recolours every screen. The choice is remembered and applies immediately — no restart." />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ComboBox x:Name="ThemeBox" Width="240" Height="32" FontSize="12" Margin="0,0,6,0" ToolTip.Tip="Choose the colour theme for the whole app" AutomationProperties.Name="Theme" />
+          <Border x:Name="AccentSwatch" Width="20" Height="20" CornerRadius="6" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Accent" />
+          <Border x:Name="BackgroundSwatch" Width="20" Height="20" CornerRadius="6" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Background" />
+          <Border x:Name="ForegroundSwatch" Width="20" Height="20" CornerRadius="6" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Foreground" />
+        </StackPanel>
+        <TextBlock x:Name="ThemeStatus" Classes="note" Margin="0,8,0,0" />
+      </StackPanel>
+    </Border>
+
+    <StackPanel Margin="0,0,0,16">
+      <TextBlock Classes="label" Text="Background &amp; system tray" Margin="0,0,0,8" />
+      <CheckBox Content="Allow Axiom to continue running after its window is closed" IsEnabled="False" />
+      <TextBlock Classes="note" Margin="0,6,0,10" Text="Not in this Linux and macOS build yet. Closing Axiom fully stops the process." />
+      <CheckBox Content="Keep Axiom in the system tray" IsEnabled="False" />
+      <TextBlock Classes="note" Margin="0,6,0,0" Text="Enable background operation first." />
+    </StackPanel>
+
+    <Border Classes="section">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Workplace notifications" Margin="0,0,0,8" />
+        <CheckBox Content="Notify me when a Workplace run finishes in the background" IsEnabled="False" />
+        <TextBlock Classes="note" Margin="0,6,0,0" Text="Workplace is not in this Linux and macOS build yet." />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="section" Padding="0,16,0,0">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Smart Context Compaction" Margin="0,0,0,8" />
+        <CheckBox x:Name="CompactionBox" Content="Enable automatic context optimization" />
+        <TextBlock Classes="note" Margin="0,6,0,0" Text="Automatically compresses low-priority messages when context usage reaches 80% of the model's reliability ceiling." />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="section" Padding="0,16,0,0" Margin="0,8,0,0">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Diagnostics" Margin="0,0,0,8" />
+        <CheckBox x:Name="DiagnosticsBox" Content="Send anonymous error reports and usage counts" />
+        <TextBlock Classes="note" Margin="0,6,0,0" Text="Helps fix crashes and errors. Sends the error type, where in Axiom it happened (with personal details removed), the app and system version, and counts such as which mode you chat in. Never your chats, files, notes, keys or account. Turning this off also deletes anything not yet sent." />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="section" Padding="0,16,0,0" Margin="0,8,0,0">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Application updates" Margin="0,0,0,6" />
+        <TextBlock Classes="note" Margin="0,0,0,8" Text="Axiom checks its GitHub releases. New versions can be downloaded, verified, installed, and restarted from inside the app." />
+        <TextBlock x:Name="UpdateStatus" Classes="note" Margin="0,0,0,10" />
+        <Button x:Name="CheckUpdatesButton" Height="32" MinWidth="150" HorizontalAlignment="Left" Theme="{StaticResource SubtleButton}" Content="Check for updates" />
+      </StackPanel>
+    </Border>
+
+    <Border Classes="section" Padding="0,16,0,0" Margin="0,8,0,0">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Local data" Margin="0,0,0,6" />
+        <TextBlock x:Name="ProfilePath" Classes="note" Margin="0,0,0,10" />
+        <TextBlock Classes="note" Margin="0,0,0,12" Text="Your chats, Workplace sessions, settings and connector settings are stored only in this folder on this computer, and API keys in your system's key store. They are never part of the app itself, and nothing is shared with other computers." />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button x:Name="OpenFolderButton" Height="32" MinWidth="140" Theme="{StaticResource SubtleButton}" Content="Open data folder" ToolTip.Tip="Opens the active profile folder in your file manager." />
+          <Button x:Name="ResetButton" Height="32" MinWidth="180" Theme="{StaticResource SubtleButton}" Content="Reset all local app data…" ToolTip.Tip="Deletes chats, Workplace sessions, settings, connectors, API keys, and caches for this app profile only. Restart Axiom afterward." />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

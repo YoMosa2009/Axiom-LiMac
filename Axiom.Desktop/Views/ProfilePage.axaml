@@ -1,0 +1,51 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.ProfilePage">
+  <UserControl.Styles>
+    <Style Selector="Button.mode"><Setter Property="Height" Value="24" /><Setter Property="Padding" Value="8,3" /><Setter Property="FontSize" Value="11" /><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /></Style>
+    <Style Selector="Button.mode.on"><Setter Property="Background" Value="{DynamicResource NotebookSurfaceBrush}" /><Setter Property="Foreground" Value="{DynamicResource NotebookTextBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="TextBlock.stat"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="HorizontalAlignment" Value="Center" /></Style>
+    <Style Selector="TextBlock.statName"><Setter Property="FontSize" Value="10.5" /><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /><Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="Margin" Value="0,2,0,0" /></Style>
+  </UserControl.Styles>
+  <StackPanel Margin="0,0,0,12">
+    <Button x:Name="BackButton" HorizontalAlignment="Left" Height="28" Padding="10,0" FontSize="11" Margin="0,0,0,14" Theme="{StaticResource SubtleButton}" Content="← Back to General" />
+    <Button x:Name="NameButton" HorizontalAlignment="Center" Height="40" Padding="12,4" Margin="0,0,0,14" Theme="{StaticResource QuietButton}" ToolTip.Tip="Click to change your name">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock x:Name="NameText" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource NotebookTextBrush}" />
+        <Path Width="11" Height="11" Stretch="Uniform" StrokeThickness="1.2" Stroke="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="M1,10 V8 L8,1 L10,3 L3,10 Z" />
+      </StackPanel>
+    </Button>
+
+    <Border Classes="card" Margin="0,0,0,22">
+      <Grid ColumnDefinitions="*,Auto,*,Auto,*">
+        <StackPanel>
+          <TextBlock x:Name="LifetimeText" Classes="stat" />
+          <TextBlock Classes="statName" Text="Lifetime tokens" />
+        </StackPanel>
+        <Border Grid.Column="1" Width="1" Margin="6,2" Background="{DynamicResource NotebookBorderBrush}" />
+        <StackPanel Grid.Column="2">
+          <TextBlock x:Name="LongestText" Classes="stat" />
+          <TextBlock Classes="statName" Text="Longest streak" />
+        </StackPanel>
+        <Border Grid.Column="3" Width="1" Margin="6,2" Background="{DynamicResource NotebookBorderBrush}" />
+        <StackPanel Grid.Column="4">
+          <TextBlock x:Name="CurrentText" Classes="stat" />
+          <TextBlock Classes="statName" Text="Current streak" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <DockPanel Margin="2,0,2,10">
+      <StackPanel x:Name="Modes" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+        <Button Classes="mode" Theme="{StaticResource QuietButton}" Content="Daily" Tag="Daily" />
+        <Button Classes="mode" Theme="{StaticResource QuietButton}" Content="Weekly" Tag="Weekly" />
+        <Button Classes="mode" Theme="{StaticResource QuietButton}" Content="Cumulative" Tag="Cumulative" />
+      </StackPanel>
+      <TextBlock Text="Token activity" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+    </DockPanel>
+    <Border Classes="card" Padding="12,12,12,10">
+      <StackPanel>
+        <UniformGrid x:Name="Heatmap" Columns="52" Rows="7" />
+        <Grid x:Name="Months" Margin="0,8,0,0" />
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

@@ -1,0 +1,55 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Axiom.Desktop.Views.FeedbackWindow"
+        Title="Send feedback" Width="600" SizeToContent="Height" CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource NotebookBackgroundBrush}" Foreground="{DynamicResource NotebookTextBrush}" FontFamily="{DynamicResource AppUiFont}">
+  <Window.Styles>
+    <Style Selector="TextBlock.label"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Margin" Value="0,0,0,6" /></Style>
+    <Style Selector="TextBlock.hint"><Setter Property="FontSize" Value="11" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" /></Style>
+    <Style Selector="RadioButton.kind">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="pill" Background="Transparent" CornerRadius="7" Padding="14,0" Height="30" Cursor="Hand">
+            <ContentPresenter Content="{TemplateBinding Content}" FontSize="12" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Foreground" Value="{DynamicResource DarkSecondaryBrush}" />
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+    <Style Selector="RadioButton.kind:pointerover /template/ Border#pill"><Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Style>
+    <Style Selector="RadioButton.kind:checked"><Setter Property="Foreground" Value="{DynamicResource AccentBrightBrush}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="RadioButton.kind:checked /template/ Border#pill"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" /></Style>
+    <Style Selector="Button.link"><Setter Property="Padding" Value="0" /><Setter Property="FontSize" Value="11" /><Setter Property="Foreground" Value="{DynamicResource AccentMutedBrush}" /></Style>
+  </Window.Styles>
+  <StackPanel Margin="28,20,28,22">
+    <TextBlock Text="Send feedback" FontSize="22" FontWeight="SemiBold" />
+    <TextBlock Text="Report a problem or suggest an improvement. It goes straight to the developer." FontSize="12" Margin="0,6,0,18" TextWrapping="Wrap" Foreground="{DynamicResource DarkSecondaryBrush}" />
+    <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="3" HorizontalAlignment="Left" Margin="0,0,0,16">
+      <StackPanel Orientation="Horizontal">
+        <RadioButton x:Name="KindProblem" Classes="kind" GroupName="Kind" Content="Report a problem" IsChecked="True" />
+        <RadioButton x:Name="KindIdea" Classes="kind" GroupName="Kind" Content="Suggest an idea" />
+        <RadioButton x:Name="KindOther" Classes="kind" GroupName="Kind" Content="Something else" />
+      </StackPanel>
+    </Border>
+    <TextBlock x:Name="MessageLabel" Classes="label" Text="What happened?" />
+    <TextBox x:Name="MessageInput" Classes="field" Height="150" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" FontSize="13" MaxLength="5000"
+             PlaceholderText="Describe what you were doing and what went wrong. Steps to repeat it help a lot." AutomationProperties.Name="Feedback message" />
+    <TextBlock Classes="label" Text="Your email (optional)" Margin="0,14,0,6" />
+    <TextBox x:Name="ReplyEmailBox" Classes="field" Height="34" FontSize="13" MaxLength="254" AutomationProperties.Name="Your email" />
+    <TextBlock Classes="hint" Text="Only if you'd like a reply." Margin="0,5,0,0" />
+    <CheckBox x:Name="DetailsBox" IsChecked="True" Margin="0,16,0,0" FontSize="12" Content="Include technical details (app version, system version, hardware, mode, recent error lines)" />
+    <StackPanel Orientation="Horizontal" Spacing="4" Margin="30,4,0,0">
+      <TextBlock Classes="hint" Text="Never included: your chats, files or API keys." VerticalAlignment="Center" />
+      <Button x:Name="PreviewButton" Classes="link" Theme="{StaticResource QuietButton}" Content="See exactly what will be sent" />
+    </StackPanel>
+    <TextBox x:Name="PreviewBox" Classes="field" IsVisible="False" IsReadOnly="True" Height="170" Margin="0,10,0,0" FontFamily="monospace" FontSize="11" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" />
+    <TextBlock x:Name="StatusText" IsVisible="False" Margin="0,14,0,0" FontSize="12" TextWrapping="Wrap" />
+    <DockPanel Margin="0,20,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button x:Name="CancelButton" Height="36" MinWidth="90" Theme="{StaticResource SubtleButton}" Content="Cancel" IsCancel="True" />
+        <Button x:Name="SendButton" Height="36" MinWidth="110" Padding="18,0" IsEnabled="False" Theme="{StaticResource PremiumButton}" Content="Send" />
+      </StackPanel>
+      <Button x:Name="IssueButton" Classes="link" HorizontalAlignment="Left" IsEnabled="False" Theme="{StaticResource QuietButton}" Content="Post it as a public GitHub issue instead"
+              ToolTip.Tip="Opens GitHub's issue form with your report filled in. GitHub issues are public." />
+    </DockPanel>
+  </StackPanel>
+</Window>

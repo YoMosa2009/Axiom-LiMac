@@ -88,12 +88,8 @@ public partial class MainWindow
         _openRouterUsageRemainingPercent = OpenRouterKeyUsage.RemainingPercent(info);
         OpenRouterUsageText.Text = OpenRouterKeyUsage.Label(info);
         _openRouterUsageFetchedAt = info.FetchSucceeded && info.HasDailyRequestUsage ? DateTimeOffset.UtcNow : null;
-        string hint = !info.FetchSucceeded ? "Unable to refresh usage from OpenRouter. Try refreshing again." :
-            !info.HasDailyRequestUsage ? "OpenRouter did not report a daily request counter. Remaining usage cannot be calculated." :
-            $"{info.RequestsUsed:N0} / {info.RequestsLimit:N0} used today · resets at 00:00 UTC. Updated {_openRouterUsageFetchedAt:HH:mm:ss} UTC.";
-        if (info.FetchSucceeded && info.HasDailyRequestUsage && info.RequestsRemaining == 0)
-            hint = "Daily free-model quota exhausted. Resets at 00:00 UTC. " + hint;
-        SetOpenRouterUsageHint(hint, info.HasDailyRequestUsage && info.RequestsRemaining == 0);
+        string hint = OpenRouterKeyUsage.Hint(info, _openRouterUsageFetchedAt);
+        SetOpenRouterUsageHint(hint, OpenRouterKeyUsage.IsExhausted(info));
         System.Windows.Automation.AutomationProperties.SetHelpText(OpenRouterUsageTrack, OpenRouterUsageText.Text + ". " + hint);
         UpdateOpenRouterUsageProgressBar();
     }

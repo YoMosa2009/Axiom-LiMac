@@ -42,11 +42,16 @@ internal sealed class CommandLinkOpener(params string[] tools) : ILinkOpener
     public static bool IsAllowed(string url) => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeMailto);
 
-    public bool Open(string url)
+    public bool Open(string url) => IsAllowed(url) && Start(new Uri(url).AbsoluteUri);
+
+    // A full path always starts with "/" (or a drive), so the tool cannot read it as a switch.
+    public bool OpenFolder(string path) => Directory.Exists(path) && Start(Path.GetFullPath(path));
+
+    private bool Start(string target)
     {
-        if (_tool == null || !IsAllowed(url))
+        if (_tool == null)
             return false;
-        using Process? process = SystemTool.Start(_tool, new Uri(url).AbsoluteUri);
+        using Process? process = SystemTool.Start(_tool, target);
         return process != null;
     }
 }
