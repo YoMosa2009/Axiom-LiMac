@@ -247,5 +247,24 @@ update() { # NAME FAULTS
 update delta "" 75
 update full nodelta 75
 update broken "" 150
+
+# As a person installs it: downloaded, unpacked by the Finder's own tool, refused by macOS once, allowed in Privacy &
+# Security, moved to Applications. Only the clicks are left out: the marks they leave on the app are set here. 0083 is a
+# fresh download, 0x40 is "Open Anyway", 0x100 is "moved in Finder", without which macOS runs it from a temporary place.
+echo "== downloaded copy"; WORK=$TOP/download; mkdir -p "$WORK/data" "$WORK/data2"; FEED=http://127.0.0.1:9/none
+cp .out/Axiom-v1.18.0.1-osx-arm64.tar.gz "$WORK/"
+xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$WORK/Axiom-v1.18.0.1-osx-arm64.tar.gz"
+open -g "$WORK/Axiom-v1.18.0.1-osx-arm64.tar.gz"
+n=0; while [ $n -lt 40 ] && ! { [ -d "$WORK/Axiom.app" ] && ! pgrep -x "Archive Utility" > /dev/null; }; do sleep 1; n=$((n + 1)); [ $n = 20 ] && pkill -x "Archive Utility"; done
+ls "$WORK"; APP=/Applications/Axiom.app; mv "$WORK/Axiom.app" "$APP"; echo "mark: $(xattr -p com.apple.quarantine "$APP")"; codesign --verify --deep --strict "$APP" && echo "signature valid"
+mark() { find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "'"$1"';${Q#*;}" "$F"; done' _ {} +; }
+printf 'version\nstatus\nwait 308\n' > "$WORK/script"
+start "$APP" "$WORK/data" "$WORK/script"; watch_until "$WORK/data" "wait -> 308" 15
+[ -e "$WORK/data/dev.log" ] && echo "STARTED WITHOUT PERMISSION" || echo "refused by macOS until it is allowed"
+screencapture -x "$OUT/21-refused.png"; pkill -x CoreServicesUIAgent
+mark 00c3; start "$APP" "$WORK/data" "$WORK/script"; watch_until "$WORK/data" "wait -> 308" 45; screencapture -x "$OUT/22-allowed.png"
+echo "allowed, not moved in Finder:"; cat "$WORK/data/dev.log"; ps -axo command | grep -m1 "[A]xiom.app/Contents/MacOS/Axiom"; sleep 2; pkill -x Axiom
+mark 01c3; start "$APP" "$WORK/data2" "$WORK/script"; watch_until "$WORK/data2" "wait -> 308" 45
+echo "allowed and moved:"; cat "$WORK/data2/dev.log"; cp -r "$WORK/data2/logs" "$OUT/download-logs"
 ls ~/Library/Logs/DiagnosticReports 2> /dev/null | grep -i axiom; cp ~/Library/Logs/DiagnosticReports/Axiom* "$OUT/" 2> /dev/null
 kill %1 2> /dev/null; exit 0

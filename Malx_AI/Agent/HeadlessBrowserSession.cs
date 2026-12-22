@@ -407,6 +407,10 @@ namespace Malx_AI.Agent
                 {
                     continue;
                 }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested && wait.Elapsed < TimeSpan.FromSeconds(60))
+                {
+                    continue; // No answer in time: a slow computer is still starting the browser.
+                }
                 using JsonDocument doc = JsonDocument.Parse(targets);
                 foreach (JsonElement target in doc.RootElement.EnumerateArray())
                 {
