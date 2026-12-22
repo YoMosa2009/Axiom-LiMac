@@ -28,6 +28,8 @@ internal static class Program
             Console.Error.WriteLine("Axiom is already running. Its window comes to the front.");
             return 1;
         }
+        if (OwnLibraries.Load(AppContext.BaseDirectory) is { Count: > 0 } failed)
+            _ = BackendLogService.LogEventAsync("OwnLibraries", "Not loaded early: " + string.Join(", ", failed));
         PortUpdater.ReportStarting();
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
