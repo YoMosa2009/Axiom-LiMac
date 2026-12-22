@@ -1,0 +1,75 @@
+#!/bin/sh
+# One part of the Linux desktop test, as root inside a throwaway container (.github/workflows/linux-test.yml). It installs
+# packages and makes a user, so never run it on a computer you keep.
+#   linux-test.sh tests|gnome|kde|x11 OUTDIR
+# The repo holds .out/ (packages made with --dev-script) and .cache/tests-linux (the published tests).
+# Every check writes its own line to OUTDIR/report.txt and nothing stops the rest.
+PART=$1 OUT=$2
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+[ -e /.dockerenv ] || [ -e /run/.containerenv ] || { echo "refusing: this is not a container"; exit 2; }
+mkdir -p "$OUT"; : > "$OUT/report.txt"
+. /etc/os-release
+START=$(date +%s)
+say() { echo "== $* ($(($(date +%s) - START)) s)"; }
+
+apt_get() {
+  apt-get update -q > /dev/null
+  HAVE=
+  for P in "$@"; do if apt-cache show "$P" > /dev/null 2>&1; then HAVE="$HAVE $P"; else echo "no package $P"; fi; done
+  export DEBIAN_FRONTEND=noninteractive
+  # shellcheck disable=SC2086
+  apt-get install -y -q --no-install-recommends $HAVE > "$OUT/install.txt" 2>&1 ||
+    for P in $HAVE; do apt-get install -y -q --no-install-recommends "$P" >> "$OUT/install.txt" 2>&1 || echo "INFO install: $P failed" >> "$OUT/report.txt"; done
+}
+dnf_get() { dnf install -y --setopt=install_weak_deps=False --skip-unavailable "$@" > "$OUT/install.txt" 2>&1 || echo "FAIL install: see install.txt" >> "$OUT/report.txt"; }
+
+say "packages for $PART on $PRETTY_NAME"
+case $ID in
+fedora)
+  LIST="python3 python3-gobject python3-pillow python3-xlib dbus-daemon dbus-tools procps-ng git-core util-linux shadow-utils gawk libicu openssl-libs
+    fontconfig freetype libX11 libX11-xcb libICE libSM libXrandr libXi libXcursor libXext mesa-libGL mesa-libEGL mesa-dri-drivers
+    libxkbcommon libwayland-client libwayland-cursor libwayland-egl webkit2gtk4.1 wpewebkit wpebackend-fdo libwpe glib2 dconf
+    xorg-x11-server-Xwayland xdpyinfo wl-clipboard xclip xorg-x11-xauth xprop xrdb libnotify pipewire pipewire-pulseaudio wireplumber
+    pulseaudio-utils pulseaudio-libs alsa-lib espeak-ng gnome-keyring libsecret xdg-desktop-portal bubblewrap google-noto-sans-fonts"
+  case $PART in
+    gnome) LIST="$LIST gnome-shell mutter gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
+    kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet xdg-desktop-portal-kde kscreen" ;;
+    x11) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
+  esac
+  # shellcheck disable=SC2086
+  dnf_get $LIST ;;
+*)
+  LIST="python3 python3-gi python3-pil python3-xlib dbus dbus-bin dbus-daemon ca-certificates procps git util-linux libicu-dev
+    libssl3t64 libfontconfig1 libfreetype6 libx11-6 libx11-xcb1 libice6 libsm6 libxrandr2 libxi6 libxcursor1 libxext6 libgl1 libegl1
+    libgl1-mesa-dri libegl-mesa0 libxkbcommon0 libwayland-client0 libwayland-cursor0 libwayland-egl1 libwebkit2gtk-4.1-0
+    libwpewebkit-2.0-1 libwpe-1.0-1 libwpebackend-fdo-1.0-1 libglib2.0-bin dconf-gsettings-backend dconf-service xwayland
+    wl-clipboard xclip xauth x11-utils x11-xserver-utils libnotify-bin pipewire pipewire-pulse wireplumber pulseaudio-utils
+    libpulse0 libasound2t64 espeak-ng gnome-keyring libsecret-tools xdg-desktop-portal bubblewrap fonts-noto-core"
+  case $PART in
+    gnome) LIST="$LIST gnome-shell mutter-common gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
+      [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
+    kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 libkf6wallet-bin kwalletd6 kf6-kwallet libkf5wallet-bin kwalletmanager xdg-desktop-portal-kde kscreen" ;;
+    x11) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
+  esac
+  # shellcheck disable=SC2086
+  apt_get $LIST ;;
+esac
+say "installed"
+{ uname -r; echo "$PRETTY_NAME"
+  for C in gnome-shell kwin_wayland; do command -v $C > /dev/null && $C --version 2> /dev/null; done
+  if command -v dpkg-query > /dev/null; then dpkg-query -W 'libwebkit2gtk-4.1*' 'libwpewebkit*' 'xwayland' 'xdg-desktop-portal*' 2> /dev/null
+  else rpm -q webkit2gtk4.1 wpewebkit xorg-x11-server-Xwayland xdg-desktop-portal 2>&1; fi
+} > "$OUT/versions.txt"; cat "$OUT/versions.txt"
+
+id tester > /dev/null 2>&1 || useradd -m tester
+TESTER=$(id -u tester)
+mkdir -p /tmp/.X11-unix /run/dbus "/run/user/$TESTER"; chmod 1777 /tmp/.X11-unix
+chown tester "/run/user/$TESTER"; chmod 700 "/run/user/$TESTER"
+dbus-uuidgen --ensure=/etc/machine-id; dbus-daemon --system --fork || echo "INFO setup: no system message bus" >> "$OUT/report.txt"
+chmod -R a+rwX "$OUT"; [ -d "$REPO/.cache/tests-linux" ] && chmod -R a+rwX "$REPO/.cache/tests-linux"
+
+runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \
+  DEADLINE=$((START + 1140)) sh "$REPO/scripts/limac/linux-session.sh" "$PART" "$OUT"
+echo "session script ended with $?"
+chmod -R a+rX "$OUT"
+say "report"; cat "$OUT/report.txt"

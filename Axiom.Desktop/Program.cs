@@ -34,7 +34,18 @@ internal static class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        AppBuilder builder = AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+#if DEV_SCRIPT
+        // Test builds: what Avalonia and the web view complain about goes to the log, and AXIOM_WAYLAND=1 tries
+        // Avalonia's native Wayland backend (experimental, and no fallback) in place of X11 through XWayland.
+        System.Diagnostics.Trace.Listeners.Add(new System.Diagnostics.ConsoleTraceListener(useErrorStream: true));
+        if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("AXIOM_WAYLAND") == "1")
+            builder = builder.UseWayland();
+#endif
+        return builder;
+    }
 }
 
 /// <summary>One running copy per data folder. The system releases the lock even when the app crashes.</summary>

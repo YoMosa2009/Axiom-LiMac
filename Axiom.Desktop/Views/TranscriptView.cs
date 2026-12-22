@@ -125,6 +125,10 @@ public abstract class TranscriptView<TMessage> : UserControl where TMessage : cl
     }
 
     internal Task<string?> RunScriptAsync(string script) => _web.InvokeScript(script);
+#if DEV_SCRIPT
+    /// <summary>For test logs: which web engine adapter drew this view.</summary>
+    internal string? EngineName => _web.TryGetPlatformHandle() is { } handle ? handle.GetType().Name : null;
+#endif
 
     private void Load()
     {

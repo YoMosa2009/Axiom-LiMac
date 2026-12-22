@@ -1,0 +1,121 @@
+name: Linux test
+# Started by hand only. Builds the unfinished Linux app and tries it in GNOME, KDE Plasma and plain X11 desktops with no
+# screen, inside containers on GitHub's Linux computers. Publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to test
+        required: true
+        type: string
+      only:
+        description: Only the parts whose name holds one of these words (for example "kde fedora"); empty for all
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: matrix
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os
+          systems = {"ubuntu2404": "ubuntu:24.04", "ubuntu2604": "ubuntu:26.04", "fedora45": "fedora:45", "debian13": "debian:trixie"}
+          parts = [("tests", s) for s in systems] + [("gnome", s) for s in systems]
+          parts += [("kde", s) for s in ("ubuntu2604", "fedora45", "debian13")] + [("x11", "ubuntu2404")]
+          words = os.environ["ONLY"].split()
+          include = [{"name": f"{part}-{system}", "part": part, "image": systems[system]} for part, system in parts]
+          include = [entry for entry in include if not words or any(word in entry["name"] for word in words)]
+          assert include, "no part has one of these words in its name"
+          print("matrix=" + json.dumps({"include": include}))
+          PY
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Packages and tests
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+          AVALONIA_TELEMETRY_OPTOUT: "1"
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow
+          python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script linux-x64
+          python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script linux-x64
+          dotnet publish Axiom.Core.Tests -r linux-x64 --self-contained -o .cache/tests-linux -v q
+          mkdir -p "$RUNNER_TEMP/app/.out" "$RUNNER_TEMP/next/.out"
+          cp .out/Axiom-v1.18.0.1-linux-x64* "$RUNNER_TEMP/app/.out/"
+          cp .out/Axiom-v1.18.0.2-linux-x64* "$RUNNER_TEMP/next/.out/"
+          tar czf "$RUNNER_TEMP/app/tests.tar.gz" .cache/tests-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-app
+          path: ${{ runner.temp }}/app
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-app-next
+          path: ${{ runner.temp }}/next
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 3
+  desktop:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-app
+          path: .
+      - uses: actions/download-artifact@v4
+        if: matrix.part == 'x11'
+        with:
+          name: linux-app-next
+          path: .
+      - name: Run
+        env:
+          PART: ${{ matrix.part }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          tar xzf tests.tar.gz
+          mkdir -p "$RUNNER_TEMP/results"; chmod 777 "$RUNNER_TEMP/results"
+          # WebKit's and Axiom's own sandboxes need what a container normally forbids.
+          timeout -k 30 21m docker run --rm --name axiom-test --shm-size=8g \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+            -v "$PWD:/repo" -v "$RUNNER_TEMP/results:/results" "$IMAGE" sh /repo/scripts/limac/linux-test.sh "$PART" /results ||
+            { echo "FAIL harness: the container ended with $?" | tee -a "$RUNNER_TEMP/results/report.txt"; docker rm -f axiom-test || true; }
+      - name: Report
+        if: always()
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          R="$RUNNER_TEMP/results/report.txt"; [ -s "$R" ] || { echo "no report"; exit 1; }
+          { echo "### $NAME"; echo '```'; cat "$R"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "PASS $(grep -c '^PASS' "$R")  FAIL $(grep -c '^FAIL' "$R")  SKIP $(grep -c '^SKIP' "$R")"
+          # A failed check is a result, not a broken run: the job stays green unless nothing was reported.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-${{ matrix.name }}
+          path: ${{ runner.temp }}/results
+          retention-days: 3
