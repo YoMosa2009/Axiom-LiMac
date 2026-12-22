@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -367,6 +368,12 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
             _previewMode = true;
             RefreshMode();
             await RenderAsync();
+            // WPE has no printing at all. Said plainly, instead of failing after the page was taken apart.
+            if (_view.Web?.TryGetPlatformHandle() is ILinuxWpePlatformHandle)
+            {
+                Status?.Invoke("PDF export is not available with the WPE web engine");
+                return;
+            }
             if (await _view.SnapshotAsync() is not { } snapshot || _view.Web is not { } web
                 || await _view.ShowAsync(CanvasPage.BuildPrintPage(snapshot)) != null)
             {
