@@ -75,6 +75,14 @@ public sealed partial class WorkplacePage : UserControl
         PlusButton.Click += (_, _) => OpenPlusMenu();
         ProjectButton.Click += (_, _) => OpenProjectFlyout(ProjectButton);
         Input.TextChanged += (_, _) => UpdateComposer();
+        Side.Attach(_workspace, this, () => Input.Text ?? string.Empty);
+        Side.TabChanged += ShowPanelButtons;
+        // Its folder, not the file: opening something the agent wrote could run it.
+        Side.FileRequested += file => session.Platform.Links.OpenFolder(Path.GetDirectoryName(file)!);
+        DiffButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Diff);
+        ContextButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
+        ContextText.PointerReleased += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
+        LogButton.Click += (_, _) => OpenLog();
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Tunnel);
         DragDrop.SetAllowDrop(Composer, true);
@@ -156,13 +164,49 @@ public sealed partial class WorkplacePage : UserControl
         // While a run works, Send appears as soon as there is a message for it.
         SendButton.IsVisible = !_workspace.IsRunning || SendButton.IsEnabled;
         ModelButton.IsEnabled = ProjectButton.IsEnabled = !_workspace.IsRunning;
-        int used = _workspace.ContextTokens, window = _workspace.ContextWindow;
-        ContextText.IsVisible = used > 0 && window > 0;
-        if (ContextText.IsVisible)
+        WorkplaceContextUsageResult usage = _workspace.ContextUsage(Input.Text ?? string.Empty);
+        ContextText.Text = $"{usage.Percent:0}% context";
+        ToolTip.SetTip(ContextText, $"{AgentWorkspace.FormatTokens(usage.Used)} of {AgentWorkspace.FormatTokens(usage.ContextWindow)} tokens "
+            + (usage.IsMeasured ? "(reported by the model provider)" : "(estimated)") + ". Click for the breakdown.");
+        LogBadge.IsVisible = _workspace.UnreadLogEntries > 0;
+        LogCount.Text = _workspace.UnreadLogEntries > 99 ? "99+" : _workspace.UnreadLogEntries.ToString();
+    }
+
+    private void ShowPanelButtons()
+    {
+        foreach ((Button button, WorkplacePanelTab tab) in new[] { (DiffButton, WorkplacePanelTab.Diff), (ContextButton, WorkplacePanelTab.Context) })
         {
-            ContextText.Text = $"{Math.Clamp(used * 100d / window, 0, 100):0}% context";
-            ToolTip.SetTip(ContextText, $"{used:N0} of {window:N0} tokens of the model's context were used by the last request.");
+            if (Side.Tab == tab)
+                button[!BackgroundProperty] = Brush("AccentSoftBrush");
+            else
+                button.ClearValue(BackgroundProperty);
         }
+    }
+
+    /// <summary>What happened besides the conversation: warnings, removed files, compactions.</summary>
+    private void OpenLog()
+    {
+        _workspace.ReadLog();
+        var entries = new StackPanel { Spacing = 4 };
+        foreach (WorkplaceChatMessage entry in _workspace.SystemLog)
+        {
+            string color = entry.Role switch { "error" => "DangerBrush", "warning" => "WarningBrush", _ => "NotebookBorderBrush" };
+            var words = new TextBlock { Text = entry.Content, FontSize = 11, TextWrapping = TextWrapping.Wrap };
+            var row = new Border { Padding = new Thickness(8, 5), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(2, 0, 0, 0), Child = new StackPanel { Spacing = 2, Children = { new TextBlock { Text = $"{entry.TimestampLabel}  {entry.RoleLabel}", Classes = { "muted" }, FontSize = 10 }, words } } };
+            row[!Border.BorderBrushProperty] = Brush(color);
+            row[!Border.BackgroundProperty] = Brush("SurfaceRaisedBrush");
+            entries.Children.Add(row);
+        }
+        if (entries.Children.Count == 0)
+            entries.Children.Add(new TextBlock { Text = "Nothing logged in this session.", Classes = { "muted" }, FontSize = 11 });
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        var clear = new Button { Content = "Clear", Height = 24, Padding = new Thickness(8, 0), FontSize = 10.5, Theme = Look("SubtleButton") };
+        clear.Click += (_, _) => { _workspace.ClearLog(); flyout.Hide(); };
+        DockPanel.SetDock(clear, Dock.Right);
+        var scroll = new ScrollViewer { MaxHeight = 230, Content = entries };
+        flyout.Content = new StackPanel { Width = 340, Spacing = 8, Children = { new DockPanel { Children = { clear, new TextBlock { Text = "System Log", FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } } }, scroll } };
+        flyout.Opened += (_, _) => scroll.ScrollToEnd();
+        flyout.ShowAt(LogButton);
     }
 
     private void ShowGoal()

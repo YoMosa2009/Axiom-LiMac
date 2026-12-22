@@ -46,6 +46,8 @@ def publish(runtime):
     subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none", f"-p:Version={VERSION}",
                     f"-p:TestBuild={str(OPTIONS.test).lower()}", f"-p:DevScript={str(OPTIONS.dev_script).lower()}",
                     "-o", str(folder), "-v", "q", "-clp:NoSummary;ErrorsOnly"], check=True)
+    for litter in folder.rglob(".DS_Store"):  # came with three.js
+        litter.unlink()
     if "musl" in runtime:
         assert musl_libs.fix(folder), "the llama.cpp libraries are missing"
     return folder

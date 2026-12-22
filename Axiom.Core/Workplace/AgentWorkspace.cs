@@ -201,6 +201,8 @@ internal sealed partial class AgentWorkspace
         _journals.Clear();
         _touchedFiles.Clear();
         _trackerPath = string.Empty;
+        SystemLog.Clear();
+        UnreadLogEntries = 0;
         Failure = null;
         Status = "Ready";
         _knowledgeBaseId = string.IsNullOrWhiteSpace(saved.ProjectKnowledgeBaseId) ? Guid.NewGuid().ToString("N") : saved.ProjectKnowledgeBaseId;
@@ -227,6 +229,7 @@ internal sealed partial class AgentWorkspace
                 CloudModelId = _cloud.NormalizeSelectableModelId(saved.SingleModel.CloudModelId);
         }
 
+        RestoreMeasuredContext(saved);
         RestoreGoal(saved.Goal);
         Files.Clear();
         Files.AddRange(saved.Documents.Select(document => new WorkplaceFile(document) { IsPending = false }));
@@ -240,7 +243,7 @@ internal sealed partial class AgentWorkspace
             };
             if (!string.IsNullOrWhiteSpace(card.Thinking))
                 message.SetThinking(card.Thinking, null);
-            Cards.Add(message);
+            (card.Role is "system" or "error" or "warning" or "memory" ? SystemLog : Cards).Add(message);
         }
         // Only the cards are saved: the model's conversation is rebuilt from them.
         _history.Clear();
@@ -257,6 +260,7 @@ internal sealed partial class AgentWorkspace
         saved.ProjectKnowledgeBaseId = _knowledgeBaseId;
         saved.CommandReviewMode = ReviewMode.ToString();
         saved.Goal = Goal;
+        SaveMeasuredContext(saved);
         saved.SingleModelMode = true;
         saved.CloudModeEnabled = HasChosenModel && UsesCloudService;
         saved.HybridLocalCouncilSelected = Backend == WorkplaceBackend.Hybrid;
@@ -300,6 +304,7 @@ internal sealed partial class AgentWorkspace
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 problems.Add($"{Path.GetFileName(source.SourcePath)}: {ex.Message}");
+                AddLog("warning", $"Could not attach {Path.GetFileName(source.SourcePath)}: {ex.Message}");
             }
         }
         Save();
@@ -312,6 +317,7 @@ internal sealed partial class AgentWorkspace
         if (!Files.Remove(file))
             return;
         ProjectKnowledgeStorage.RemoveStoredFile(_knowledgeBaseId, file.Document.FilePath);
+        AddLog("system", $"Removed attachment: {file.Document.Name}");
         Save();
         Changed?.Invoke();
     }

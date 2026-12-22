@@ -227,6 +227,11 @@ internal static class DevScript
                 window.OwnedWindows.Last().GetVisualDescendants().OfType<TextBox>().First(box => typed[0] == "-" || box.Name == typed[0]).Text = typed[1];
                 await Task.Delay(300);
                 return typed[0];
+            case "size": // width height
+                int[] size = [.. argument.Split(' ').Select(int.Parse)];
+                (window.WindowState, window.Width, window.Height) = (Avalonia.Controls.WindowState.Normal, size[0], size[1]);
+                await Task.Delay(500);
+                return $"{window.Bounds.Width}x{window.Bounds.Height}";
             case "theme":
                 AppTheme.Apply(argument);
                 return AppTheme.Current.Id;
@@ -364,6 +369,14 @@ internal static class DevScript
                 return $"[{agent.Title}] " + string.Join(" || ", agent.Cards.Select(card => $"{card.Role}: {card.Content.ReplaceLineEndings(" / ")} {(card.HasFileChanges ? $"<{card.FileChangesTitle} {card.AddedLinesLabel} {card.RemovedLinesLabel} undo={card.CanUndoFileChanges}>" : string.Empty)}"));
             case "script": // In the page, as a click there would.
                 return await page.Transcript!.RunScriptAsync(rest);
+            case "panel": // Diff | Context (again closes it), and its text.
+                var side = page.FindControl<WorkplacePanel>("Side")!;
+                side.Toggle(Enum.Parse<WorkplacePanelTab>(rest));
+                await Task.Delay(800);
+                return side.IsVisible ? string.Join(" | ", side.GetVisualDescendants().OfType<TextBlock>().Select(line => line.Text)) : "closed";
+            case "compact":
+                await agent.CompactNowAsync();
+                return string.Join(" | ", agent.SystemLog.Select(entry => entry.Role + ": " + entry.Content));
             case "goalmenu":
                 page.StartGoalText();
                 return "ok";

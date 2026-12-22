@@ -318,6 +318,70 @@ public sealed class WorkplaceTests
     }
 
     [Fact]
+    public async Task ThePanelShowsChangesOutputsAndTheMeasuredContext()
+    {
+        using var server = new FakeChatServer(Write("a.txt", "one\ntwo"), new Reply(["I wrote a.txt."]), Write("a.txt", "one\n2"), new Reply(["I changed a.txt."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        Assert.Empty(await workplace.SessionChangesAsync());
+        Assert.False(workplace.ContextUsage("").IsMeasured);
+        Directory.CreateDirectory(Path.Combine(_folder, ".git"));
+        File.WriteAllText(Path.Combine(_folder, ".git", "HEAD"), "ref: refs/heads/feature/x\n");
+        Assert.Equal("feature/x", workplace.GitBranch());
+
+        await workplace.SendAsync("Write a.txt");
+        await workplace.SendAsync("Change it");
+
+        WorkplaceFileChange change = Assert.Single(await workplace.SessionChangesAsync());
+        Assert.Equal(("Created", 2, 0), (change.Kind, change.Additions, change.Removals)); // both runs as one change
+        Assert.Contains(Path.Combine(_folder, "a.txt"), workplace.Outputs());
+
+        await workplace.UndoAsync(workplace.Cards.Last(card => card.HasFileChanges));
+        Assert.Contains("two", Assert.Single(await workplace.SessionChangesAsync()).AfterText);
+
+        // The provider's number replaces the estimate, survives a restart and is dropped for another model.
+        workplace.NoteMeasuredContext(5000, 100);
+        WorkplaceContextUsageResult usage = workplace.ContextUsage("");
+        Assert.True(usage.IsMeasured);
+        Assert.InRange(usage.Used, 5100, 5200);
+        int id = workplace.Sessions.Current.Id;
+        await workplace.CloseAsync();
+        workplace.StartNew();
+        Assert.False(workplace.ContextUsage("").IsMeasured);
+        workplace.Open(id);
+        Assert.True(workplace.ContextUsage("").IsMeasured);
+        workplace.UseModel(WorkplaceBackend.Local);
+        Assert.False(workplace.ContextUsage("").IsMeasured);
+    }
+
+    [Fact]
+    public async Task CompactingPutsASummaryInPlaceOfTheOldMessages()
+    {
+        using var server = new FakeChatServer([.. Enumerable.Range(0, 6).Select(i => new Reply([i < 5 ? "Answer number " + i : "THE-SUMMARY"]))]);
+        AgentWorkspace workplace = WorkplaceFor(server);
+        await workplace.CompactNowAsync();
+        Assert.Contains("Nothing to compact yet", Assert.Single(workplace.SystemLog).Content);
+        Assert.Equal(0, workplace.UnreadLogEntries);
+        for (int i = 0; i < 5; i++)
+            await workplace.SendAsync("Question number " + i);
+
+        int before = server.Requests.Count;
+        await workplace.CompactNowAsync();
+
+        Assert.Equal(before + 1, server.Requests.Count);
+        Assert.Contains("Question number 0", Sent(server, before));
+        Assert.DoesNotContain("Question number 4", Sent(server, before)); // the recent ones stay as they are
+        Assert.Contains("Context compressed", workplace.SystemLog[^1].Content);
+        Assert.Equal(10, workplace.Cards.Count); // the user still sees everything
+        Assert.False(workplace.IsRunning);
+        Assert.Equal(6, server.Requests.Count);
+
+        workplace.AddLog("warning", "Careful");
+        Assert.Equal(1, workplace.UnreadLogEntries);
+        workplace.ReadLog();
+        Assert.Equal(0, workplace.UnreadLogEntries);
+    }
+
+    [Fact]
     public async Task PausingAGoalStopsItsRunAndItWaitsForResume()
     {
         using var server = new FakeChatServer(Write("a.txt", "x"), new Reply(["Finished."]), new Reply(["GOAL COMPLETE: looked"]), new Reply(["GOAL COMPLETE: looked"]));

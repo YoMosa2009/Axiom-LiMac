@@ -326,7 +326,7 @@ internal sealed partial class AgentWorkspace
         Status = "Agent working…";
         Changed?.Invoke();
 
-        AgentRunJournal journal = BeginJournal(backup);
+        AgentRunJournal journal = _runningJournal = BeginJournal(backup);
         var tools = new AgentToolExecutor(scope, backup, _backgroundTasks, _browserControl, readBudgetChars: observation - 256,
             screenshotDirectory: Path.Combine(AppDataPaths.Root, "WorkplaceCaptures"), workplaceToolAsync: RunWorkplaceToolAsync)
         {
@@ -369,6 +369,7 @@ internal sealed partial class AgentWorkspace
         finally
         {
             _sessionRunning = false;
+            _runningJournal = null;
             EndJournal(backup, journal);
         }
 
@@ -524,14 +525,11 @@ internal sealed partial class AgentWorkspace
             },
             OnTokenUsageRecorded = (sent, received) => UiThread.Invoke(() =>
             {
-                ContextTokens = sent + received;
-                Changed?.Invoke();
+                NoteMeasuredContext(sent, received);
             })
         };
     }
 
-    /// <summary>What the last model turn used of the context window, as the provider reported it; 0 before the first.</summary>
-    public int ContextTokens { get; private set; }
     public int ContextWindow => UsesCloudService ? _cloud.GetApproximateContextWindowTokens(RequestModelId) : _local.ContextTokens;
 
     private AgentCompactionPolicy CompactionPolicy(LocalModelCapabilityProfile? capability, string prompt) => UsesCloudService
@@ -597,6 +595,7 @@ internal sealed partial class AgentWorkspace
 
     private void UpdateTracker(string request, string summary, IEnumerable<string>? steps = null)
     {
+        _trackerTokens = -1;
         try
         {
             WorkplaceTaskTrackerFileService.InitializeOrUpdateTracker(TrackerPath(), Title, request, steps?.ToList(), _touchedFiles, _backgroundTasks.ListTasks(),

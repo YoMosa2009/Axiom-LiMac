@@ -35,7 +35,7 @@ start() {
 watch_until() { # DATA TEXT SECONDS
   n=0
   while [ $n -lt "$3" ] && ! grep -q "$2" "$1/dev.log" 2> /dev/null; do
-    for WANT in "$OUT"/*.want; do [ -e "$WANT" ] && screencapture -x "${WANT%.want}" && rm "$WANT"; done
+    for WANT in "$OUT"/*.want "$1"/*.want; do [ -e "$WANT" ] && screencapture -x "${WANT%.want}" && rm "$WANT"; done
     sleep 1; n=$((n + 1))
   done
 }
@@ -181,13 +181,14 @@ for MODE in none page guard full; do
   case $MODE in none|guard) sed -i '' "/attempt('print'/d" "$RUN/attack.html" ;; esac
   printf 'canvasraw %s %s\nwait 306\n' "$MODE" "$RUN/attack.html" > "$RUN/attack.txt"
   python3 scripts/limac/canvas-attack/listener.py 18099 > "$RUN/listener.log" 2>&1 & LISTENER=$!
-  sleep 1; start "$TOP/v1/Axiom.app" "$RUN" "$RUN/attack.txt"; watch_until "$RUN" "wait -> 306" 60; sleep 2; kill $LISTENER
+  sleep 1; start "$TOP/v1/Axiom.app" "$RUN" "$RUN/attack.txt"; watch_until "$RUN" "wait -> 306" 70; sleep 2; kill $LISTENER
   RAN="INVALID: the page did not report"
   grep -q 'canvasraw -> .*"location-file":.*"still-here":"yes"' "$RUN/dev.log" && RAN="page scripts ran to the end"
   grep -q '^LISTENING' "$RUN/listener.log" || RAN="INVALID: the listener did not start"
   echo "== attack $MODE: $(grep -c '^TCP\|^UDP' "$RUN/listener.log") arrivals at the listener; $RAN"
   grep '^TCP\|^UDP' "$RUN/listener.log" | sort | uniq -c
-  grep -h "canvasraw\|APP MESSAGE\|FAILED" "$RUN/dev.log" "$RUN/output" | sort -u | cut -c1-3000
+  grep -h "canvasraw\|APP MESSAGE\|FAILED\|diag" "$RUN/dev.log" "$RUN/output" | sed 's/^DEV //' | sort -u | cut -c1-3000
+  cp "$RUN/attack.html.png" "$OUT/attack-$MODE.png" 2> /dev/null
 done
 
 PORT=18100

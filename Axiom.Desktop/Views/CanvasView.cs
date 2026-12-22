@@ -77,7 +77,11 @@ public sealed class CanvasView : UserControl
         Refusal = null;
         _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _loading = true;
-        _web!.NavigateToString(page);
+        // On a Mac the page would get http://localhost:12345/ as its address, which this view refuses and the rules block.
+        if (OperatingSystem.IsMacOS())
+            _web!.NavigateToString(page, new Uri("about:blank"));
+        else
+            _web!.NavigateToString(page);
         return null;
     }
 

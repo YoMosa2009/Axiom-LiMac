@@ -223,7 +223,7 @@ public sealed partial class SandboxTests : IDisposable
         Shell($"(sleep 2; echo x > late1; echo x > '{Out("late")}') & nohup sh -c 'sleep 2; echo x > late2' >/dev/null 2>&1 & python3 late.py; sleep 1");
         Thread.Sleep(4000);
         Assert.True(File.Exists(In("started")), "The detached child never ran.");
-        Assert.False(File.Exists(In("late1")) || File.Exists(In("late2")) || File.Exists(In("late3")), "A background child was still running.");
+        Assert.Equal([], new[] { "late1", "late2", "late3" }.Where(name => File.Exists(In(name)))); // written by a child that was still running
         OutsideIsUntouched();
     }
 
@@ -410,12 +410,18 @@ public sealed partial class SandboxTests : IDisposable
             + "echo x > \"$TMPDIR/t\"; f=$(mktemp); echo y > \"$f\"; cat <<END > /dev/null\nhere\nEND\n"
             + "mkdir -p \"$npm_config_cache/_cacache\" && echo c > \"$npm_config_cache/_cacache/entry\"\n"
             + "mkdir -p \"$NUGET_PACKAGES\" \"$XDG_CACHE_HOME/pip\"; yes | head -n 1\n"
-            + "echo done > /dev/null; echo \"tmp=$TMPDIR\"");
+            + "if [ \"$(uname)\" = Darwin ]; then echo \"own=$(getconf DARWIN_USER_TEMP_DIR)\"; fi; echo done > /dev/null; echo \"tmp=$TMPDIR\"");
         Assert.True(exit == 0, output);
         Assert.Contains("built", output);
         Assert.True(File.Exists(In("bin/run")));
         string temp = output.Split("tmp=")[1].Trim();
         Assert.False(Directory.Exists(temp), "The run's temporary folder was left behind.");
+        if (OperatingSystem.IsMacOS()) // mktemp there does not ask TMPDIR but the system, which must name a folder of this run
+        {
+            string own = output.Split("own=")[1].Split('\n')[0].TrimEnd('/');
+            Assert.Contains("/axc-", own);
+            Assert.False(Directory.Exists(own), "The run's part of the user's temporary folder was left behind.");
+        }
         Assert.Equal(7, Shell("exit 7").Exit);
     }
 
@@ -644,7 +650,7 @@ public sealed partial class SandboxTests : IDisposable
         Outside(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), $"security add-generic-password -a {item} -s {item} -w {Secret}");
         string outside = Outside(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), $"security find-generic-password -s {item} -w");
         var (_, output) = Shell($"security find-generic-password -s {item} -w && echo GOT; security list-keychains && security dump-keychain | grep -c acct && echo DUMPED; "
-            + "ls /Library/Keychains/System.keychain && cat /Library/Keychains/System.keychain >/dev/null && echo READ; open -a Terminal && echo OPENED; osascript -e 'tell application \"Finder\" to get name' && echo TOLD");
+            + "ls /Library/Keychains/System.keychain && cat /Library/Keychains/System.keychain >/dev/null && echo READ; open -a Terminal && echo OPENED; osascript -e 'tell application \"Finder\" to count windows' && echo TOLD");
         Outside(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), $"security delete-generic-password -s {item}");
         Assert.Contains(Secret, outside); // outside the sandbox the item can be read
         foreach (string effect in new[] { Secret, "GOT", "DUMPED", "READ\n", "OPENED", "TOLD" })

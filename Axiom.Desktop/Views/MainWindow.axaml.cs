@@ -97,6 +97,9 @@ public sealed partial class MainWindow : Window
         session.Chats.Changed += OnChatsChanged;
         session.ModelChanged += UpdateComposer;
         session.ModelChanged += UpdateContextMeter;
+        // Beside an open Canvas the chat can get narrow: the title gives way first, and the buttons keep only their icons.
+        ChatHeader.SizeChanged += (_, e) => HeaderTitle.MaxWidth = Math.Clamp(e.NewSize.Width - 340, 60, 420);
+        Composer.SizeChanged += (_, e) => SkillsWord.IsVisible = PluginsWord.IsVisible = WebWord.IsVisible = e.NewSize.Width >= 540;
         EffortPreferenceStore.Changed += _ => Dispatcher.UIThread.Post(UpdateComposer);
         Closing += OnClosing;
 

@@ -76,6 +76,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         };
 
         string? temp = null, never = null;
+        string[] own = [];
         List<string> line = [.. Self(), SandboxHelper.Argument];
         if (!confined)
             line.AddRange(["--", .. shell]);
@@ -89,11 +90,14 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             Directory.CreateDirectory(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             try
             {
+                own = MacSandbox.PrivateFolders(Path.GetFileName(temp));
                 SandboxPolicy policy = SandboxPolicy.Create(scope, Home, AppDataPaths.Root, temp);
+                policy = policy with { Write = [.. policy.Write, .. own] };
                 Redirect(environment, policy, temp);
                 if (OperatingSystem.IsMacOS())
                 {
                     File.WriteAllText(never, string.Empty); // asked about later, and only an existing file gets a true answer
+                    environment[MacSandbox.PrivateFoldersVariable] = Path.GetFileName(temp);
                     line.AddRange(["--", MacSandbox.Tool, "-p", MacSandbox.Profile(policy), .. shell]);
                 }
                 else
@@ -110,6 +114,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             {
                 Delete(temp);
                 File.Delete(never);
+                Array.ForEach(own, Delete);
                 throw;
             }
         }
@@ -122,7 +127,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             start.Environment[name] = value;
         // The helper is a .NET program: without this its runtime leaves debugger pipes in /tmp, which exec never removes.
         start.Environment[SandboxHelper.NoDiagnostics] = "0";
-        return new Run(start, temp, never);
+        return new Run(start, temp, never, own);
     }
 
     /// <summary>Points every cache and temporary folder at places the command may write.</summary>
@@ -207,10 +212,11 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    private sealed class Run(ProcessStartInfo start, string? temp, string? never) : PosixRun(start)
+    private sealed class Run(ProcessStartInfo start, string? temp, string? never, string[] own) : PosixRun(start)
     {
         public override void Kill(Process process)
         {
+            Sweep(); // first, while nothing has been told that a child ended
             try
             {
                 // Linux sandbox: unshare takes its whole PID namespace with it.
@@ -240,6 +246,7 @@ internal sealed class SandboxedShell : IAgentShell, IPosixShell
             {
                 Delete(temp);
                 File.Delete(never!);
+                Array.ForEach(own, SandboxedShell.Delete);
             }
         }
     }

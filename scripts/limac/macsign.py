@@ -39,7 +39,7 @@ def seal(contents):
     """Contents/_CodeSignature/CodeResources: the hash of every resource."""
     old, new = {}, {}
     for path in sorted((contents / "Resources").rglob("*")):
-        if path.is_file():
+        if path.is_file() and path.name != ".DS_Store":  # RULES2 leaves these out, so naming one breaks the seal
             data, name = path.read_bytes(), path.relative_to(contents).as_posix()
             old[name], new[name] = hashlib.sha1(data).digest(), {"hash2": sha256(data)}
     file = contents / "_CodeSignature" / "CodeResources"

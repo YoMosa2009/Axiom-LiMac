@@ -61,6 +61,9 @@ internal static class SecondCopy
             _watcher = new FileSystemWatcher(folder, Name) { EnableRaisingEvents = true };
             _watcher.Created += (_, _) =>
             {
+                // macOS may report one file twice, or one that was there before: only a file that is really there counts.
+                if (!File.Exists(file))
+                    return;
                 try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 show();
             };

@@ -85,7 +85,7 @@
     <Panel Grid.Column="1" Grid.Row="1">
       <DockPanel x:Name="ChatPage">
         <v:ProjectCanvasPanel x:Name="Canvas" DockPanel.Dock="Right" />
-        <DockPanel DockPanel.Dock="Top" Margin="28,14,12,4" ClipToBounds="True">
+        <DockPanel x:Name="ChatHeader" DockPanel.Dock="Top" Margin="28,14,12,4" ClipToBounds="True">
           <ToggleButton x:Name="CanvasToggle" DockPanel.Dock="Right" Width="32" Height="32" Padding="0" VerticalAlignment="Center" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Show Project Canvas" AutomationProperties.Name="Toggle Project Canvas">
             <!-- Panel-right glyph: window outline with the canvas column on its right edge. -->
             <Grid Width="16" Height="14">
@@ -138,7 +138,7 @@
                 <ToggleButton x:Name="WebButton" Height="30" FontWeight="Medium" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Normal chat web search disabled" AutomationProperties.Name="Web search">
                   <StackPanel Orientation="Horizontal" Spacing="7">
                     <Path Width="13" Height="13" Stretch="Uniform" StrokeThickness="1.3" Stroke="{Binding $parent[ToggleButton].Foreground}" Data="M6.5,0.4 A6.1,6.1 0 1 0 6.5,12.6 A6.1,6.1 0 1 0 6.5,0.4 M0.6,6.5 H12.4 M6.5,0.4 C3.7,2.8 3.7,10.2 6.5,12.6 C9.3,10.2 9.3,2.8 6.5,0.4" />
-                    <TextBlock Text="Web" VerticalAlignment="Center" />
+                    <TextBlock x:Name="WebWord" Text="Web" VerticalAlignment="Center" />
                   </StackPanel>
                 </ToggleButton>
                 <Button x:Name="StopButton" Classes="square" Theme="{StaticResource QuietButton}" CornerRadius="15" Margin="6,0,0,0" IsVisible="False" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Stop" AutomationProperties.Name="Stop">
@@ -148,8 +148,8 @@
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button x:Name="AttachButton" Classes="square" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach files" AutomationProperties.Name="Attach files"><Path Classes="icon" Data="{StaticResource PlusIcon}" /></Button>
-                <Button x:Name="SkillsButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach reusable Skills to every Axiom model and mode" AutomationProperties.Name="Skills"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource SkillsIcon}" /><TextBlock Text="Skills" VerticalAlignment="Center" /></StackPanel></Button>
-                <Button x:Name="PluginsButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach Axiom-native capability Plugins" AutomationProperties.Name="Plugins"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource PluginsIcon}" /><TextBlock Text="Plugins" VerticalAlignment="Center" /></StackPanel></Button>
+                <Button x:Name="SkillsButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach reusable Skills to every Axiom model and mode" AutomationProperties.Name="Skills"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource SkillsIcon}" /><TextBlock x:Name="SkillsWord" Text="Skills" VerticalAlignment="Center" /></StackPanel></Button>
+                <Button x:Name="PluginsButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Attach Axiom-native capability Plugins" AutomationProperties.Name="Plugins"><StackPanel Orientation="Horizontal" Spacing="7"><Path Classes="icon" Data="{StaticResource PluginsIcon}" /><TextBlock x:Name="PluginsWord" Text="Plugins" VerticalAlignment="Center" /></StackPanel></Button>
               </StackPanel>
             </DockPanel>
           </StackPanel>

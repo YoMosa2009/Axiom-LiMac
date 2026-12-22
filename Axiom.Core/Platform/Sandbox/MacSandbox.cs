@@ -5,7 +5,7 @@ using Malx_AI.Agent;
 
 namespace Axiom.Core.Platform.Sandbox;
 
-/// <summary>The sandbox-exec profile, and finding the processes that carry it. Nothing here has run on a Mac yet.</summary>
+/// <summary>The sandbox-exec profile, and finding the processes that carry it.</summary>
 internal static unsafe class MacSandbox
 {
     public const string Tool = "/usr/bin/sandbox-exec";
@@ -61,19 +61,54 @@ internal static unsafe class MacSandbox
         ? throw new InvalidOperationException("The command did not run: a folder name contains a control character.")
         : "\"" + path.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
+    /// <summary>Makes macOS add this name to the user's own temporary and cache folders, which many tools use whatever TMPDIR says.</summary>
+    public const string PrivateFoldersVariable = "DIRHELPER_USER_DIR_SUFFIX";
+
+    /// <summary>One command's own part of those folders, made here; the rest of them belongs to the user's other apps.</summary>
+    public static string[] PrivateFolders(string name)
+    {
+        if (!OperatingSystem.IsMacOS())
+            return [];
+        var made = new List<string>();
+        byte* buffer = stackalloc byte[1024];
+        foreach (int which in new[] { 65537, 65538 }) // _CS_DARWIN_USER_TEMP_DIR, _CS_DARWIN_USER_CACHE_DIR
+        {
+            nuint length = ((delegate* unmanaged<int, byte*, nuint, nuint>)NativeLibrary.GetExport(NativeLibrary.GetMainProgramHandle(), "confstr"))(which, buffer, 1024);
+            if (length is 0 or > 1024)
+                continue;
+            string folder = Path.Combine(AgentScope.RealPath(Marshal.PtrToStringUTF8((nint)buffer)!), name);
+            Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            made.Add(folder);
+        }
+        return [.. made];
+    }
+
     /// <summary>
     /// Kills every process in one command's sandbox, also those that left its process group. Only that sandbox may write
     /// <paramref name="inside"/> and may not write <paramref name="outside"/>. Both must exist.
     /// </summary>
     public static void KillAll(string inside, string outside)
     {
+        const int stop = 17, kill = 9;
         for (int round = 0; round < 5; round++)
         {
-            bool found = false;
-            foreach (int process in Carrying(inside, outside))
-                found |= Libc.Kill(process, 9) == 0;
-            if (!found)
+            // All are halted first. Killed one by one, a shell whose "sleep" ended first would run its next command.
+            var halted = new HashSet<int>();
+            for (int look = 0; look < 20; look++)
+            {
+                List<int> more = Carrying(inside, outside).Where(process => !halted.Contains(process)).ToList();
+                if (more.Count == 0)
+                    break;
+                foreach (int process in more)
+                {
+                    _ = Libc.Kill(process, stop);
+                    halted.Add(process);
+                }
+            }
+            if (halted.Count == 0)
                 return;
+            foreach (int process in halted)
+                _ = Libc.Kill(process, kill);
         }
     }
 

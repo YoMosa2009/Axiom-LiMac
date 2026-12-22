@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="using:Axiom.Desktop.Views"
              x:Class="Axiom.Desktop.Views.WorkplacePage" Background="{DynamicResource NotebookBackgroundBrush}">
   <!-- The Single Model agent of the Windows WorkplaceView.xaml. -->
   <UserControl.Styles>
@@ -10,12 +10,25 @@
     </Style>
   </UserControl.Styles>
   <DockPanel>
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="28,14,28,4" Spacing="10">
+    <v:WorkplacePanel x:Name="Side" DockPanel.Dock="Right" />
+    <DockPanel DockPanel.Dock="Top" Margin="28,14,20,4">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5">
+      <Button x:Name="LogButton" Height="26" Padding="8,0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Toggle system activity log" AutomationProperties.Name="System Log">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <TextBlock Text="System Log" FontSize="10.5" FontWeight="Medium" VerticalAlignment="Center" />
+          <Border x:Name="LogBadge" IsVisible="False" MinWidth="14" Height="14" CornerRadius="7" Padding="4,0" Background="{DynamicResource PrimaryAccentBrush}"><TextBlock x:Name="LogCount" FontSize="9" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+        </StackPanel>
+      </Button>
+      <Button x:Name="DiffButton" Width="26" Height="26" Padding="0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Show changed files &amp; code diffs" AutomationProperties.Name="Show diffs"><Path Classes="icon" Width="12" Height="12" StrokeThickness="1.2" Data="M1,1 H12 V12 H1 Z M4.2,4.5 H8.8 M6.5,2.4 V6.6 M4.2,9.2 H8.8" /></Button>
+      <Button x:Name="ContextButton" Width="26" Height="26" Padding="0" Theme="{StaticResource SubtleButton}" ToolTip.Tip="Context, environment, outputs and background tasks" AutomationProperties.Name="Show context"><Path Classes="icon" Width="12" Height="10" StrokeThickness="1.4" Data="M1,1 H1.2 M4,1 H12 M1,5 H1.2 M4,5 H12 M1,9 H1.2 M4,9 H12" /></Button>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="10">
       <Button x:Name="ShowSidebarButton" Width="28" Height="24" Padding="0" CornerRadius="6" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
       <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
       <TextBlock x:Name="HeaderModel" Classes="muted" FontSize="12" VerticalAlignment="Center" />
       <TextBlock x:Name="HeaderStatus" Classes="muted" FontSize="12" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
     </StackPanel>
+    </DockPanel>
     <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="700" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
       <StackPanel>
         <WrapPanel x:Name="Tray" IsVisible="False" Margin="14,12,14,-4" />
