@@ -63,6 +63,14 @@ fedora)
   apt_get $LIST ;;
 esac
 say "installed"
+# Debian 13's libdrm (2.4.124) does not list devices on the kernel's "faux" bus, where this computer's kernel puts the
+# virtual graphics device, so KWin finds none. That one library comes from Debian testing, in this container only.
+if [ "$PART" = computer-kde ] && [ "${VERSION_CODENAME:-}" = trixie ]; then
+  echo 'deb http://deb.debian.org/debian testing main' > /etc/apt/sources.list.d/testing.list
+  printf 'Package: *\nPin: release a=testing\nPin-Priority: 100\n' > /etc/apt/preferences.d/testing
+  { apt-get update -q && apt-get install -y -q --no-install-recommends -t testing libdrm2; } >> "$OUT/install.txt" 2>&1
+  echo "INFO libdrm: $(dpkg-query -W -f '${Version}' libdrm2), from Debian testing for the virtual graphics device; a Debian 13 with a real graphics card does not need it" >> "$OUT/report.txt"
+fi
 { uname -r; echo "$PRETTY_NAME"
   for C in gnome-shell kwin_wayland; do command -v $C > /dev/null && $C --version 2> /dev/null; done
   if command -v dpkg-query > /dev/null; then dpkg-query -W 'libwebkit2gtk-4.1*' 'libwpewebkit*' 'xwayland' 'xdg-desktop-portal*' 2> /dev/null

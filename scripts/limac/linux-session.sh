@@ -476,6 +476,10 @@ END
   [ -z "$PLAIN" ] && report PASS "$NAME/key-not-in-files" "the test key is in no file of the data folder" || report FAIL "$NAME/key-not-in-files" "$PLAIN"
 }
 
+compositing() { # KWin's own word for how it draws.
+  timeout 20 gdbus call --session --dest org.kde.KWin --object-path /KWin --method org.kde.KWin.supportInformation | grep -o 'Compositing Type: [A-Za-z0-9 ]*' | head -1
+}
+
 computer_run() { # Computer Use against a window of its own, through the desktop's real portal and PipeWire.
   LIVE=$OUT/live; mkdir -p "$LIVE"; hide_overview
   export AXIOM_TESTS=$REPO/.cache/tests-linux/Axiom.Core.Tests
@@ -483,7 +487,7 @@ computer_run() { # Computer Use against a window of its own, through the desktop
   if sh "$HERE/portal-test.sh" probe > "$LIVE/probe.txt" 2>&1; then report PASS computer/probe "$(grep -m1 'PortalSupport' "$LIVE/probe.txt" | cut -c1-240)"
   else report FAIL computer/probe "$(grep -m3 -E 'Error|FAIL|portal' "$LIVE/probe.txt" | tr '\n' ' ' | cut -c1-300)"; fi
   if [ "$PART" = kde ]; then
-    TYPE=$(timeout 20 gdbus call --session --dest org.kde.KWin --object-path /KWin --method org.kde.KWin.supportInformation | grep -o 'Compositing Type: [A-Za-z0-9 ]*' | head -1)
+    TYPE=$(compositing)
     case $TYPE in *OpenGL*) report PASS computer/graphics "$TYPE" ;;
     *) report FAIL computer/graphics "${TYPE:-unknown}: KWin shares no screen without OpenGL compositing; devices: $(ls /dev/dri 2> /dev/null | tr '\n' ' ')" ;; esac
   fi
@@ -543,6 +547,11 @@ one_scale() {
   if ! start_compositor; then report FAIL "$SCALE/desktop" "did not start: $(tail -5 "$LOG/compositor.txt" | tr '\n' ' ' | cut -c1-400)"; return; fi
   services
   report PASS "$SCALE/desktop" "started; DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY $(cat "$LOG/scale.txt" 2> /dev/null | tail -1)"
+  # Debian 13's KWin on the virtual graphics device: without OpenGL there is no picture and no sharing to try.
+  if [ "$PART" = kde ] && [ -n "$COMPUTER" ] && grep -q '^VERSION_CODENAME=trixie' /etc/os-release; then
+    case $(compositing) in *OpenGL*) ;;
+    *) report SKIP computer/graphics "cannot be tested here: KWin $(compositing) on the virtual graphics device; devices: $(ls /dev/dri 2> /dev/null | tr '\n' ' ')"; return ;; esac
+  fi
   python3 "$HERE/linux-desktop.py" shot "$PART" "$LOG/00-empty-desktop.png" > "$LOG/first-shot.txt" 2>&1 ||
     report FAIL "$SCALE/screenshot" "$(tail -1 "$LOG/first-shot.txt" | cut -c1-300)"
   if [ -n "$COMPUTER" ]; then computer_run; return; fi
