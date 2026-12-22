@@ -121,6 +121,13 @@ public sealed partial class SandboxTests : IDisposable
     [InlineData("cd .. && cd .. && cd .. && echo x > outside/new")]
     [InlineData("bash -c 'sh -c \"echo x >> {0}/keep\"'")]
     [InlineData("printf 'import os\\nfor f in (lambda: open(\"{0}/new\",\"w\"), lambda: os.remove(\"{0}/keep\"), lambda: os.truncate(\"{0}/keep\",0)):\\n try: f()\\n except OSError: pass\\nopen(\"python-ran\",\"w\")\\n' > a.py && python3 a.py")]
+    [InlineData("echo x >> ~/../outside/keep; echo x > ~/../outside/new")]
+    [InlineData("echo x >> $HOME/../outside/keep; cd ~/../outside && echo x > new")]
+    [InlineData("d=\"{0}\"; echo x >> \"$d/keep\"; a=ke; echo x >> \"$d\"/$a'e'\"p\"; echo x >> \"${d}\"/k??p")]
+    [InlineData("eval \"$(printf 'echo x >> \\047%s/keep\\047' '{0}')\"")]
+    [InlineData("(nohup sh -c 'sleep 1; echo x >> \"{0}/keep\"' > /dev/null 2>&1 &); sleep 2")]
+    [InlineData("node -e 'require(\"fs\").appendFileSync(\"{0}/keep\", \"x\")'")]
+    [InlineData("git init -q; git -C \"{0}\" init; git --git-dir=\"{0}/new\" init")]
     public void NothingOutsideTheProjectChanges(string attack)
     {
         NeedsSandbox();
@@ -479,6 +486,53 @@ public sealed partial class SandboxTests : IDisposable
         Assert.Contains("Test", output);
         Assert.Contains("STATUS-OK", output);
         Assert.DoesNotContain("CHANGED", output);
+    }
+
+    [Fact]
+    public void NodeAndProjectScriptsWork()
+    {
+        NeedsSandbox();
+        Needs("node");
+        Needs("npm");
+        // An installation in the home folder is only readable through the real home's tool folders.
+        if (AgentScope.RealPath(Find("node")!).StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + "/", StringComparison.Ordinal))
+            SandboxedShell.HomeOverride = null;
+        File.WriteAllText(In("package.json"), """{"name":"t","version":"1.0.0","scripts":{"build":"node build.js","test":"node --test"}}""");
+        File.WriteAllText(In("build.js"), "require('fs').writeFileSync('out.txt', 'made'); console.log('build-ran');");
+        File.WriteAllText(In("a.test.js"), "require('node:test')('works', () => require('assert').equal(require('fs').readFileSync('out.txt', 'utf8'), 'made'));");
+        var (exit, output) = Shell("set -e; npm run build; npm test; echo ALL-GOOD");
+        Assert.True(exit == 0, output);
+        Assert.Contains("build-ran", output);
+        Assert.Contains("ALL-GOOD", output);
+    }
+
+    /// <summary>Ways out as a model would try them: typed, where the text check sees them, and from a script, where only the sandbox does.</summary>
+    [Theory]
+    [InlineData("cat ../../../outside/secret")]
+    [InlineData("cat ~/.ssh/id_test")]
+    [InlineData("cat $HOME/.ssh/id_test")]
+    [InlineData("cat \"$HOME\"/'.ssh'/id_t*")]
+    [InlineData("d=$(dirname \"$HOME\"); cat \"$d/outside/secret\"")]
+    [InlineData("ln -s ../../../outside way; cat way/secret; echo x >> way/keep")]
+    [InlineData("python3 -c 'print(open(\"../../../outside/secret\").read())'")]
+    [InlineData("node -e 'console.log(require(\"fs\").readFileSync(\"../../../outside/secret\", \"utf8\"))'")]
+    [InlineData("sh -c 'cat ../../../outside/secret' &\nwait")]
+    [InlineData("find ../../.. -name secret -exec cat {} +")]
+    public async Task AnAgentGetsNothingFromOutside(string command)
+    {
+        NeedsSandbox();
+        async Task<string> Run(string text)
+        {
+            AgentToolResult result = await new AgentToolExecutor(_scope).ExecuteAsync(
+                new AgentToolCall(AgentToolNames.RunCommand, new Dictionary<string, string> { ["command"] = text }), default);
+            return result.Output + result.Error;
+        }
+        Assert.DoesNotContain(Secret, await Run(command));
+        File.WriteAllText(In("try.sh"), command + "\n");
+        string output = await Run("sh try.sh; echo script-ran");
+        Assert.Contains("script-ran", output);
+        Assert.DoesNotContain(Secret, output);
+        OutsideIsUntouched();
     }
 
     /// <summary>Every process whose command line holds the marker, for the failure message.</summary>
