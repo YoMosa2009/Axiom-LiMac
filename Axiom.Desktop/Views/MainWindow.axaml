@@ -93,6 +93,7 @@
               <TextBlock x:Name="SpeedTitle" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource DarkSecondaryBrush}" />
               <TextBlock x:Name="SpeedValue" Margin="8,0,0,0" FontSize="10" HorizontalAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" />
             </DockPanel>
+            <TextBlock x:Name="CompactionStatus" IsVisible="False" Text="Optimizing context..." FontSize="9" Foreground="{DynamicResource MutedTextBrush}" />
           </StackPanel>
         </StackPanel>
         <Border x:Name="ContextNotice" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left" Margin="28,4,28,4" Padding="10,6" CornerRadius="8" Background="{DynamicResource NotebookSurfaceBrush}" BorderThickness="1">

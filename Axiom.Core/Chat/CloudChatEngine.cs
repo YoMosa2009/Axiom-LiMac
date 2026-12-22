@@ -52,14 +52,24 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         if (!service.HasCredentialForModel(ModelId))
             throw new InvalidOperationException("Add an OpenRouter key or your own server in Settings to start chatting.");
 
-        using IDisposable speed = GenerationTelemetry.Use(Speed);
         ChatMessage[] history = messages.ToArray();
         string userText = history.Last(message => message.Role == "user").Content;
-        List<OpenRouterMessage> request = BuildHistory(history[..^1]);
         files = files.ToArray();
-        List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
+        // Recorded before anything is summarised away, so recall_context can still find it.
         using var evidence = new ConversationEvidence(AppDataPaths.Root, "chat-" + chatId,
             string.Join("\n\n", history.Select(message => message.Role + ":\n" + message.Content)));
+        try
+        {
+            await CompactIfNeededAsync(messages, files.Count > 0, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        history = messages.Where(message => message.Role != "system").ToArray();
+        using IDisposable speed = GenerationTelemetry.Use(Speed);
+        List<OpenRouterMessage> request = BuildHistory(history[..^1]);
+        List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
         string systemPrompt = await Task.Run(() => AddFiles(BuildSystemPrompt(), userText, history, files, pictures), token);
 
         var reply = new ChatMessage("assistant", string.Empty) { ModelLabel = service.ResolveModelLabel(ModelId), IsThinkingInProgress = true, IsStreaming = true };
@@ -179,6 +189,19 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         for (int index = earlier.Count - 1; index >= 0; index--)
         {
             ChatMessage message = earlier[index];
+            if (message.Role == ContextSummaryRole)
+            {
+                // A summary travels as its own exchange, so that it fits between any two turns.
+                var note = new OpenRouterMessage("user", $"(System note) Retain this summary of earlier discussion for context:\n{message.Content}");
+                var acknowledgement = new OpenRouterMessage("assistant", "Understood — I'll keep that context in mind.");
+                int cost = service.EstimateTokenCountForBudget(note.Text) + service.EstimateTokenCountForBudget(acknowledgement.Text);
+                if (kept.Count > 0 && cost > budget)
+                    break;
+                kept.Add(acknowledgement);
+                kept.Add(note);
+                budget -= cost;
+                continue;
+            }
             string text = message.Role switch
             {
                 "user" => message.Content,

@@ -69,6 +69,7 @@ public sealed partial class MainWindow : Window
         session.Engine.Activity += label => Dispatcher.UIThread.Post(() => ShowActivity(label));
         session.Engine.Notice += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
         _activityTimer.Tick += (_, _) => UpdateActivity();
+        session.Engine.Compacting += active => Dispatcher.UIThread.Post(() => CompactionStatus.IsVisible = active);
         _speedTimer.Tick += (_, _) => UpdateSpeed();
         session.Engine.Speed.LiveChanged += () => Dispatcher.UIThread.Post(UpdateSpeed);
         RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
