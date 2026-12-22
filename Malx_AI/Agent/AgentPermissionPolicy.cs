@@ -74,6 +74,10 @@ namespace Malx_AI.Agent
             @"\$recycle.bin",
         ];
 
+        // The same off Windows: folders that belong to the system, matched at the start of the path.
+        private static readonly string[] ProtectedPosixFolders =
+            ["/bin/", "/boot/", "/etc/", "/sbin/", "/usr/", "/lib/", "/lib64/", "/system/", "/library/", "/private/etc/"];
+
         /// <summary>
         /// Evaluates one call. <paramref name="sessionAllowList"/> holds the command prefixes the
         /// user chose to stop being asked about for this session.
@@ -161,6 +165,9 @@ namespace Malx_AI.Agent
                         "Blocked: writing inside protected Windows system folders is refused in both modes.");
                 }
             }
+
+            if (!OperatingSystem.IsWindows() && ProtectedPosixFolders.Any(f => path.StartsWith(f, StringComparison.OrdinalIgnoreCase)))
+                return new AgentPermissionDecision(AgentPermission.Deny, "Blocked: writing inside protected system folders is refused in both modes.");
 
             return mode == AgentApprovalMode.Auto
                 ? new AgentPermissionDecision(AgentPermission.Allow, "Auto mode.")

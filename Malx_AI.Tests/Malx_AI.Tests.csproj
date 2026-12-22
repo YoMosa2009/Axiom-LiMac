@@ -125,6 +125,7 @@
     <Compile Include="..\Malx_AI\Agent\AgentQualityGates.cs" Link="Production\Agent\AgentQualityGates.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentRunSupport.cs" Link="Production\Agent\AgentRunSupport.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentBackgroundTaskManager.cs" Link="Production\Agent\AgentBackgroundTaskManager.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentShellHost.cs" Link="Production\Agent\AgentShellHost.cs" />
     <Compile Include="..\Malx_AI\Agent\BrowserControlService.cs" Link="Production\Agent\BrowserControlService.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentPageCapture.cs" Link="Production\Agent\AgentPageCapture.cs" />
     <Compile Include="..\Malx_AI\Agent\HeadlessBrowserSession.cs" Link="Production\Agent\HeadlessBrowserSession.cs" />

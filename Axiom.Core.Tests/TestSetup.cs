@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Axiom.Core.Platform.Sandbox;
 using System.Xml.Linq;
 
 namespace Axiom.Core.Tests;
@@ -11,6 +12,9 @@ internal static class TestSetup
     [ModuleInitializer]
     internal static void UseTestDataFolder()
     {
+        // The sandbox starts the running program as its helper, which here is the test program.
+        if (Environment.GetCommandLineArgs() is [_, SandboxHelper.Argument, ..] line)
+            Environment.Exit(SandboxHelper.Run(line[1..]));
         Directory.CreateDirectory(DataFolder);
         Environment.SetEnvironmentVariable("AXIOM_DATA_DIR", DataFolder);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>

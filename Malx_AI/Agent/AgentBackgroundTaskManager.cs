@@ -53,6 +53,7 @@ namespace Malx_AI.Agent
             public bool CompletionNotified { get; set; }
             public bool TimerWakeNotified { get; set; }
             public Process? Process { get; set; }
+            public PosixRun? Posix { get; set; }
             public StringBuilder Output { get; } = new();
             public ConversationEvidence? Evidence { get; init; }
             public TaskCompletionSource<bool> ExitSignal { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -89,10 +90,15 @@ namespace Malx_AI.Agent
             string command,
             string workingDirectory,
             int wakeAfterSeconds,
-            string? title = null)
+            string? title = null,
+            AgentScope? scope = null)
         {
             if (_disposed)
                 throw new ObjectDisposedException(nameof(AgentBackgroundTaskManager));
+
+            // Also here: a caller that goes past the executor must not start an unconfined command.
+            if (!OperatingSystem.IsWindows() && (!AgentShellHost.CanRunPosix || scope == null))
+                throw new InvalidOperationException(AgentShellHost.OffReason);
 
             string normalizedCommand = AgentToolExecutor.NormalizeCommand(command);
             if (string.IsNullOrWhiteSpace(normalizedCommand))
@@ -121,22 +127,10 @@ namespace Malx_AI.Agent
                 IsRunning = true
             };
 
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "
-                    + AgentToolExecutor.EncodeForPowerShell(normalizedCommand),
-                WorkingDirectory = cwd,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = false,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
+            PosixRun? posix = OperatingSystem.IsWindows() ? null : AgentShellHost.Posix!.Prepare(normalizedCommand, scope!, cwd);
+            ProcessStartInfo startInfo = posix?.StartInfo ?? PowerShellStart(normalizedCommand, cwd);
+            entry.Posix = posix;
 
-            AgentToolExecutor.PrepareShellEnvironment(startInfo);
             var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
             entry.Process = process;
 
@@ -166,6 +160,7 @@ namespace Malx_AI.Agent
                     entry.CompletedAtUtc ??= DateTime.UtcNow;
                     entry.ExitCode = exitCode;
                 }
+                posix?.Dispose();
                 entry.ExitSignal.TrySetResult(true);
                 NotifyChanged();
             };
@@ -173,6 +168,7 @@ namespace Malx_AI.Agent
             if (!process.Start())
             {
                 process.Dispose();
+                posix?.Dispose();
                 throw new InvalidOperationException("Failed to start background PowerShell process.");
             }
 
@@ -186,8 +182,31 @@ namespace Malx_AI.Agent
 
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
+            if (posix != null)
+                process.StandardInput.Close();
             NotifyChanged();
             return ToSnapshot(entry);
+        }
+
+        private static ProcessStartInfo PowerShellStart(string normalizedCommand, string cwd)
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "
+                    + AgentToolExecutor.EncodeForPowerShell(normalizedCommand),
+                WorkingDirectory = cwd,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = false,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+
+            AgentToolExecutor.PrepareShellEnvironment(startInfo);
+            return startInfo;
         }
 
         public async Task<(AgentBackgroundTaskSnapshot? Snapshot, bool WokeByCompletion, string Message)> WaitForTaskOrWakeTimerAsync(
@@ -316,7 +335,9 @@ namespace Malx_AI.Agent
             {
                 try
                 {
-                    if (!proc.HasExited)
+                    if (entry.Posix != null)
+                        entry.Posix.Kill(proc);
+                    else if (!proc.HasExited)
                         proc.Kill(entireProcessTree: true);
                 }
                 catch { }

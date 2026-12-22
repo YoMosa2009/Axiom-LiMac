@@ -115,6 +115,7 @@
     <Compile Include="..\Malx_AI\LocalModelCapabilityProfile.cs" Link="Shared\LocalModelCapabilityProfile.cs" />
     <Compile Include="..\Malx_AI\GgufMetadataReader.cs" Link="Shared\GgufMetadataReader.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentTool.cs" Link="Shared\Agent\AgentTool.cs" />
+    <Compile Include="..\Malx_AI\Agent\AgentShellHost.cs" Link="Shared\Agent\AgentShellHost.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentPermissionPolicy.cs" Link="Shared\Agent\AgentPermissionPolicy.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentToolCallParser.cs" Link="Shared\Agent\AgentToolCallParser.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentPromptBuilder.cs" Link="Shared\Agent\AgentPromptBuilder.cs" />

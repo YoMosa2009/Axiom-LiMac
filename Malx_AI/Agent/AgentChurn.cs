@@ -45,16 +45,25 @@ namespace Malx_AI.Agent
             @"[A-Za-z]:(?:[\\/]{1,2}[^\\/\s'""`;|,()<>]+)+\.[A-Za-z0-9]{1,8}\b",
             RegexOptions.Compiled);
 
+        // Linux and macOS: redirects and tee, and paths written with "/".
+        private static readonly Regex PosixWriteVerb = new(
+            @"(?<![<>=!-])>>?\s*(?!/dev/)['""]?[\w./~-]+\.[A-Za-z0-9]{1,8}\b|\btee\s", RegexOptions.Compiled);
+
+        private static readonly Regex PosixPath = new(
+            @"(?<![\w.:/~-])(?:~|\.{1,2})?/?(?:[\w.-]+/)*[\w.-]*\w\.[A-Za-z0-9]{1,8}\b", RegexOptions.Compiled);
+
+        private static bool Writes(string text) => WriteVerb.IsMatch(text) || !OperatingSystem.IsWindows() && PosixWriteVerb.IsMatch(text);
+
         /// <summary>True when a shell command writes a file (any of the write forms above).</summary>
-        public static bool CommandWrites(string? command) => WriteVerb.IsMatch(command ?? string.Empty);
+        public static bool CommandWrites(string? command) => Writes(command ?? string.Empty);
 
         /// <summary>Files a shell command writes in place, by the paths it names. Empty for commands that only read.</summary>
         public static IReadOnlyList<string> FilesWrittenByCommand(string? command)
         {
             string text = command ?? string.Empty;
-            if (!WriteVerb.IsMatch(text))
+            if (!Writes(text))
                 return Array.Empty<string>();
-            return WindowsPath.Matches(text)
+            return (OperatingSystem.IsWindows() ? WindowsPath : PosixPath).Matches(text)
                 .Select(m => Normalize(m.Value))
                 .Where(p => !IsScriptFile(p))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -65,7 +74,7 @@ namespace Malx_AI.Agent
         public static bool IsFileReadingCommand(string? command)
         {
             string text = (command ?? string.Empty).TrimStart();
-            if (text.Length == 0 || WriteVerb.IsMatch(text))
+            if (text.Length == 0 || Writes(text))
                 return false;
             return Regex.IsMatch(text, @"^(?:\(?\s*Get-Content|Select-String|Get-ChildItem|gc\s|cat\s|type\s|dir\b|ls\b|findstr\b)", RegexOptions.IgnoreCase);
         }
@@ -102,7 +111,7 @@ namespace Malx_AI.Agent
         }
 
         private static string Normalize(string path) =>
-            Regex.Replace(path.Trim().Trim('"', '\'').Replace('/', '\\'), @"\\{2,}", "\\");
+            !OperatingSystem.IsWindows() ? path.Trim().Trim('"', '\'') : Regex.Replace(path.Trim().Trim('"', '\'').Replace('/', '\\'), @"\\{2,}", "\\");
 
         // A helper script the agent writes and runs is not the deliverable it is tuning.
         private static bool IsScriptFile(string path) =>

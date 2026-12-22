@@ -1,3 +1,5 @@
+using Malx_AI.Agent;
+
 namespace Axiom.Core.Platform;
 
 /// <summary>Everything Axiom needs from the operating system beyond files and the UI toolkit.</summary>
@@ -13,7 +15,10 @@ public sealed record PlatformServices(
 {
     public static PlatformServices CreateForThisSystem()
     {
-        IAgentShell shell = new DisabledAgentShell();
+        // The one shell for Linux and macOS; it runs nothing until AgentShellHost.PosixCommandsEnabled is set.
+        var shell = new Sandbox.SandboxedShell();
+        if (!OperatingSystem.IsWindows())
+            AgentShellHost.Posix = shell;
         IScreenAndInput screen = new NoScreenAndInputYet();
         if (OperatingSystem.IsMacOS())
             return new("macOS", new MacKeychainSecretStore(), shell, new UnixBrowserLocator(UnixBrowserLocator.MacPaths),
@@ -82,14 +87,6 @@ public interface ILinkOpener
 {
     /// <summary>Opens a web or mail link in the user's default app. Every other scheme is refused.</summary>
     bool Open(string url);
-}
-
-internal sealed class DisabledAgentShell : IAgentShell
-{
-    public bool IsEnabled => false;
-    // CommandSafetyReviewer.ReferencesPathOutsideScope knows only Windows paths, so on these systems it would let a
-    // command leave the project folder unnoticed. AgentToolExecutor also refuses on its own.
-    public string DisabledReason => "Agent commands are off on this system until the project-folder check understands its paths.";
 }
 
 internal sealed class NoScreenAndInputYet : IScreenAndInput
