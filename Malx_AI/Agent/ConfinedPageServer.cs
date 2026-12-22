@@ -35,7 +35,9 @@ internal sealed class ConfinedPageServer : IDisposable
             _address = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}{_token}";
             probe.Stop();
             _listener = new HttpListener();
-            _listener.Prefixes.Add(_address);
+            // Every path, not only the random one, which Answer checks: after a 404 of its own, HttpListener can give the next
+            // request on that connection an empty page (a page that asks for /favicon.ico would lose its next file).
+            _listener.Prefixes.Add(_address[..^_token.Length] + "/");
             try
             {
                 _listener.Start();
