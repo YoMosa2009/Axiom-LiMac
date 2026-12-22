@@ -19,7 +19,7 @@ public sealed record LocalChatSettings(string SystemPrompt, float Temperature, f
 /// <summary>
 /// A model on this computer: load, answer, unload. Follows ImportModelFromPathAsync and the local half of
 /// SendUserMessageFromInputCoreAsync in the Windows app; what the model is given is built in <see cref="LocalRequest"/>.
-/// Not here yet: pictures (PORTING.md).
+/// Pictures are in LocalChatEngine.Vision.cs.
 /// </summary>
 public sealed partial class LocalChatEngine
 {
@@ -85,12 +85,15 @@ public sealed partial class LocalChatEngine
     /// <summary>Loads a GGUF file. Throws <see cref="InvalidOperationException"/> with a message for the user.</summary>
     public async Task LoadAsync(string modelPath)
     {
-        if (IsMmprojFile(modelPath))
-            throw new InvalidOperationException("Selected file is an mmproj projector, not a text model. Local vision is not in this build yet; load the main .gguf model.");
-        if (!File.Exists(modelPath))
-            throw new InvalidOperationException($"The model file was not found: {modelPath}");
         if (IsLoading)
             throw new InvalidOperationException("Another model is still loading.");
+        if (IsMmprojFile(modelPath))
+        {
+            await ImportProjectorAsync(modelPath);
+            return;
+        }
+        if (!File.Exists(modelPath))
+            throw new InvalidOperationException($"The model file was not found: {modelPath}");
 
         IsLoading = true;
         try
@@ -165,11 +168,14 @@ public sealed partial class LocalChatEngine
             LLamaWeights weights = LLamaWeights.LoadFromFile(plan.Parameters);
             try
             {
+                // Before the context, as on Windows, so that the context is sized against what the projector left.
+                LoadProjectorNextTo(plan.Parameters.ModelPath, weights, plan.UsingGpu);
                 // Made once here, so that a context that does not fit fails now and not on the first message.
                 using (LlamaContextFactory.CreateContext(weights, plan.Parameters)) { }
             }
             catch
             {
+                DropProjector();
                 weights.Dispose();
                 throw;
             }
@@ -187,6 +193,7 @@ public sealed partial class LocalChatEngine
         await InferenceBackendService.RunScopedExclusiveAsync(InferenceBackendService.NormalChatScope, () => Task.Run(() =>
         {
             DropKept();
+            DropProjector();
             _model?.Dispose();
             _model = null;
             _params = null;
@@ -276,6 +283,7 @@ public sealed partial class LocalChatEngine
             WebContext = await BuildWebContextAsync(userText, all, token),
             Skills = Skills,
             Canvas = canvas,
+            SeesPictures = HasVision,
         };
         LocalRequest request = await Task.Run(() => LocalRequest.Build(input), token);
 
@@ -511,10 +519,10 @@ public sealed partial class LocalChatEngine
     // ── What the model already read ────────────────────────────────────────
 
     /// <summary>A context kept between turns, so that a long chat is not read again each time.</summary>
-    private sealed class KeptContext(LLamaContext context) : IDisposable
+    private sealed class KeptContext(LLamaContext context, MtmdWeights? projector) : IDisposable
     {
         public LLamaContext Context { get; } = context;
-        public InteractiveExecutor Executor { get; } = new(context);
+        public InteractiveExecutor Executor { get; } = projector == null ? new(context) : new(context, projector);
         public LLama.ChatSession? Session { get; set; }
         // What the context holds, when the next turn may continue from it.
         public string? SessionSignature { get; set; }
@@ -561,6 +569,7 @@ public sealed partial class LocalChatEngine
             && !request.Thinking
             && !request.HasWebContext
             && !request.DocumentAttached
+            && !request.HasImageFiles
             && request.CalculatorContext.Length == 0
             && request.Injections.Count == 0
             && request.ModelUserText == request.UserText
@@ -596,7 +605,7 @@ public sealed partial class LocalChatEngine
             KeptContext Fresh()
             {
                 DropKept();
-                var made = new KeptContext(LlamaContextFactory.CreateContext(model, parameters));
+                var made = new KeptContext(LlamaContextFactory.CreateContext(model, parameters), _mtmd);
                 if (isolated)
                 {
                     own?.Dispose();
@@ -622,7 +631,9 @@ public sealed partial class LocalChatEngine
                         : WithoutCurrent(gemma4 ? BuildGemma4HistoryTurns(request.History) : BuildChatMlHistoryTurns(request.History), request.UserText);
                     string? prompt = null;
                     bool maySeed = false;
-                    if (!isolated && !gemma4 && request.Injections.Count == 0)
+                    // Pictures belong to the executor that decodes them, and a turn with pictures reads everything again.
+                    bool pictures = _mtmd != null && request.Images.Count > 0;
+                    if (!isolated && !gemma4 && request.Injections.Count == 0 && !pictures)
                     {
                         int reserve = EffortPolicy.LocalGenerationReserve(request.Params.MaxTokens, request.ContextSize);
                         maySeed = CountTokens(BuildStrictChatMlPrompt(request.SystemPrompt, turns, request.ModelUserText)) <= request.ContextSize - reserve - 64;
@@ -634,14 +645,16 @@ public sealed partial class LocalChatEngine
                         }
                     }
                     bool continued = prompt != null;
-                    prompt ??= FitLocalPromptToContextWindow(request.SystemPrompt, turns, request.ModelUserText, gemma4, request.Params, request.ContextSize, CountTokens);
+                    if (!continued)
+                        current = Fresh();
+                    KeptContext used = current!;
+                    string userTurn = QueuePictures(used.Executor, request, request.ModelUserText);
+                    prompt ??= FitLocalPromptToContextWindow(request.SystemPrompt, turns, userTurn, gemma4, request.Params, request.ContextSize, CountTokens);
                     if (!continued)
                     {
-                        current = Fresh();
                         if (!request.HasWebContext)
                             prompt = ApplyPreInferenceContextReduction(prompt, request.Injections, request.UserText);
                     }
-                    KeptContext used = current!;
                     (used.StrictSignature, used.MaySeed) = (null, maySeed);
                     (stage, promptTokens) = (request.HasWebContext ? "NormalChat.IsolatedStrictPrompt" : continued ? "NormalChat.StrictPromptIncremental" : "NormalChat.StrictPrompt",
                         CountTokens(prompt));
@@ -674,7 +687,8 @@ public sealed partial class LocalChatEngine
                     KeptContext used = current!;
                     (used.SessionSignature, used.MaySeed) = (null, maySeed);
                     (stage, promptTokens) = (request.HasWebContext ? "NormalChat.IsolatedSessionTurn" : "NormalChat.SessionTurn", plan.EstimatedPromptTokens);
-                    stream = () => used.Session!.ChatAsync(new ChatHistory.Message(AuthorRole.User, plan.UserMessage), plan.InferenceParams, token);
+                    string userTurn = QueuePictures(used.Executor, request, plan.UserMessage);
+                    stream = () => used.Session!.ChatAsync(new ChatHistory.Message(AuthorRole.User, userTurn), plan.InferenceParams, token);
                 }
 
                 // An oversized decode aborts llama.cpp natively and takes the whole app with it.
@@ -696,6 +710,8 @@ public sealed partial class LocalChatEngine
                 finally
                 {
                     NativeDecodeForensics.EndDecode();
+                    if ((own ?? _kept) is { } done)
+                        DropPictures(done.Executor);
                 }
             }
             catch

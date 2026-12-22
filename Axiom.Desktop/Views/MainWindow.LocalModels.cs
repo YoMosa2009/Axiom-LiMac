@@ -66,7 +66,8 @@ public sealed partial class MainWindow
         try
         {
             await _session.Local.LoadAsync(path);
-            if (_session.Local.IsLoaded)
+            // An imported projector only adds sight to the model that is loaded; the model stays the one to remember.
+            if (_session.Local.IsLoaded && !LocalVisionSupport.IsMmprojFile(path))
             {
                 _session.SelectLocalModel();
                 _session.Settings.Set("last_model", _session.Local.ModelName);

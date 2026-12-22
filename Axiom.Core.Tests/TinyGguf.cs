@@ -89,7 +89,67 @@ internal static class TinyGguf
             ("output_norm.weight", [Width], Ones()),
             ("output.weight", [Width, Width], output)
         };
+        Save(path, meta, tensors);
+    }
 
+    /// <summary>
+    /// A vision projector (mmproj) for the models above, small enough to run in a test: a LLaVA encoder of two blocks
+    /// that turns a picture into four tokens. What it "sees" means nothing; that pictures go through mtmd is the point.
+    /// </summary>
+    public static void WriteProjector(string path, int textWidth = Width)
+    {
+        const int Image = 28, Patch = 14, Hidden = 8, Wide = 16, Blocks = 2, Positions = 1 + Image / Patch * (Image / Patch);
+        var meta = new List<(string Key, object Value)>
+        {
+            ("general.architecture", "clip"),
+            ("clip.has_vision_encoder", true),
+            ("clip.projector_type", "mlp"),
+            ("clip.vision.projector_type", "mlp"),
+            ("clip.use_gelu", false),
+            ("clip.vision.image_size", (uint)Image),
+            ("clip.vision.patch_size", (uint)Patch),
+            ("clip.vision.embedding_length", (uint)Hidden),
+            ("clip.vision.feed_forward_length", (uint)Wide),
+            ("clip.vision.projection_dim", (uint)textWidth),
+            ("clip.vision.block_count", (uint)Blocks),
+            ("clip.vision.attention.head_count", 2u),
+            ("clip.vision.attention.layer_norm_epsilon", 1e-5f),
+            ("clip.vision.image_mean", new[] { 0.5f, 0.5f, 0.5f }),
+            ("clip.vision.image_std", new[] { 0.5f, 0.5f, 0.5f }),
+        };
+        var tensors = new List<(string Name, int[] Shape, float[] Data)>();
+        float[] Fill(int count, float value) => Enumerable.Repeat(value, count).ToArray();
+        void Linear(string name, int from, int to)
+        {
+            tensors.Add((name + ".weight", [from, to], Fill(from * to, 0.01f)));
+            tensors.Add((name + ".bias", [to], new float[to]));
+        }
+        void Norm(string name)
+        {
+            tensors.Add((name + ".weight", [Hidden], Fill(Hidden, 1)));
+            tensors.Add((name + ".bias", [Hidden], new float[Hidden]));
+        }
+        tensors.Add(("v.patch_embd.weight", [Patch, Patch, 3, Hidden], Fill(Patch * Patch * 3 * Hidden, 0.001f)));
+        tensors.Add(("v.class_embd", [Hidden], new float[Hidden]));
+        tensors.Add(("v.position_embd.weight", [Hidden, Positions], new float[Hidden * Positions]));
+        Norm("v.pre_ln");
+        for (int block = 0; block < Blocks; block++)
+        {
+            string at = $"v.blk.{block}.";
+            Norm(at + "ln1");
+            foreach (string part in new[] { "attn_q", "attn_k", "attn_v", "attn_out" })
+                Linear(at + part, Hidden, Hidden);
+            Norm(at + "ln2");
+            Linear(at + "ffn_up", Hidden, Wide);
+            Linear(at + "ffn_down", Wide, Hidden);
+        }
+        Linear("mm.0", Hidden, textWidth);
+        Linear("mm.2", textWidth, textWidth);
+        Save(path, meta, tensors);
+    }
+
+    private static void Save(string path, List<(string Key, object Value)> meta, List<(string Name, int[] Shape, float[] Data)> tensors)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write("GGUF"u8);
@@ -111,6 +171,10 @@ internal static class TinyGguf
                 case float f: writer.Write(6u); writer.Write(f); break;
                 case bool b: writer.Write(7u); writer.Write(b); break;
                 case string s: writer.Write(8u); Text(s); break;
+                case float[] a:
+                    writer.Write(9u); writer.Write(6u); writer.Write((ulong)a.Length);
+                    foreach (var item in a) writer.Write(item);
+                    break;
                 case string[] a:
                     writer.Write(9u); writer.Write(8u); writer.Write((ulong)a.Length);
                     foreach (var item in a) Text(item);

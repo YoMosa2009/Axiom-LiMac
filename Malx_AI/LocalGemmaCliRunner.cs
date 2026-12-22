@@ -27,6 +27,19 @@ namespace Malx_AI
                 return true;
             }
 
+            // An app started from the macOS Finder has none of Homebrew's folders in its PATH.
+            if (OperatingSystem.IsMacOS())
+            {
+                foreach (string candidate in new[] { "/opt/homebrew/bin/llama-cli", "/usr/local/bin/llama-cli" })
+                {
+                    if (File.Exists(candidate))
+                    {
+                        executablePath = candidate;
+                        return true;
+                    }
+                }
+            }
+
             executablePath = string.Empty;
             return false;
         }

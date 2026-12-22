@@ -79,7 +79,7 @@ internal sealed partial class AgentWorkspace
         {
             await ComputerUse!.RunAsync(new ComputerUseRequestContext
             {
-                Cloud = _cloud, Backend = Backend, ModelId = SelectedModelId, ModelLabel = ModelLabel,
+                Cloud = _cloud, Local = _local, Backend = Backend, ModelId = SelectedModelId, ModelLabel = ModelLabel,
                 Autopilot = ApprovalMode == AgentApprovalMode.Auto, Chat = chat, EvidenceKey = "workplace-" + _knowledgeBaseId,
                 Notice = ShowNotice,
                 Started = started =>

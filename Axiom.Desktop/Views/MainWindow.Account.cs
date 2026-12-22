@@ -65,8 +65,8 @@ public sealed partial class MainWindow
     /// <summary>A picture was sent to a local model that cannot see.</summary>
     private void SuggestVision()
     {
-        if (_session.UsingLocal && _session.Chats.Current.AttachedDocuments.Any(file => file.IsPending && file.IsImage))
-            Suggest(CloudUpgradeSuggestionPolicy.TryEvaluateLocalVisionMissing(false, _session.Account.HasPaidPlan, _suggestionDismissed, hasLocalVisionProjector: false));
+        if (_session.UsingLocal && !_session.Local.UsesCli && _session.Chats.Current.AttachedDocuments.Any(file => file.IsPending && file.IsImage))
+            Suggest(CloudUpgradeSuggestionPolicy.TryEvaluateLocalVisionMissing(false, _session.Account.HasPaidPlan, _suggestionDismissed, hasLocalVisionProjector: _session.Local.HasVision));
     }
 
     private void AfterReply(Exception? failure)
