@@ -41,6 +41,7 @@ app) WHICH="-method *.WriteModelsForUiRuns" ;;
 esac
 set -f; echo "== core tests"; limit 270 dotnet "$TESTS" $WHICH > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"; set +f
 grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
+grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its end"; exit 1; }
 [ "$PART" = app ] || exit 0 ;;
 esac
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
