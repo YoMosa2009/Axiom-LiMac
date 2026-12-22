@@ -64,6 +64,39 @@ public sealed class WorkplaceSessions
         Save();
     }
 
+    /// <summary>The project folders of the sidebar: the ones the user added, and those of the saved sessions.</summary>
+    public IReadOnlyList<string> Folders() => _state.PinnedProjectFolders
+        .Concat(List().Select(entry => entry.ProjectFolderPath)).Where(folder => !string.IsNullOrWhiteSpace(folder)).Distinct(PathNames).ToList();
+
+    public void AddFolder(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || _state.PinnedProjectFolders.Contains(folder.Trim(), PathNames))
+            return;
+        _state.PinnedProjectFolders.Add(folder.Trim());
+        Save();
+    }
+
+    /// <summary>Takes a folder out of the sidebar. One that still has sessions stays, as on Windows.</summary>
+    public void RemoveFolder(string folder)
+    {
+        _state.PinnedProjectFolders.RemoveAll(pinned => PathNames.Equals(pinned, folder));
+        Save();
+    }
+
+    /// <summary>Gives a session that is not open its project folder.</summary>
+    public void AssignFolder(int id, string folder)
+    {
+        if (_state.WorkplaceChats.Find(entry => entry.Id == id) is not { } entry)
+            return;
+        entry.ProjectFolderPath = entry.Snapshot.ProjectFolderPath = folder;
+        entry.UpdatedAt = entry.Snapshot.UpdatedAt = DateTime.Now;
+        AddFolder(folder);
+        Save();
+    }
+
+    // Linux tells "Project" and "project" apart.
+    public static StringComparer PathNames { get; } = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+
     /// <summary>Keeps <paramref name="snapshot"/> as the open session's content.</summary>
     public void Store(WorkplaceSessionSnapshot snapshot)
     {

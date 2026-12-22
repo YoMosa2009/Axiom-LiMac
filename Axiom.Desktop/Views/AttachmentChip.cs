@@ -123,14 +123,56 @@ internal static class Pictures
     /// </summary>
     public static string PageSource(string source) => PageSources.GetValue(source, static key =>
     {
-        int comma = key.IndexOf(',');
-        if (!key.StartsWith("data:image/", StringComparison.Ordinal) || comma < 0)
-            return string.Empty;
-        using Bitmap? picture = Thumbnail(key[(comma + 1)..]);
+        using Bitmap? picture = Data(key) is { } data ? Thumbnail(data) : null;
         if (picture == null)
             return string.Empty;
         using var png = new MemoryStream();
         picture.Save(png, PngBitmapEncoderOptions.Default);
         return "data:image/png;base64," + Convert.ToBase64String(png.ToArray());
     });
+
+    /// <summary>The Base64 data of a data: address or a picture file on this computer.</summary>
+    private static string? Data(string source)
+    {
+        if (source.StartsWith("data:image/", StringComparison.Ordinal))
+            return source.IndexOf(',') is > 0 and int comma ? source[(comma + 1)..] : null;
+        try
+        {
+            return Path.IsPathFullyQualified(source) && new FileInfo(source) is { Exists: true, Length: < 40_000_000 } ? Convert.ToBase64String(File.ReadAllBytes(source)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A screenshot as a smaller JPEG for the model; unchanged when it cannot be read.</summary>
+    public static (byte[] Bytes, string Mime) ForModel(byte[] png)
+    {
+        try
+        {
+            using var picture = new Bitmap(new MemoryStream(png));
+            using var jpeg = new MemoryStream();
+            picture.Save(jpeg, new JpegBitmapEncoderOptions { Quality = 85 });
+            return (jpeg.ToArray(), "image/jpeg");
+        }
+        catch (Exception)
+        {
+            return (png, "image/png");
+        }
+    }
+
+    /// <summary>The picture at full size, or null when it cannot be read.</summary>
+    public static Bitmap? Full(string source)
+    {
+        try
+        {
+            return Data(source) is { } data ? new Bitmap(new MemoryStream(Convert.FromBase64String(data))) : null;
+        }
+        catch (Exception ex)
+        {
+            _ = BackendLogService.LogEventAsync("Pictures", $"Picture not opened: {ex.Message}");
+            return null;
+        }
+    }
 }

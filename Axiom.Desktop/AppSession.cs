@@ -28,8 +28,23 @@ public sealed partial class AppSession
     public OpenRouterChatService Cloud { get; } = new();
     public CloudChatEngine Engine { get; }
 
+    /// <summary>The Workplace's agent and its saved sessions, read when the Workplace is first opened.</summary>
+    internal Axiom.Core.Workplace.AgentWorkspace Workplace => _workplace ??= CreateWorkplace();
+    private Axiom.Core.Workplace.AgentWorkspace? _workplace;
+
     /// <summary>How a cloud model is doing right now. A test build answers this itself.</summary>
     internal Func<string, Task<OpenRouterModelHealth>> ModelHealth { get; set; }
+
+    private Axiom.Core.Workplace.AgentWorkspace CreateWorkplace()
+    {
+        var workspace = new Axiom.Core.Workplace.AgentWorkspace(Cloud, Local, AxiomCapabilityRegistry.Shared) { EncodePicture = Views.Pictures.ForModel };
+        // Until a model is picked in the Workplace it uses the one from Chat.
+        void Follow() => workspace.FollowModel(LocalSelected ? Axiom.Core.Workplace.WorkplaceBackend.Local
+            : Cloud.IsCustomEndpointModel(Engine.ModelId) ? Axiom.Core.Workplace.WorkplaceBackend.Hybrid : Axiom.Core.Workplace.WorkplaceBackend.Cloud, Engine.ModelId);
+        ModelChanged += Follow;
+        Follow();
+        return workspace;
+    }
 
     /// <summary>Raised when the model or the keys changed.</summary>
     public event Action? ModelChanged;

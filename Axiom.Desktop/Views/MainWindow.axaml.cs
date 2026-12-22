@@ -58,14 +58,14 @@ public sealed partial class MainWindow : Window
         InitializeLocalModels();
         Persona.Attach();
         InitializeFirstRunGuide();
-        NewChatButton.Click += (_, _) => NewChat();
+        NewChatButton.Click += (_, _) => { if (InWorkplace) NewWorkplace(); else NewChat(); };
         ChatTab.Click += (_, _) => ShowPage(ChatTab);
         WorkplaceTab.Click += (_, _) => ShowPage(WorkplaceTab);
         PersonaTab.Click += (_, _) => ShowPage(PersonaTab);
         HideSidebarButton.Click += (_, _) => ToggleSidebar();
         ShowSidebarButton.Click += (_, _) => ToggleSidebar();
         ModelButton.Click += (_, _) => OpenModelMenu();
-        EffortButton.Click += (_, _) => OpenEffortMenu();
+        EffortButton.Click += (_, _) => OpenEffortMenu(EffortButton);
         SendButton.Click += (_, _) => _ = SendAsync();
         StopButton.Click += (_, _) => StopReply();
         WebButton.IsCheckedChanged += (_, _) => SetWebSearch(WebButton.IsChecked == true);
@@ -86,7 +86,7 @@ public sealed partial class MainWindow : Window
         Input.TextChanged += (_, _) => UpdateComposer();
         // Tunnelling, so that Enter sends before the text box turns it into a new line.
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
-        SearchBox.TextChanged += (_, _) => _ = FillChatListAsync();
+        SearchBox.TextChanged += (_, _) => { if (InWorkplace) FillWorkplaceList(); else _ = FillChatListAsync(); };
         ClearSearchButton.Click += (_, _) => SearchBox.Text = string.Empty;
         // Tunnelling, so that the text boxes do not take the shortcuts first.
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
@@ -95,7 +95,7 @@ public sealed partial class MainWindow : Window
         session.ModelChanged += UpdateComposer;
         session.ModelChanged += UpdateContextMeter;
         EffortPreferenceStore.Changed += _ => Dispatcher.UIThread.Post(UpdateComposer);
-        Closing += (_, _) => _reply?.Cancel();
+        Closing += OnClosing;
 
         SetSidebar(visible: session.Settings.Get(SettingsStore.SidebarHiddenSetting) != "true");
         session.Chats.OpenLatest();
@@ -116,6 +116,20 @@ public sealed partial class MainWindow : Window
     internal bool IsReplying => _reply != null;
     internal void StopReply() => _reply?.Cancel();
     internal TranscriptView? Transcript => _transcript;
+
+    private bool _closed;
+
+    /// <summary>A running task ends, with its commands, before the window goes.</summary>
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        _reply?.Cancel();
+        if (_workplace == null || _closed)
+            return;
+        e.Cancel = true;
+        await _workplace.Workspace.CloseAsync();
+        _closed = true;
+        Close();
+    }
 
     /// <summary>The Windows size, or less when the screen is smaller.</summary>
     private void FitToScreen()
@@ -181,6 +195,9 @@ public sealed partial class MainWindow : Window
         for (int i = 0; i < 100 && _reply != null; i++)
             await Task.Delay(50);
         _session.Chats.Save(_session.Chats.Current);
+        if (_workplace != null)
+            await _workplace.Workspace.CloseAsync();
+        _closed = true;
         (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 
@@ -192,10 +209,19 @@ public sealed partial class MainWindow : Window
             other.Classes.Set("active", other == tab);
         ChatPage.IsVisible = tab == ChatTab;
         Persona.IsVisible = tab == PersonaTab;
-        NotPortedPage.IsVisible = tab == WorkplaceTab;
-        NotPortedTitle.Text = "Workplace";
+        bool wasInWorkplace = InWorkplace;
+        if (tab == WorkplaceTab)
+            OpenWorkplace();
+        WorkplaceHost.IsVisible = tab == WorkplaceTab;
+        if (_workplace != null)
+            _workplace.IsVisible = tab == WorkplaceTab;
+        // Persona keeps the chat list beside it, as on Windows.
+        if (wasInWorkplace != InWorkplace)
+            ShowSidebarFor(InWorkplace);
         ShowTitle();
         ShowSettings(false);
+        if (InWorkplace)
+            _workplace!.FocusInput();
     }
 
     internal void ShowSettings(bool show)
@@ -203,6 +229,7 @@ public sealed partial class MainWindow : Window
         Settings.IsVisible = show;
         // On Linux the web view can be a native window that would cover the settings.
         TranscriptHost.IsVisible = !show;
+        _workplace?.SetCovered(show);
         if (show)
             Settings.Load();
     }
@@ -218,6 +245,7 @@ public sealed partial class MainWindow : Window
     {
         Sidebar.IsVisible = visible;
         ShowSidebarButton.IsVisible = !visible;
+        _workplace?.ShowSidebarToggle(!visible);
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -244,6 +272,12 @@ public sealed partial class MainWindow : Window
         {
             case AppShortcutAction.NewChat when ChatPage.IsVisible:
                 NewChat();
+                return true;
+            case AppShortcutAction.NewChat when InWorkplace:
+                NewWorkplace();
+                return true;
+            case AppShortcutAction.FocusComposer when InWorkplace:
+                _workplace!.FocusInput();
                 return true;
             case AppShortcutAction.FocusSearch when Sidebar.IsVisible:
                 SearchBox.Focus();
@@ -303,8 +337,8 @@ public sealed partial class MainWindow : Window
     /// <summary>The window title names what is open: the chat, or Persona memory while that page shows.</summary>
     private void ShowTitle()
     {
-        string name = Persona.IsVisible ? "Persona memory" : _shownChat?.Name ?? string.Empty;
-        Title = name.Length > 0 && name != ChatLibrary.NewChatName ? name + " - Axiom" : "Axiom";
+        string name = Persona.IsVisible ? "Persona memory" : InWorkplace ? _workplace!.Workspace.Title : _shownChat?.Name ?? string.Empty;
+        Title = name.Length > 0 && name != ChatLibrary.NewChatName && name != Axiom.Core.Workplace.WorkplaceSessions.NewSessionName ? name + " - Axiom" : "Axiom";
     }
 
     private async Task FillChatListAsync()
@@ -750,7 +784,7 @@ public sealed partial class MainWindow : Window
             : "Add an OpenRouter key or your own server in Settings to start.";
     }
 
-    private static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
+    internal static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
 
     private void OpenModelMenu()
     {
@@ -788,10 +822,10 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(item, health.MarkTooltip(tooltip));
     }
 
-    private void OpenEffortMenu() => OpenMenu(EffortButton, PlacementMode.TopEdgeAlignedRight,
+    internal static void OpenEffortMenu(Control button) => OpenMenu(button, PlacementMode.TopEdgeAlignedRight,
         Enum.GetValues<EffortLevel>().Select(level => (EffortName(level), level == EffortPreferenceStore.Current, (Action)(() => EffortPreferenceStore.Set(level)))).ToArray());
 
-    private static List<MenuItem> OpenMenu(Control target, PlacementMode placement, params (string Text, bool Selected, Action Run)[] items)
+    internal static List<MenuItem> OpenMenu(Control target, PlacementMode placement, params (string Text, bool Selected, Action Run)[] items)
     {
         var menu = new MenuFlyout { Placement = placement };
         foreach ((string text, bool selected, Action run) in items)

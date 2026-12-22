@@ -169,6 +169,8 @@ internal static class DevScript
                 window.FindControl<Button>(char.ToUpperInvariant(argument[0]) + argument[1..] + "Tab")!
                     .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 return argument;
+            case "work":
+                return await WorkAsync(window.Workplace!, argument);
             case "persona": // type <text> | save | share on|off | look
                 var notes = window.FindControl<PersonaPage>("Persona")!;
                 string[] note = argument.Split(' ', 2);
@@ -254,6 +256,67 @@ internal static class DevScript
                 await Task.Delay(700);
                 await File.WriteAllTextAsync(argument + ".want", string.Empty);
                 return await UntilAsync(() => !File.Exists(argument + ".want"), 15);
+            default:
+                return "unknown command";
+        }
+    }
+
+    /// <summary>The Workplace: what a user does there, and what it shows.</summary>
+    private static async Task<string?> WorkAsync(WorkplacePage page, string argument)
+    {
+        var agent = page.Workspace;
+        string[] parts = argument.Split(' ', 2);
+        string rest = parts.Length > 1 ? parts[1] : string.Empty;
+        switch (parts[0])
+        {
+            case "ready":
+                return await UntilAsync(() => page.Transcript?.IsReady == true, 20);
+            case "folder": // A path, or nothing for the whole computer.
+                if (rest.Length > 0)
+                    Directory.CreateDirectory(rest);
+                page.SetProject(rest);
+                return agent.WholeComputer ? "whole computer" : agent.ProjectFolder;
+            case "send":
+                page.FindControl<TextBox>("Input")!.Text = rest.Replace("\\n", "\n");
+                _ = page.SendAsync();
+                return "sent";
+            case "attach":
+                await page.AttachAsync(rest.Split(' '));
+                return agent.Files.Count + " files";
+            case "until": // idle | approval | question
+                return await UntilAsync(() => rest switch { "approval" => agent.Approval != null, "question" => agent.Question != null, _ => !agent.IsRunning }, 60);
+            case "mode":
+                agent.SetReviewMode(Enum.Parse<Malx_AI.Agent.CommandReviewMode>(rest));
+                return rest;
+            case "tap":
+                page.FindControl<Button>(rest)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(400);
+                return rest;
+            case "pick": // An option of the open question, by its place.
+                page.FindControl<StackPanel>("QuestionOptions")!.Children.OfType<Button>().ElementAt(int.Parse(rest) - 1).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                return rest;
+            case "cards":
+                return $"[{agent.Title}] " + string.Join(" || ", agent.Cards.Select(card => $"{card.Role}: {card.Content.ReplaceLineEndings(" / ")} {(card.HasFileChanges ? $"<{card.FileChangesTitle} {card.AddedLinesLabel} {card.RemovedLinesLabel} undo={card.CanUndoFileChanges}>" : string.Empty)}"));
+            case "script": // In the page, as a click there would.
+                return await page.Transcript!.RunScriptAsync(rest);
+            case "input":
+                return page.FindControl<TextBox>("Input")!.Text;
+            case "review": // Comments on the first changed line of the last change, and sends it.
+                DiffReviewWindow review = page.OpenReview(agent.Cards.Last(card => card.HasFileChanges));
+                await Task.Delay(1500);
+                var lines = review.FindControl<ListBox>("DiffList")!;
+                lines.SelectedItem = lines.Items.OfType<DiffReviewRow>().First(row => row.Kind != DiffReviewRowKind.Context && row.CanComment);
+                await Task.Delay(300);
+                review.FindControl<TextBox>("CommentBox")!.Text = rest;
+                return review.FindControl<TextBlock>("CommentTarget")!.Text;
+            case "reviewadd":
+                page.FindAncestorOfType<MainWindow>()!.OwnedWindows.OfType<DiffReviewWindow>().Last().AddComment();
+                return "added";
+            case "reviewsend":
+                page.FindAncestorOfType<MainWindow>()!.OwnedWindows.OfType<DiffReviewWindow>().Last().Send();
+                return "sent";
+            case "list": // The rows of the sidebar.
+                return string.Join(" | ", page.FindAncestorOfType<MainWindow>()!.FindControl<StackPanel>("WorkplaceList")!.GetVisualDescendants().OfType<TextBlock>().Select(line => line.Text));
             default:
                 return "unknown command";
         }

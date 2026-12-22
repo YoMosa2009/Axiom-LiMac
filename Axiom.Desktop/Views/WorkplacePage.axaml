@@ -1,0 +1,103 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Axiom.Desktop.Views.WorkplacePage" Background="{DynamicResource NotebookBackgroundBrush}">
+  <!-- The Single Model agent of the Windows WorkplaceView.xaml. -->
+  <UserControl.Styles>
+    <Style Selector="Button.square"><Setter Property="Width" Value="30" /><Setter Property="Height" Value="30" /><Setter Property="Padding" Value="0" /></Style>
+    <Style Selector="Button.tool"><Setter Property="Height" Value="30" /><Setter Property="FontWeight" Value="Medium" /></Style>
+    <Style Selector="Border.card">
+      <Setter Property="MaxWidth" Value="700" /><Setter Property="Margin" Value="32,0,32,8" /><Setter Property="Padding" Value="14,11" /><Setter Property="CornerRadius" Value="10" /><Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource NotebookBorderBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="28,14,28,4" Spacing="10">
+      <Button x:Name="ShowSidebarButton" Width="28" Height="24" Padding="0" CornerRadius="6" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
+      <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      <TextBlock x:Name="HeaderModel" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+      <TextBlock x:Name="HeaderStatus" Classes="muted" FontSize="12" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
+    <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="700" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+      <StackPanel>
+        <WrapPanel x:Name="Tray" IsVisible="False" Margin="14,12,14,-4" />
+        <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14"
+                 PlaceholderText="Describe a task, or ask anything · @ to mention a tool or app" AutomationProperties.Name="Message" />
+        <DockPanel Margin="8,2,8,8">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+            <TextBlock x:Name="ContextText" FontSize="10.5" Margin="0,0,8,0" VerticalAlignment="Center" Background="Transparent" Foreground="{DynamicResource MutedTextBrush}" />
+            <Button x:Name="ModelButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Choose model" AutomationProperties.Name="Choose model">
+              <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="ModelLabel" MaxWidth="180" TextTrimming="CharacterEllipsis" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
+            </Button>
+            <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Effort" AutomationProperties.Name="Effort">
+              <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
+            </Button>
+            <Button x:Name="StopButton" Classes="square" Theme="{StaticResource QuietButton}" CornerRadius="15" Margin="6,0,0,0" IsVisible="False" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Stop" AutomationProperties.Name="Stop">
+              <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="{Binding $parent[Button].Foreground}" />
+            </Button>
+            <Button x:Name="SendButton" Classes="square" Theme="{StaticResource AccentButton}" CornerRadius="15" Margin="6,0,0,0" ToolTip.Tip="Send" AutomationProperties.Name="Send"><Path Classes="icon" StrokeThickness="1.8" Data="{StaticResource SendIcon}" /></Button>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button x:Name="PlusButton" Classes="square" Theme="{StaticResource QuietButton}" ToolTip.Tip="Project, files and tools" AutomationProperties.Name="Project, files and tools"><Path Classes="icon" Data="{StaticResource PlusIcon}" /></Button>
+            <Button x:Name="ProjectButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Strict project folder scope (click to choose)" AutomationProperties.Name="Project folder">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Path Width="14" Height="11" Stretch="Uniform" StrokeThickness="1.3" Stroke="{DynamicResource PrimaryAccentBrush}" VerticalAlignment="Center" Data="M1,2 L1,11 L14,11 L14,3.5 L7,3.5 L5.5,2 Z" />
+                <TextBlock x:Name="ProjectText" MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+    <TextBlock x:Name="ActivityLine" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="700" Margin="36,0,36,4" Padding="4,2" FontSize="11.5" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+    <Border x:Name="FailureCard" Classes="card" DockPanel.Dock="Bottom" IsVisible="False">
+      <StackPanel>
+        <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource WarningBrush}" /><TextBlock x:Name="FailureTitle" FontSize="13" FontWeight="SemiBold" /></StackPanel>
+        <TextBlock x:Name="FailureHint" Classes="muted" Margin="16,4,0,0" TextWrapping="Wrap" FontSize="12" />
+        <WrapPanel x:Name="FailureActions" Margin="16,10,0,0" />
+      </StackPanel>
+    </Border>
+    <Border x:Name="ApprovalCard" Classes="card" DockPanel.Dock="Bottom" IsVisible="False" BorderBrush="{DynamicResource PrimaryAccentBrush}" AutomationProperties.LiveSetting="Assertive">
+      <StackPanel Spacing="7">
+        <TextBlock x:Name="ApprovalTitle" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryAccentBrush}" />
+        <TextBlock x:Name="ApprovalReason" Classes="muted" FontSize="11.5" TextWrapping="Wrap" />
+        <ScrollViewer MaxHeight="150"><SelectableTextBlock x:Name="ApprovalDetail" FontSize="12" FontFamily="Cascadia Mono,ui-monospace,SF Mono,Menlo,DejaVu Sans Mono,Liberation Mono,monospace" TextWrapping="Wrap" /></ScrollViewer>
+        <StackPanel Orientation="Horizontal" Spacing="7">
+          <Button x:Name="ApproveButton" Content="Approve" Height="30" Padding="16,0" Theme="{StaticResource PremiumButton}" />
+          <Button x:Name="AlwaysButton" Content="Always allow this" Height="30" Padding="12,0" Theme="{StaticResource SubtleButton}" />
+          <Button x:Name="DenyButton" Content="Deny" Height="30" Padding="16,0" Theme="{StaticResource SubtleButton}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border x:Name="QuestionCard" Classes="card" DockPanel.Dock="Bottom" IsVisible="False" BorderBrush="{DynamicResource PrimaryAccentBrush}" AutomationProperties.LiveSetting="Assertive">
+      <StackPanel Spacing="8">
+        <DockPanel>
+          <TextBlock x:Name="QuestionPages" DockPanel.Dock="Right" Classes="muted" FontSize="11" VerticalAlignment="Center" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Axiom needs your input" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryAccentBrush}" VerticalAlignment="Center" />
+            <Border x:Name="QuestionChip" Padding="7,1" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}"><TextBlock x:Name="QuestionHeader" FontSize="10.5" /></Border>
+          </StackPanel>
+        </DockPanel>
+        <TextBlock x:Name="QuestionText" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" />
+        <TextBlock x:Name="QuestionMany" Classes="muted" FontSize="11" Text="Choose any that apply." />
+        <ScrollViewer MaxHeight="230"><StackPanel x:Name="QuestionOptions" Spacing="4" /></ScrollViewer>
+        <TextBox x:Name="QuestionWritten" Classes="field" FontSize="12.5" AutomationProperties.Name="Your answer" />
+        <DockPanel>
+          <Button x:Name="QuestionSkip" Content="Let Axiom decide" Height="30" Padding="12,0" Theme="{StaticResource QuietButton}" />
+          <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="7">
+            <Button x:Name="QuestionBack" Content="Back" Height="30" Padding="14,0" Theme="{StaticResource SubtleButton}" />
+            <Button x:Name="QuestionNext" Height="30" Padding="16,0" Theme="{StaticResource PremiumButton}" />
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+    <Panel>
+      <ContentControl x:Name="TranscriptHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+      <StackPanel x:Name="Greeting" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" IsVisible="False">
+        <Rectangle Width="58" Height="58" Fill="{DynamicResource NotebookTextBrush}">
+          <Rectangle.OpacityMask><ImageBrush Source="avares://Axiom/Assets/AxiomLogo.png" Stretch="Uniform" /></Rectangle.OpacityMask>
+        </Rectangle>
+        <TextBlock x:Name="GreetingTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+        <TextBlock x:Name="GreetingHint" Classes="muted" FontSize="12.5" HorizontalAlignment="Center" />
+      </StackPanel>
+    </Panel>
+  </DockPanel>
+</UserControl>

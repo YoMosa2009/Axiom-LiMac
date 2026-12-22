@@ -33,7 +33,8 @@ internal sealed partial class AgentWorkspace
     /// Sends <paramref name="text"/>: it starts a run, answers an open question, or reaches the running agent at its
     /// next step. Returns false when nothing was sent, so that the text stays in the message box.
     /// </summary>
-    public async Task<bool> SendAsync(string text)
+    /// <param name="forModel">What the model reads, when that is more than the card shows (review comments).</param>
+    public async Task<bool> SendAsync(string text, string? forModel = null)
     {
         text = text.Trim();
         List<WorkplaceFile> pending = Files.Where(file => file.IsPending).ToList();
@@ -56,7 +57,7 @@ internal sealed partial class AgentWorkspace
                 return false;
             }
             pending.ForEach(file => file.IsPending = false);
-            PostToRun(text, pictures);
+            PostToRun(text, pictures, forModel ?? text);
             Changed?.Invoke();
             return true;
         }
@@ -74,6 +75,7 @@ internal sealed partial class AgentWorkspace
         ReportActivity("Working");
         pending.ForEach(file => file.IsPending = false);
         AddCard("user", text, pictures);
+        text = forModel ?? text;
         _history.Add(("user", text));
         Changed?.Invoke();
         using var evidence = new ConversationEvidence(AppDataPaths.Root, "workplace-" + _knowledgeBaseId,
@@ -123,11 +125,11 @@ internal sealed partial class AgentWorkspace
     /// Shows the message where the user wrote it and hands it to the running agent. The run goes on in a fresh card
     /// below it, so that the conversation reads in order.
     /// </summary>
-    private void PostToRun(string text, IReadOnlyList<string> pictures)
+    private void PostToRun(string text, IReadOnlyList<string> pictures, string forModel)
     {
         AddCard("user", text, pictures);
-        _history.Add(("user", text));
-        _inbox!.Post(text);
+        _history.Add(("user", forModel));
+        _inbox!.Post(forModel);
         if (_card is not { } run || !_sessionRunning)
             return;
         WorkplaceChatMessage previous = run.Card;

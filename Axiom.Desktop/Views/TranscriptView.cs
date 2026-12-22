@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -11,20 +12,40 @@ using Malx_AI;
 
 namespace Axiom.Desktop.Views;
 
-/// <summary>Shows the open chat in one web view and keeps it in step with the messages.</summary>
-public sealed class TranscriptView : UserControl
+/// <summary>The chat page's transcript.</summary>
+public sealed class TranscriptView : TranscriptView<ChatMessage>
+{
+    /// <summary>"edit", "regenerate", "pin" or "branch" was clicked under a message.</summary>
+    public event Action<string, ChatMessage>? ActionRequested;
+
+    public void Show(ChatSession chat) => Show(chat.Messages);
+
+    protected override string TextOf(ChatMessage message) => message.Content;
+
+    protected override void OnAction(string action, ChatMessage message, JsonElement request)
+    {
+        if (action is "edit" or "regenerate" or "pin" or "branch")
+            ActionRequested?.Invoke(action, message);
+    }
+
+    protected override TranscriptPage.View Describe(int id, ChatMessage message) => TranscriptPage.Describe(id, message,
+        message.AttachedImageSources.Count == 0 ? null : message.AttachedImageSources.Select(Pictures.PageSource).Where(source => source.Length > 0).ToList());
+}
+
+/// <summary>Shows a list of messages in one web view and keeps it in step with them.</summary>
+public abstract class TranscriptView<TMessage> : UserControl where TMessage : class, INotifyPropertyChanged
 {
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromMilliseconds(50);
 
-    private readonly ConditionalWeakTable<ChatMessage, StrongBox<int>> _ids = [];
-    private readonly HashSet<ChatMessage> _changed = [];
+    private readonly ConditionalWeakTable<TMessage, StrongBox<int>> _ids = [];
+    private readonly HashSet<TMessage> _changed = [];
     private readonly NativeWebView _web = new();
-    private ChatSession? _chat;
-    private List<ChatMessage> _shown = [];
+    private ObservableCollection<TMessage>? _messages;
+    private List<TMessage> _shown = [];
     private int _nextId;
     private bool _ready, _loading, _flushQueued, _usesGtk;
 
-    public TranscriptView()
+    protected TranscriptView()
     {
         Content = _web;
         _web.EnvironmentRequested += (_, e) =>
@@ -45,30 +66,34 @@ public sealed class TranscriptView : UserControl
     public event Action<string>? CopyRequested;
     /// <summary>Text from a message should go with the next one.</summary>
     public event Action<string>? AttachRequested;
-    /// <summary>"edit", "regenerate", "pin" or "branch" was clicked under a message.</summary>
-    public event Action<string, ChatMessage>? ActionRequested;
     /// <summary>One of the app's shortcuts was pressed while the page had the keyboard.</summary>
     public event Action<string>? ShortcutPressed;
 
     /// <summary>True once the page has drawn the chat.</summary>
     public bool IsReady => _ready;
 
-    public void Show(ChatSession chat)
+    protected abstract TranscriptPage.View Describe(int id, TMessage message);
+    /// <summary>What Copy copies.</summary>
+    protected abstract string TextOf(TMessage message);
+    /// <summary>Something under a message was clicked. The page is not trusted: check what it asks for.</summary>
+    protected abstract void OnAction(string action, TMessage message, JsonElement request);
+
+    public void Show(ObservableCollection<TMessage> messages)
     {
-        if (_chat != null)
-            _chat.Messages.CollectionChanged -= OnMessagesChanged;
-        _chat = chat;
-        chat.Messages.CollectionChanged += OnMessagesChanged;
+        if (_messages != null)
+            _messages.CollectionChanged -= OnMessagesChanged;
+        _messages = messages;
+        messages.CollectionChanged += OnMessagesChanged;
         Reset();
     }
 
     /// <summary>Draws a message again after a change it does not announce itself.</summary>
-    public void Refresh(ChatMessage message) => Queue(message);
+    public void Refresh(TMessage message) => Queue(message);
 
-    private ChatMessage? _reveal;
+    private TMessage? _reveal;
 
     /// <summary>Scrolls to a message and outlines it, now or as soon as the page has drawn it.</summary>
-    public void Reveal(ChatMessage message)
+    public void Reveal(TMessage message)
     {
         _reveal = message;
         RunReveal();
@@ -134,20 +159,19 @@ public sealed class TranscriptView : UserControl
                 case "shortcut":
                     ShortcutPressed?.Invoke(root.GetProperty("key").GetString() ?? string.Empty);
                     break;
-                case "copy" or "attach" or "edit" or "regenerate" or "pin" or "branch":
+                case "link":
+                    LinkClicked?.Invoke(root.GetProperty("url").GetString() ?? string.Empty);
+                    break;
+                case { } action:
                     int id = root.GetProperty("id").GetInt32();
                     if (_shown.FirstOrDefault(shown => IdOf(shown) == id) is not { } message)
                         break;
-                    string action = root.GetProperty("type").GetString()!;
                     if (action == "copy")
-                        CopyRequested?.Invoke(message.Content);
+                        CopyRequested?.Invoke(TextOf(message));
                     else if (action == "attach")
-                        AttachRequested?.Invoke(message.Content);
+                        AttachRequested?.Invoke(TextOf(message));
                     else
-                        ActionRequested?.Invoke(action, message);
-                    break;
-                case "link":
-                    LinkClicked?.Invoke(root.GetProperty("url").GetString() ?? string.Empty);
+                        OnAction(action, message, root);
                     break;
             }
         }
@@ -157,14 +181,14 @@ public sealed class TranscriptView : UserControl
         }
     }
 
-    private int IdOf(ChatMessage message) => _ids.GetValue(message, _ => new StrongBox<int>(++_nextId)).Value;
+    private int IdOf(TMessage message) => _ids.GetValue(message, _ => new StrongBox<int>(++_nextId)).Value;
 
     private void Reset()
     {
-        foreach (ChatMessage message in _shown)
+        foreach (TMessage message in _shown)
             message.PropertyChanged -= OnMessageChanged;
-        _shown = _chat?.Messages.ToList() ?? [];
-        foreach (ChatMessage message in _shown)
+        _shown = _messages?.ToList() ?? [];
+        foreach (TMessage message in _shown)
             message.PropertyChanged += OnMessageChanged;
         _changed.Clear();
         if (_ready)
@@ -172,14 +196,13 @@ public sealed class TranscriptView : UserControl
         RunReveal();
     }
 
-    private TranscriptPage.View Describe(ChatMessage message) => TranscriptPage.Describe(IdOf(message), message,
-        message.AttachedImageSources.Count == 0 ? null : message.AttachedImageSources.Select(Pictures.PageSource).Where(source => source.Length > 0).ToList());
+    private TranscriptPage.View Describe(TMessage message) => Describe(IdOf(message), message);
 
     private void OnMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (e.Action == NotifyCollectionChangedAction.Add && e.NewStartingIndex == _shown.Count)
         {
-            foreach (ChatMessage message in e.NewItems!)
+            foreach (TMessage message in e.NewItems!)
             {
                 _shown.Add(message);
                 message.PropertyChanged += OnMessageChanged;
@@ -188,7 +211,7 @@ public sealed class TranscriptView : UserControl
         }
         else if (e.Action == NotifyCollectionChangedAction.Remove)
         {
-            foreach (ChatMessage message in e.OldItems!)
+            foreach (TMessage message in e.OldItems!)
             {
                 message.PropertyChanged -= OnMessageChanged;
                 _shown.Remove(message);
@@ -201,10 +224,10 @@ public sealed class TranscriptView : UserControl
             Reset();
     }
 
-    private void OnMessageChanged(object? sender, PropertyChangedEventArgs e) => Queue((ChatMessage)sender!);
+    private void OnMessageChanged(object? sender, PropertyChangedEventArgs e) => Queue((TMessage)sender!);
 
     /// <summary>Collects the many small changes of a streaming reply into one page update per interval.</summary>
-    private void Queue(ChatMessage message)
+    private void Queue(TMessage message)
     {
         _changed.Add(message);
         if (_flushQueued)

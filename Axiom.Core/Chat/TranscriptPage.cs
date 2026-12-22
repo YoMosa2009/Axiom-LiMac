@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Axiom.Core.Workplace;
 using Malx_AI;
 
 namespace Axiom.Core.Chat;
@@ -13,7 +14,7 @@ namespace Axiom.Core.Chat;
 public static class TranscriptPage
 {
     /// <summary>One message as the page draws it.</summary>
-    public sealed record View(int Id, string Role, string? Html, string? Text, string Label, string? Status, string? Thinking, string ThinkingLabel, bool Working, bool Pinned = false, IReadOnlyList<string>? Pictures = null);
+    public sealed record View(int Id, string Role, string? Html, string? Text, string Label, string? Status, string? Thinking, string ThinkingLabel, bool Working, bool Pinned = false, IReadOnlyList<string>? Pictures = null, WorkplaceCard? Card = null);
 
     // The default encoder also escapes < > & and line separators, so the result is safe inside a script.
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -84,6 +85,19 @@ public static class TranscriptPage
             .code { border: 1px solid {{theme.Border}}; border-radius: 10px; margin: 4px 0 12px; overflow: hidden; background: {{theme.Surface}}; }
             .code header { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px 6px 12px; font-size: 10px; font-weight: 600; color: {{theme.TextMuted}}; }
             .code header button { font-size: 10px; padding: 4px 8px; } .code pre { border: 0; border-radius: 0; margin: 0; }
+            .message.card.agent { margin: 10px 8px 0; padding: 2px 4px; } .message.card .header { font-size: 11px; font-weight: 600; color: {{theme.TextMuted}}; margin-bottom: 4px; }
+            .message.card.notice, .message.card.warning, .message.card.error, .message.card.system { text-align: left; font-size: 12.5px; margin: 10px 8px 0; padding: 9px 14px; border: 1px solid {{theme.Border}}; border-radius: 10px; color: {{theme.TextSecondary}}; }
+            .message.card.error { border-color: {{theme.Danger}}; } .message.card.agent .actions { opacity: 0; } .message.card.agent:hover .actions, .message.card.agent:focus-within .actions { opacity: 1; }
+            .divider { display: flex; align-items: center; gap: 12px; margin: 16px 8px; font-size: 11.5px; color: {{theme.TextMuted}}; } .divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid {{theme.Border}}; } .divider .status { margin: 0; font-size: 11.5px; }
+            details.steps { margin: 2px 0 8px; font-size: 12.5px; color: {{theme.TextSecondary}}; } details.steps summary { cursor: pointer; color: {{theme.TextMuted}}; padding: 3px 0; }
+            .step { display: flex; align-items: flex-start; gap: 9px; padding: 3px 0 3px 4px; overflow-wrap: anywhere; } .step > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; fill: none; stroke: {{theme.TextMuted}}; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+            .step details { flex: 1; } .step details div { white-space: pre-wrap; margin: 4px 0; padding-left: 10px; border-left: 2px solid {{theme.Border}}; cursor: text; } .step button { padding: 0 4px; font-size: 12.5px; text-align: left; }
+            .added { color: {{theme.Success}}; margin-left: 7px; } .removed { color: {{theme.Danger}}; margin-left: 5px; } .reason { color: {{theme.Danger}}; }
+            .plan { margin: 4px 0 10px; padding: 9px 13px; border: 1px solid {{theme.Border}}; border-radius: 10px; font-size: 12.5px; } .plan .title { font-size: 11px; font-weight: 600; color: {{theme.TextMuted}}; margin-bottom: 5px; }
+            .plan .item { display: flex; gap: 8px; padding: 2px 0; color: {{theme.TextSecondary}}; } .plan .done { color: {{theme.TextMuted}}; } .plan .now { font-weight: 600; color: {{theme.Text}}; } .plan .item span { width: 12px; flex: none; text-align: center; }
+            .viewed { margin: 6px 0; font-size: 11.5px; color: {{theme.TextMuted}}; } .viewed div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; } .viewed button { padding: 0; } .viewed img { display: block; max-width: 160px; max-height: 110px; border: 1px solid {{theme.Border}}; border-radius: 7px; }
+            .changes { margin: 8px 0 4px; border: 1px solid {{theme.Border}}; border-radius: 10px; background: {{theme.Surface}}; font-size: 12.5px; } .changes .top { display: flex; align-items: center; gap: 4px; padding: 7px 8px 7px 13px; } .changes .top b { font-weight: 600; } .changes .top button { padding: 4px 9px; font-size: 11.5px; }
+            .changes .space { flex: 1; } .changes .file { display: flex; gap: 4px; padding: 5px 13px; border-top: 1px solid {{theme.Border}}; } .changes .file .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .changes .muted { color: {{theme.TextMuted}}; } .changes .more { width: 100%; padding: 6px; border-top: 1px solid {{theme.Border}}; border-radius: 0 0 10px 10px; font-size: 11.5px; }
             </style>
             <script nonce="{{nonce}}">{{katex}}</script>
             </head><body><main id="list" role="log" aria-label="Conversation"></main>
@@ -99,7 +113,7 @@ public static class TranscriptPage
 
     private const string Script = """
         (() => {
-          const list = document.getElementById('list'), nodes = new Map(), opened = new Set();
+          const list = document.getElementById('list'), nodes = new Map(), opened = new Set(), folds = new Map();
           const post = message => { const text = JSON.stringify(message); if (window.invokeCSharpAction) invokeCSharpAction(text); else setTimeout(() => post(message), 30); };
           const make = (tag, name, text) => { const node = document.createElement(tag); if (name) node.className = name; if (text != null) node.textContent = text; return node; };
           const atBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 48;
@@ -110,6 +124,7 @@ public static class TranscriptPage
             regenerate: 'M13.2,8 A5.2,5.2 0 1 1 11.7,4.3 M12.2,1.6 L12.2,4.6 L9.2,4.6',
             pin: 'M5.8,2.3 L10.2,2.3 M7,2.3 L7,6.4 L4.6,9 L11.4,9 L9,6.4 L9,2.3 M8,9 L8,13.8',
             branch: 'M3.6,3.4 A1.4,1.4 0 1 0 6.4,3.4 A1.4,1.4 0 1 0 3.6,3.4 Z M3.6,12.6 A1.4,1.4 0 1 0 6.4,12.6 A1.4,1.4 0 1 0 3.6,12.6 Z M9.6,4.6 A1.4,1.4 0 1 0 12.4,4.6 A1.4,1.4 0 1 0 9.6,4.6 Z M5,4.8 L5,11.2 M11,6 C11,9.2 5,8.4 5,11.2',
+            rewind: 'M2.8,8 A5.2,5.2 0 1 0 4.3,4.3 M3.8,1.6 L3.8,4.6 L6.8,4.6',
             copy: 'M5.6,5.6 L13.2,5.6 L13.2,13.4 L5.6,13.4 Z M2.8,10.4 L2.8,2.8 L10.4,2.8'
           };
           const action = (id, type, title) => {
@@ -131,7 +146,108 @@ public static class TranscriptPage
                 ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'], throwOnError: false, trust: false });
           }
 
+          // ── Workplace cards ──
+          // Whether a list is open is the reader's choice, so it survives every redraw of the card.
+          const fold = (key, open, name, summary) => {
+            const box = make('details', name), head = make('summary', '', summary); box.open = folds.has(key) ? folds.get(key) : open;
+            head.onclick = () => folds.set(key, !box.open); box.append(head); return box;
+          };
+          const icon = path => {
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true'); line.setAttribute('d', path); svg.append(line); return svg;
+          };
+          function drawSteps(id, steps) {
+            const box = fold(steps.key, steps.open, 'steps', steps.summary);
+            for (const row of steps.rows) {
+              const line = make('div', 'step'); line.append(icon(row.icon));
+              if (row.detail) { const detail = fold(steps.key + '/' + row.detail.slice(0, 200), false, '', row.text); detail.append(make('div', '', row.detail)); line.append(detail); }
+              else {
+                const text = make('div');
+                if (row.picture) { const open = make('button', '', row.text); open.title = 'Open the picture'; open.onclick = () => post({ type: 'picture', id, source: row.picture }); text.append(open); }
+                else text.append(row.text);
+                if (row.added) text.append(make('span', 'added', row.added), make('span', 'removed', row.removed));
+                if (row.reason) text.append(make('span', 'reason', ' — ' + row.reason));
+                line.append(text);
+              }
+              box.append(line);
+            }
+            return box;
+          }
+          function drawPlan(plan) {
+            const box = make('div', 'plan'); box.append(make('div', 'title', plan.title));
+            for (const item of plan.items) { const line = make('div', 'item' + (item.mark === '✓' ? ' done' : item.mark === '▸' ? ' now' : '')); line.append(make('span', '', item.mark), make('div', '', item.text)); box.append(line); }
+            return box;
+          }
+          function drawChanges(id, changes) {
+            const box = make('div', 'changes'), top = make('div', 'top'); top.title = changes.scope;
+            top.append(make('b', '', changes.title), make('span', changes.added.startsWith('+') ? 'added' : 'muted', changes.added), make('span', 'removed', changes.removed), make('span', 'space'));
+            if (changes.canUndo) { const undo = make('button', '', 'Undo ↶'); undo.title = 'Undo these changes'; undo.onclick = () => post({ type: 'undo', id }); top.append(undo); }
+            const review = make('button', '', 'View changes'); review.onclick = () => post({ type: 'review', id }); top.append(review); box.append(top);
+            const rows = changes.files.map(file => {
+              const line = make('div', 'file'), name = make('span', 'name', file.path); name.title = file.kind + ' · ' + file.path;
+              line.append(name); if (file.added) line.append(make('span', 'added', file.added), make('span', 'removed', file.removed)); else line.append(make('span', 'muted', file.description));
+              box.append(line); return line;
+            });
+            if (rows.length > 3) {
+              const more = make('button', 'more'), key = 'files-' + id, show = () => {
+                const all = folds.get(key) === true; rows.forEach((row, i) => row.style.display = all || i < 3 ? '' : 'none');
+                more.textContent = all ? 'Show fewer files  ⌃' : `Show ${rows.length - 3} more file${rows.length === 4 ? '' : 's'}  ⌄`;
+              };
+              more.onclick = () => { folds.set(key, folds.get(key) !== true); show(); }; show(); box.append(more);
+            }
+            return box;
+          }
+          function drawViewed(id, viewed) {
+            const box = make('div', 'viewed', viewed.length === 1 ? 'Viewed an image' : `Viewed ${viewed.length} images`), row = make('div');
+            viewed.forEach((source, index) => { const open = make('button'), picture = make('img'); picture.src = source; picture.alt = 'Screenshot'; open.title = 'Open the picture'; open.onclick = () => post({ type: 'viewed', id, index }); open.append(picture); row.append(open); });
+            box.append(row); return box;
+          }
+          function drawCardActions(message) {
+            const actions = make('div', 'actions'), user = message.role === 'user';
+            if (message.label) actions.append(make('span', '', message.label));
+            actions.append(make('span', '', message.card.time));
+            if (user) {
+              const rewind = action(message.id, 'rewind', 'Rewind to before this message'), rect = () => rewind.getBoundingClientRect();
+              rewind.onclick = event => { event.stopPropagation(); openMenu([['Restore files and conversation', 'FilesAndConversation'], ['Restore conversation only', 'ConversationOnly'], ['Restore files only', 'FilesOnly']]
+                .map(([label, scope]) => [label, '', () => post({ type: 'rewind', id: message.id, scope })]), rect().left, rect().bottom + 4); };
+              actions.append(rewind);
+            }
+            actions.append(action(message.id, 'copy', 'Copy')); return actions;
+          }
+          // A running card changes twice a second. Only the parts that differ are drawn again, so a selection or an open list elsewhere in it stays.
+          function drawCard(message) {
+            let node = nodes.get(message.id);
+            if (!node) { node = make('article'); nodes.set(message.id, node); list.append(node); }
+            const card = message.card, want = [], add = (name, value, build) => want.push({ key: name + JSON.stringify(value), build });
+            node.className = 'message card ' + message.role;
+            if (message.role === 'compaction') add('divider', [message.text, card.compacting], () => { const line = make('div', 'divider'); line.append(make('span', card.compacting ? 'status' : '', message.text)); return line; });
+            if (card.header) add('header', card.header, () => make('div', 'header', card.header));
+            if (message.thinking) add('thinking', [message.thinking, message.thinkingLabel], () => { const box = fold('thinking-' + message.id, false, 'thinking', message.thinkingLabel); box.append(make('div', '', message.thinking)); return box; });
+            if (message.status) add('status', message.status, () => make('div', 'status', message.status));
+            if (message.role === 'user') add('user', [message.text, message.pictures], () => {
+              const bubble = make('div', 'bubble');
+              if (message.pictures?.length) { const row = make('div', 'pictures'); for (const source of message.pictures) { const picture = make('img'); picture.src = source; picture.alt = 'Attached picture'; row.append(picture); } bubble.append(row); }
+              bubble.append(make('div', 'plain', message.text)); return bubble;
+            });
+            for (const part of card.parts) {
+              if (part.steps) add('steps', part.steps, () => drawSteps(message.id, part.steps));
+              else if (part.plan) add('plan', part.plan, () => drawPlan(part.plan));
+              else add('html', part.html, () => { const rich = make('div', 'rich'); rich.innerHTML = part.html; finishRich(rich); return rich; });
+            }
+            if (card.viewed.length) add('viewed', card.viewed, () => drawViewed(message.id, card.viewed));
+            if (card.changes) add('changes', card.changes, () => drawChanges(message.id, card.changes));
+            if ((message.role === 'user' || message.role === 'agent') && !message.status) add('actions', message.label, () => drawCardActions(message));
+            const have = node.parts || [];
+            want.forEach((part, i) => {
+              if (have[i]?.key === part.key) { part.node = have[i].node; return; }
+              part.node = part.build(); if (have[i]) have[i].node.replaceWith(part.node); else node.append(part.node);
+            });
+            have.slice(want.length).forEach(part => part.node.remove());
+            node.parts = want;
+          }
+
           function draw(message) {
+            if (message.card) return drawCard(message);
             let node = nodes.get(message.id);
             if (!node) { node = make('article'); nodes.set(message.id, node); list.append(node); }
             // A streaming reply only grows: replace its text alone, so a selection elsewhere survives.
@@ -184,21 +300,22 @@ public static class TranscriptPage
           // The right-click menu on a message, in place of the web view's own.
           let menu = null;
           const closeMenu = () => { menu?.remove(); menu = null; };
-          const openMenu = (id, x, y) => {
+          const openMenu = (items, x, y) => {
             closeMenu();
-            const text = String(getSelection()).trim();
             menu = make('div'); menu.id = 'menu'; menu.setAttribute('role', 'menu');
-            for (const [type, label, keys] of [['copy', 'Copy', 'C'], ['attach', 'Attach selection as context', '⇧L']]) {
+            for (const [label, keys, run] of items) {
               const item = make('button', '', label); item.setAttribute('role', 'menuitem');
-              item.append(make('span', '', mac ? keys.replace(/(.)$/, '⌘$1') : 'Ctrl+' + keys.replace('⇧', 'Shift+')));
-              item.onclick = () => { closeMenu(); post(text ? { type: type + 'Text', text } : { type, id }); }; menu.append(item);
+              if (keys) item.append(make('span', '', mac ? keys.replace(/(.)$/, '⌘$1') : 'Ctrl+' + keys.replace('⇧', 'Shift+')));
+              item.onclick = () => { closeMenu(); run(); }; menu.append(item);
             }
             document.body.append(menu);
             menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
           };
           document.addEventListener('contextmenu', event => {
             event.preventDefault(); const article = event.target.closest?.('article');
-            for (const [id, node] of nodes) if (node === article) return openMenu(id, event.clientX, event.clientY);
+            const text = String(getSelection()).trim(), entry = (type, label, keys, id) => [label, keys, () => post(text ? { type: type + 'Text', text } : { type, id })];
+            for (const [id, node] of nodes) if (node === article)
+              return openMenu([entry('copy', 'Copy', 'C', id), ...(node.parts ? [] : [entry('attach', 'Attach selection as context', '⇧L', id)])], event.clientX, event.clientY);
             closeMenu();
           });
           document.addEventListener('mousedown', event => { if (menu && !menu.contains(event.target)) closeMenu(); });

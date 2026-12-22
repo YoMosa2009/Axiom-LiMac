@@ -1,0 +1,483 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Axiom.Core.Workplace;
+using Malx_AI;
+using Malx_AI.Agent;
+
+namespace Axiom.Desktop.Views;
+
+/// <summary>The Workplace: a coding agent that works in a folder, its steps, what it asks, and undo.</summary>
+public sealed partial class WorkplacePage : UserControl
+{
+    private AppSession _session = null!;
+    private AgentWorkspace _workspace = null!;
+    private WorkplaceTranscriptView? _transcript;
+    private int _shownSession = -1;
+    private WorkplaceQuestion? _shownQuestion;
+
+    public WorkplacePage() => InitializeComponent();
+
+    /// <summary>A short message for the window's status line.</summary>
+    public event Action<string>? StatusShown;
+    public event Action? SettingsRequested;
+    public event Action? SidebarRequested;
+    /// <summary>The run needs the user; shown as a notification while the window is not in front.</summary>
+    public event Action<string>? AttentionNeeded;
+    /// <summary>One of the app's shortcuts was pressed while the page had the keyboard.</summary>
+    public event Action<string>? ShortcutPressed;
+
+    internal AgentWorkspace Workspace => _workspace;
+    internal WorkplaceTranscriptView? Transcript => _transcript;
+    private Window Owner => (Window)TopLevel.GetTopLevel(this)!;
+
+    /// <summary>Called when the Workplace is opened for the first time.</summary>
+    internal void Attach(AppSession session, string? missingWebView)
+    {
+        _session = session;
+        _workspace = session.Workplace;
+        if (missingWebView != null)
+            TranscriptHost.Content = new TextBlock { Text = missingWebView, Margin = new Thickness(32), MaxWidth = 560, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        else
+        {
+            TranscriptHost.Content = _transcript = new WorkplaceTranscriptView();
+            _transcript.LinkClicked += url => session.Platform.Links.Open(url);
+            _transcript.CopyRequested += text => _ = TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(text);
+            _transcript.ShortcutPressed += key => ShortcutPressed?.Invoke(key);
+            _transcript.UndoRequested += message => _ = _workspace.UndoAsync(message);
+            _transcript.RewindRequested += (message, scope) => _ = RewindAsync(message, scope);
+            _transcript.ReviewRequested += Review;
+            _transcript.PictureRequested += source => PictureWindow.Open(Owner, source);
+        }
+
+        ShowSidebarButton.Click += (_, _) => SidebarRequested?.Invoke();
+        SendButton.Click += (_, _) => _ = SendAsync();
+        StopButton.Click += (_, _) => _workspace.Stop();
+        ModelButton.Click += (_, _) => OpenModelMenu();
+        EffortButton.Click += (_, _) => MainWindow.OpenEffortMenu(EffortButton);
+        PlusButton.Click += (_, _) => OpenPlusMenu();
+        ProjectButton.Click += (_, _) => OpenProjectFlyout(ProjectButton);
+        Input.TextChanged += (_, _) => UpdateComposer();
+        Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Tunnel);
+        DragDrop.SetAllowDrop(Composer, true);
+        DragDrop.AddDragOverHandler(Composer, (_, e) => e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
+        // Folders too: every readable file in them is added.
+        DragDrop.AddDropHandler(Composer, (_, e) => _ = AttachAsync((e.DataTransfer.TryGetFiles() ?? []).Select(item => item.TryGetLocalPath()).OfType<string>().ToList()));
+
+        ApproveButton.Click += (_, _) => _workspace.Approval?.Resolve(AgentApprovalOutcome.Approve);
+        AlwaysButton.Click += (_, _) => _workspace.Approval?.Resolve(AgentApprovalOutcome.ApproveAlways);
+        DenyButton.Click += (_, _) => _workspace.Approval?.Resolve(AgentApprovalOutcome.Deny);
+        QuestionSkip.Click += (_, _) => _workspace.Question?.SkipAll();
+        QuestionBack.Click += (_, _) => TurnQuestionPage(-1);
+        QuestionNext.Click += (_, _) => NextQuestion();
+        QuestionWritten.TextChanged += (_, _) => { if (_workspace.Question is { } question) question.Written = QuestionWritten.Text ?? string.Empty; };
+
+        _workspace.Changed += Refresh;
+        _workspace.Cards.CollectionChanged += (_, _) => ShowGreeting();
+        _workspace.ActivityChanged += ShowActivity;
+        _workspace.Attention += text => AttentionNeeded?.Invoke(text);
+        EffortPreferenceStore.Changed += _ => Dispatcher.UIThread.Post(UpdateComposer);
+        session.ModelChanged += UpdateComposer;
+        Refresh();
+    }
+
+    internal void ShowSidebarToggle(bool visible) => ShowSidebarButton.IsVisible = visible;
+    internal void FocusInput() => Input.Focus();
+    /// <summary>On Linux the web view can be a native window that would cover the settings.</summary>
+    internal void SetCovered(bool covered) => TranscriptHost.IsVisible = !covered;
+
+    // ── What the page shows ────────────────────────────────────────────────
+
+    private void Refresh()
+    {
+        if (_shownSession != _workspace.Sessions.Current.Id)
+        {
+            _shownSession = _workspace.Sessions.Current.Id;
+            _transcript?.Show(_workspace.Cards);
+        }
+        HeaderTitle.Text = _workspace.Title;
+        HeaderTitle.Classes.Set("muted", _workspace.Title == WorkplaceSessions.NewSessionName);
+        HeaderStatus.Text = _workspace.Status == "Ready" ? string.Empty : _workspace.Status;
+        ProjectText.Text = ProjectName;
+        ToolTip.SetTip(ProjectButton, _workspace.WholeComputer ? "Strict project folder scope (click to choose)" : FolderInUse);
+        FillTray();
+        ShowGreeting();
+        ShowActivity();
+        ShowFailure();
+        ShowApproval();
+        ShowQuestion();
+        UpdateComposer();
+    }
+
+    private string FolderInUse => _workspace.ProjectFolder.Length > 0 ? _workspace.ProjectFolder : AgentWorkspace.DefaultFolder;
+    private string ProjectName => _workspace.WholeComputer ? "This computer" : _workspace.ProjectFolder.Length == 0 ? "Home folder" : WorkplaceSessionTitleGenerator.ShortProjectLabel(_workspace.ProjectFolder);
+
+    private void ShowGreeting()
+    {
+        bool empty = _workspace.Cards.Count == 0;
+        Greeting.IsVisible = empty && _transcript != null;
+        if (_transcript != null)
+            _transcript.IsVisible = !empty;
+        GreetingTitle.Text = _workspace.WholeComputer || _workspace.ProjectFolder.Length == 0 ? "What should we work on?" : $"What should we work on in {ProjectName}?";
+        GreetingHint.Text = _workspace.WholeComputer ? "Axiom can work anywhere on this computer. Choose a project folder with +." : $"Axiom works only inside {FolderInUse}.";
+    }
+
+    private void ShowActivity()
+    {
+        ActivityLine.Text = _workspace.ActivityText;
+        ActivityLine.IsVisible = _workspace.ActivityText.Length > 0;
+    }
+
+    private void UpdateComposer()
+    {
+        ModelLabel.Text = HeaderModel.Text = _workspace.ModelLabel;
+        EffortLabel.Text = MainWindow.EffortName(EffortPreferenceStore.Current);
+        StopButton.IsVisible = _workspace.IsRunning;
+        SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _workspace.Files.Any(file => file.IsPending);
+        // While a run works, Send appears as soon as there is a message for it.
+        SendButton.IsVisible = !_workspace.IsRunning || SendButton.IsEnabled;
+        ModelButton.IsEnabled = ProjectButton.IsEnabled = !_workspace.IsRunning;
+        int used = _workspace.ContextTokens, window = _workspace.ContextWindow;
+        ContextText.IsVisible = used > 0 && window > 0;
+        if (ContextText.IsVisible)
+        {
+            ContextText.Text = $"{Math.Clamp(used * 100d / window, 0, 100):0}% context";
+            ToolTip.SetTip(ContextText, $"{used:N0} of {window:N0} tokens of the model's context were used by the last request.");
+        }
+    }
+
+    // ── Failure, approval, question ────────────────────────────────────────
+
+    private void ShowFailure()
+    {
+        RunFailureAdvice? advice = _workspace.IsRunning ? null : _workspace.Failure;
+        FailureCard.IsVisible = advice is { Kind: not (RunFailureKind.Unknown or RunFailureKind.Cancelled) };
+        if (!FailureCard.IsVisible)
+            return;
+        FailureTitle.Text = advice!.Title;
+        FailureHint.Text = advice.Hint;
+        FailureActions.Children.Clear();
+        foreach (RunFailureAction action in advice.Actions)
+        {
+            var button = new Button { Content = RunFailureAdvisor.ActionLabel(action), Height = 28, Padding = new Thickness(12, 0), Margin = new Thickness(0, 0, 7, 0), Theme = Look("SubtleButton") };
+            button.Click += (_, _) => RunFailureActionAsync(action);
+            FailureActions.Children.Add(button);
+        }
+    }
+
+    private void RunFailureActionAsync(RunFailureAction action)
+    {
+        FailureCard.IsVisible = false;
+        if (action is RunFailureAction.Retry or RunFailureAction.CompactAndRetry)
+            _ = _workspace.SendAsync("continue"); // Completed steps are kept by the run, so it picks up where it stopped.
+        else if (action == RunFailureAction.OpenSettings)
+            SettingsRequested?.Invoke();
+        else
+            OpenModelMenu();
+    }
+
+    private void ShowApproval()
+    {
+        WorkplaceApproval? approval = _workspace.Approval;
+        bool appears = approval != null && !ApprovalCard.IsVisible;
+        ApprovalCard.IsVisible = approval != null;
+        if (approval == null)
+            return;
+        ApprovalTitle.Text = approval.Title;
+        ApprovalDetail.Text = approval.Detail;
+        ApprovalReason.Text = approval.Reason;
+        ApprovalReason.IsVisible = !string.IsNullOrWhiteSpace(approval.Reason);
+        AlwaysButton.IsVisible = approval.CanAlwaysAllow;
+        if (appears)
+            AttentionNeeded?.Invoke("Axiom is waiting for your approval.");
+    }
+
+    private void ShowQuestion()
+    {
+        WorkplaceQuestion? question = _workspace.Question;
+        QuestionCard.IsVisible = question != null;
+        if (question == _shownQuestion)
+            return;
+        _shownQuestion = question;
+        if (question != null)
+            DrawQuestion(question);
+    }
+
+    private void DrawQuestion(WorkplaceQuestion question)
+    {
+        AskQuestion current = question.Current;
+        QuestionChip.IsVisible = !string.IsNullOrWhiteSpace(current.Header);
+        QuestionHeader.Text = current.Header;
+        QuestionPages.Text = question.Request.Questions.Count > 1 ? $"{question.Page + 1} of {question.Request.Questions.Count}" : string.Empty;
+        QuestionText.Text = current.Text;
+        QuestionMany.IsVisible = current.MultiSelect;
+        QuestionWritten.Text = question.Written;
+        QuestionWritten.PlaceholderText = current.Options.Count > 0 ? "Or type your own answer…" : "Type your answer…";
+        QuestionBack.IsVisible = question.Page > 0;
+        QuestionNext.Content = question.IsLast ? "Send answer" : "Next";
+        QuestionOptions.Children.Clear();
+        for (int i = 0; i < current.Options.Count; i++)
+        {
+            AskOption option = current.Options[i];
+            bool picked = question.IsPicked(option.Label);
+            var words = new StackPanel { Spacing = 1, Children = { new TextBlock { Text = $"{i + 1}. {option.Label}", FontSize = 12.5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap } } };
+            if (!string.IsNullOrWhiteSpace(option.Description))
+                words.Children.Add(new TextBlock { Text = option.Description, Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap });
+            var button = new Button { Content = words, Theme = Look("SubtleButton"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(11, 7) };
+            if (picked)
+            {
+                button[!BackgroundProperty] = Brush("AccentSoftBrush");
+                button[!BorderBrushProperty] = Brush("PrimaryAccentBrush");
+            }
+            AutomationProperties.SetName(button, option.Label + (picked ? ", chosen" : string.Empty));
+            button.Click += (_, _) => Pick(question, option.Label);
+            QuestionOptions.Children.Add(button);
+        }
+    }
+
+    private void Pick(WorkplaceQuestion question, string label)
+    {
+        question.Toggle(label);
+        DrawQuestion(question);
+    }
+
+    private void TurnQuestionPage(int step)
+    {
+        if (_workspace.Question is not { } question)
+            return;
+        question.GoTo(question.Page + step);
+        DrawQuestion(question);
+    }
+
+    internal void NextQuestion()
+    {
+        if (_workspace.Question is { IsLast: true } question)
+            question.Submit();
+        else
+            TurnQuestionPage(1);
+    }
+
+    private void OnPageKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || _workspace.Question is not { } question)
+            return;
+        bool writing = QuestionWritten.IsFocused || !string.IsNullOrEmpty(Input.Text);
+        if (e.Key == Key.Escape)
+            question.SkipAll();
+        else if (e.Key is Key.Enter && QuestionWritten.IsFocused)
+            NextQuestion();
+        else if (!writing && e.Key is >= Key.D1 and <= Key.D9 && e.Key - Key.D1 < question.Current.Options.Count)
+            Pick(question, question.Current.Options[e.Key - Key.D1].Label);
+        else
+            return;
+        e.Handled = true;
+    }
+
+    // ── Messages and files ─────────────────────────────────────────────────
+
+    private void OnInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Return) || e.KeyModifiers != KeyModifiers.None)
+            return;
+        e.Handled = true;
+        _ = SendAsync();
+    }
+
+    internal async Task SendAsync(string? text = null)
+    {
+        text ??= Input.Text ?? string.Empty;
+        // Cleared first: a run takes minutes, and the next message is typed meanwhile.
+        Input.Text = string.Empty;
+        if (!await _workspace.SendAsync(text) && string.IsNullOrEmpty(Input.Text))
+            Input.Text = text;
+    }
+
+    private void FillTray()
+    {
+        Tray.Children.Clear();
+        foreach (WorkplaceFile file in _workspace.Files.Where(file => file.IsPending))
+        {
+            WorkplaceDocumentDto document = file.Document;
+            var item = new AttachmentPreviewItem
+            {
+                Number = Tray.Children.Count + 1, Name = document.Name, KindLabel = document.Type, IsImage = document.IsImage,
+                SizeLabel = ChatDocumentContext.FormatAttachmentSize(document.FileSizeBytes), TotalCount = _workspace.Files.Count,
+            };
+            Tray.Children.Add(new AttachmentChip(item, new ChatDocumentAttachment { Name = document.Name, Kind = document.Type, Base64Data = document.Base64Data }, Look("QuietButton"), () => _workspace.RemoveFile(file)));
+        }
+        Tray.IsVisible = Tray.Children.Count > 0;
+    }
+
+    private async Task PickFilesAsync()
+    {
+        var picked = await Owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Attach files", AllowMultiple = true });
+        await AttachAsync(picked.Select(file => file.TryGetLocalPath()).OfType<string>().ToList());
+    }
+
+    internal async Task AttachAsync(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0)
+            return;
+        foreach (string problem in await _workspace.AttachAsync(paths))
+            StatusShown?.Invoke("Could not attach " + problem);
+        Input.Focus();
+    }
+
+    // ── Rewind and review ──────────────────────────────────────────────────
+
+    internal async Task RewindAsync(WorkplaceChatMessage message, RewindScope scope)
+    {
+        if (_workspace.IsRunning)
+        {
+            StatusShown?.Invoke("Stop the running task before you rewind.");
+            return;
+        }
+        if (_workspace.PlanRewind(message, scope) is not { } plan)
+        {
+            StatusShown?.Invoke("There are no agent file changes after this message to restore.");
+            return;
+        }
+        string files = plan.Files.Count == 0 ? string.Empty : "\n\n" + string.Join("\n", plan.Files.Take(12).Select(file => "• " + file)) + (plan.Files.Count > 12 ? $"\n• and {plan.Files.Count - 12} more" : string.Empty);
+        if (!await PromptWindow.ConfirmAsync(Owner, "Rewind to before this message?", plan.Description + files, plan.ConfirmLabel))
+            return;
+        if (await _workspace.RewindAsync(plan) is { } text)
+        {
+            Input.Text = text;
+            Input.Focus();
+            Input.CaretIndex = text.Length;
+        }
+    }
+
+    private void Review(WorkplaceChatMessage message) => OpenReview(message);
+
+    internal DiffReviewWindow OpenReview(WorkplaceChatMessage message)
+    {
+        var window = new DiffReviewWindow(message.FileChanges, comments => _ = SendReviewAsync(comments));
+        window.Show(Owner);
+        return window;
+    }
+
+    private async Task SendReviewAsync(IReadOnlyList<DiffLineComment> comments)
+    {
+        string prompt = DiffReview.BuildPrompt(comments);
+        if (!await _workspace.SendAsync(DiffReview.BuildDisplay(comments), prompt) && string.IsNullOrWhiteSpace(Input.Text))
+            Input.Text = prompt;
+    }
+
+    // ── Menus ──────────────────────────────────────────────────────────────
+
+    private void OpenModelMenu()
+    {
+        if (_workspace.IsRunning)
+            return;
+        var entries = _session.Models.Select(model =>
+        {
+            bool hybrid = _session.Cloud.IsCustomEndpointModel(model.Id);
+            bool selected = hybrid ? _workspace.Backend == WorkplaceBackend.Hybrid : _workspace.Backend == WorkplaceBackend.Cloud && _workspace.CloudModelId == model.Id;
+            return (model.Label, selected, (Action)(() => _workspace.UseModel(hybrid ? WorkplaceBackend.Hybrid : WorkplaceBackend.Cloud, hybrid ? null : model.Id)));
+        }).ToList();
+        if (_session.Local.IsLoaded)
+            entries.Add((_session.Local.ModelName + " (on this computer)", _workspace.Backend == WorkplaceBackend.Local, () => _workspace.UseModel(WorkplaceBackend.Local)));
+        MainWindow.OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight, entries.ToArray());
+    }
+
+    private void OpenPlusMenu()
+    {
+        MenuItem Item(string text, Action run, string? tip = null, bool enabled = true)
+        {
+            var item = new MenuItem { Header = text, IsEnabled = enabled };
+            ToolTip.SetTip(item, tip);
+            ToolTip.SetShowOnDisabled(item, true);
+            item.Click += (_, _) => run();
+            return item;
+        }
+
+        var review = new MenuItem { Header = "Command review · " + ReviewName(_workspace.ReviewMode) };
+        ToolTip.SetTip(review, "Command safety review and interception");
+        foreach ((CommandReviewMode mode, string name, string about) in ReviewModes)
+        {
+            var words = new StackPanel { MaxWidth = 300, Children = { new TextBlock { Text = name, FontWeight = FontWeight.SemiBold }, new TextBlock { Text = about, Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap } } };
+            var item = new MenuItem { Header = words, ToggleType = MenuItemToggleType.Radio, IsChecked = mode == _workspace.ReviewMode };
+            item.Click += (_, _) => _workspace.SetReviewMode(mode);
+            review.Items.Add(item);
+        }
+        var menu = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
+        menu.Items.Add(Item("Select Project", () => OpenProjectFlyout(PlusButton), enabled: !_workspace.IsRunning));
+        menu.Items.Add(Item("Attach Files…", () => _ = PickFilesAsync()));
+        menu.Items.Add(Item("Set a goal…", () => { }, "Goals are not in this build yet", enabled: false));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(review);
+        menu.Items.Add(Item(_workspace.WebSearchEnabled ? "Web search · On" : "Web search · Off", () => _workspace.WebSearchEnabled = !_workspace.WebSearchEnabled));
+        menu.ShowAt(PlusButton);
+    }
+
+    private static readonly (CommandReviewMode Mode, string Name, string About)[] ReviewModes =
+    [
+        (CommandReviewMode.AutoReview, "Auto-Review (Recommended)", "Automatically approves safe project work and declines risky deletes, system edits & external downloads on your behalf"),
+        (CommandReviewMode.ManualReview, "Review Every Command", "Pauses so you inspect and approve every command & write before execution"),
+        (CommandReviewMode.AutoApprove, "Auto-Run Scoped", "Runs project commands automatically while blocking drive wipes & out-of-scope paths"),
+    ];
+
+    private static string ReviewName(CommandReviewMode mode) => ReviewModes.First(entry => entry.Mode == mode).Name.Replace(" (Recommended)", string.Empty);
+
+    private void OpenProjectFlyout(Control target)
+    {
+        if (_workspace.IsRunning)
+            return;
+        var flyout = new Flyout { Placement = PlacementMode.TopEdgeAlignedLeft };
+        void Choose(string? folder)
+        {
+            flyout.Hide();
+            SetProject(folder);
+        }
+        var browse = new Button { Content = "Browse Folder / Drive…", Height = 28, Padding = new Thickness(10, 0), Theme = Look("PremiumButton") };
+        browse.Click += async (_, _) => { flyout.Hide(); if (await PickFolderAsync(Owner, "Select Project Directory") is { } folder) SetProject(folder); };
+        var clear = new Button { Content = "Clear Restriction", Height = 28, Theme = Look("SubtleButton") };
+        clear.Click += (_, _) => Choose(null);
+        var body = new StackPanel
+        {
+            Width = 310, Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = "Select Project Directory", FontSize = 12, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = "The model will work strictly inside the chosen folder or drive and cannot touch paths outside it.", Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = _workspace.WholeComputer ? "Not restricted yet (This computer)" : FolderInUse, FontSize = 11.5, TextWrapping = TextWrapping.Wrap },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { browse, clear } },
+            },
+        };
+        List<string> recent = _workspace.Sessions.List().Select(entry => entry.ProjectFolderPath).Where(folder => folder.Length > 0 && Directory.Exists(folder)).Distinct(WorkplaceSessions.PathNames).Take(5).ToList();
+        if (recent.Count > 0)
+            body.Children.Add(new TextBlock { Text = "Recent folders", Classes = { "muted" }, FontSize = 10.5 });
+        foreach (string folder in recent)
+        {
+            var row = new Button { Content = new TextBlock { Text = WorkplaceSessionTitleGenerator.ShortProjectLabel(folder) + "  ·  " + folder, TextTrimming = TextTrimming.CharacterEllipsis }, Height = 28, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Theme = Look("QuietButton") };
+            ToolTip.SetTip(row, folder);
+            row.Click += (_, _) => Choose(folder);
+            body.Children.Add(row);
+        }
+        flyout.Content = body;
+        flyout.ShowAt(target);
+    }
+
+    internal void SetProject(string? folder)
+    {
+        _workspace.SetProjectFolder(folder);
+        if (!string.IsNullOrEmpty(folder))
+            _workspace.Sessions.AddFolder(folder);
+    }
+
+    internal static async Task<string?> PickFolderAsync(Window owner, string title) =>
+        (await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title })).FirstOrDefault()?.TryGetLocalPath();
+
+    private ControlTheme Look(string key) => (ControlTheme)this.FindResource(key)!;
+    private Avalonia.Data.BindingBase Brush(string key) => this.GetResourceObservable(key).ToBinding();
+}

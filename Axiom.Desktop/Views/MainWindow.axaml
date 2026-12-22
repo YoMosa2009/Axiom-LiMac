@@ -23,8 +23,8 @@
     <Style Selector="Button.chat:pointerover Button.more, Button.chat:focus Button.more, Button.more:focus"><Setter Property="Opacity" Value="1" /></Style>
   </Window.Styles>
 
-  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*">
-    <Border x:Name="Sidebar" Grid.RowSpan="2" Width="268" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="0,0,1,0">
+  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*,Auto">
+    <Border x:Name="Sidebar" Grid.RowSpan="3" Width="268" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="0,0,1,0">
       <DockPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="12,6,12,14">
           <Rectangle Height="1" Fill="{DynamicResource NotebookBorderBrush}" Margin="4,0,4,8" />
@@ -50,7 +50,7 @@
             </StackPanel>
           </DockPanel>
           <Button x:Name="NewChatButton" Classes="row" Theme="{StaticResource QuietButton}" Height="40" BorderThickness="1" BorderBrush="{DynamicResource NotebookBorderBrush}" ToolTip.Tip="Start a new chat">
-            <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Stroke="{DynamicResource PrimaryAccentBrush}" Data="{StaticResource PlusIcon}" /><TextBlock Text="New chat" /></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Stroke="{DynamicResource PrimaryAccentBrush}" Data="{StaticResource PlusIcon}" /><TextBlock x:Name="NewChatText" Text="New chat" /></StackPanel>
           </Button>
           <Border Height="34" Margin="0,8,0,0" CornerRadius="8" Background="{DynamicResource SurfaceSunkenBrush}">
             <Grid ColumnDefinitions="Auto,*,Auto">
@@ -62,7 +62,10 @@
             </Grid>
           </Border>
         </StackPanel>
-        <ScrollViewer Margin="0,6,0,0"><StackPanel x:Name="ChatList" Margin="12,0,12,8" /></ScrollViewer>
+        <Panel Margin="0,6,0,0">
+          <ScrollViewer x:Name="ChatScroll"><StackPanel x:Name="ChatList" Margin="12,0,12,8" /></ScrollViewer>
+          <ScrollViewer x:Name="WorkplaceScroll" IsVisible="False"><StackPanel x:Name="WorkplaceList" Margin="12,0,12,8" /></ScrollViewer>
+        </Panel>
       </DockPanel>
     </Border>
 
@@ -144,9 +147,6 @@
             <ComboBox x:Name="BranchBox" Margin="8,0,0,0" MinWidth="220" HorizontalAlignment="Stretch" FontSize="12" AutomationProperties.Name="Branch" />
           </DockPanel>
         </Border>
-        <Border x:Name="Status" DockPanel.Dock="Bottom" IsVisible="False" HorizontalAlignment="Center" Margin="32,0,32,8" Padding="14,7" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
-          <TextBlock x:Name="StatusText" FontSize="12.5" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-        </Border>
         <Border x:Name="Notice" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,8" Padding="14,9" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
           <SelectableTextBlock x:Name="NoticeText" FontSize="12.5" TextWrapping="Wrap" />
         </Border>
@@ -161,13 +161,13 @@
           </StackPanel>
         </Panel>
       </DockPanel>
-      <StackPanel x:Name="NotPortedPage" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
-        <TextBlock x:Name="NotPortedTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-        <TextBlock Classes="muted" FontSize="12.5" HorizontalAlignment="Center" Text="Not in this Linux and macOS build yet. It works in Axiom for Windows." />
-      </StackPanel>
+      <ContentControl x:Name="WorkplaceHost" IsVisible="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
       <v:PersonaPage x:Name="Persona" IsVisible="False" />
     </Panel>
+    <Border x:Name="Status" Grid.Column="1" Grid.Row="2" IsVisible="False" HorizontalAlignment="Center" Margin="32,0,32,8" Padding="14,7" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+      <TextBlock x:Name="StatusText" FontSize="12.5" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    </Border>
     <!-- Over the whole window, as on Windows. -->
-    <v:SettingsPanel x:Name="Settings" Grid.ColumnSpan="2" Grid.RowSpan="2" IsVisible="False" />
+    <v:SettingsPanel x:Name="Settings" Grid.ColumnSpan="2" Grid.RowSpan="3" IsVisible="False" />
   </Grid>
 </Window>
