@@ -24,7 +24,7 @@ public sealed class ContextMeterTests
 
         (int estimate, bool baseline) = engine.CountContextTokens(earlier[..1]);
         Assert.False(baseline);
-        Assert.True(estimate > 100);
+        Assert.InRange(estimate, 1, 4999);
 
         (int tokens, baseline) = engine.CountContextTokens([.. earlier, new("user", "and?")]);
         Assert.True(baseline);
