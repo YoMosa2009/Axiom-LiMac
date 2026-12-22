@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Axiom.Core;
+using Axiom.Core.Updates;
 using Malx_AI;
 
 namespace Axiom.Desktop.Views;
@@ -12,9 +13,17 @@ public sealed partial class SettingsPanel : UserControl
 
     public event Action? Closed;
 
-    public void Attach(AppSession session)
+    internal void Attach(AppSession session, UpdateController updates)
     {
         _session = session;
+        VersionLabel.Text = "Version " + updates.VersionText;
+        UpdateStatus.Text = updates.Status;
+        updates.Changed += () =>
+        {
+            UpdateStatus.Text = updates.Status;
+            CheckUpdatesButton.IsEnabled = !updates.IsChecking && !updates.IsBusy;
+        };
+        CheckUpdatesButton.Click += (_, _) => _ = updates.CheckAsync();
         ThemeBox.ItemsSource = AppTheme.Palettes.Select(palette => palette.DisplayName).ToList();
         ThemeBox.SelectionChanged += (_, _) =>
         {

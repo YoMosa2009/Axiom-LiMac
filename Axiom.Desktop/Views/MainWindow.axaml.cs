@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -13,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Axiom.Core;
 using Axiom.Core.Chat;
+using Axiom.Core.Updates;
 using Malx_AI;
 
 namespace Axiom.Desktop.Views;
@@ -22,6 +24,7 @@ public sealed partial class MainWindow : Window
     private readonly AppSession _session;
     private readonly TranscriptView? _transcript;
     private CancellationTokenSource? _reply, _search;
+    private readonly UpdateController _updates = null!;
 
     public MainWindow() : this(null!) { }
 
@@ -44,7 +47,11 @@ public sealed partial class MainWindow : Window
             _transcript.ShortcutPressed += key => RunShortcut(KeyboardShortcutCatalog.Resolve(key, ctrl: true, shift: false, alt: false));
         }
 
-        Settings.Attach(session);
+        _updates = Updates.Create(CloseForUpdateAsync);
+        _updates.Changed += ShowUpdate;
+        UpdateAction.Click += (_, _) => RunUpdateAction();
+        UpdateClose.Click += (_, _) => _updates.Dismiss();
+        Settings.Attach(session, _updates);
         Settings.Closed += () => ShowSettings(false);
         SettingsButton.Click += (_, _) => ShowSettings(true);
         NewChatButton.Click += (_, _) => NewChat();
@@ -81,7 +88,12 @@ public sealed partial class MainWindow : Window
         session.Chats.OpenLatest();
         OnChatsChanged();
         UpdateComposer();
-        Opened += (_, _) => Input.Focus();
+        Opened += (_, _) =>
+        {
+            Input.Focus();
+            // After the first picture is drawn: only then has this version shown that it works.
+            Dispatcher.UIThread.Post(StartUpdates, DispatcherPriority.Background);
+        };
         FitToScreen();
         _ = session.LoadKeysAsync();
     }
@@ -111,6 +123,51 @@ public sealed partial class MainWindow : Window
         if (new[] { "libWPEWebKit-2.0.so.1", "libwebkit2gtk-4.1.so.0" }.Any(library => NativeLibrary.TryLoad(library, out _)))
             return null;
         return "Axiom shows chats with WebKit, which is not installed on this computer. Install the package libwebkit2gtk-4.1-0 (Debian, Ubuntu), webkit2gtk4.1 (Fedora) or webkit2gtk-4.1 (Arch), then start Axiom again.";
+    }
+
+    // ── Updates ────────────────────────────────────────────────────────────
+
+    internal UpdateController AppUpdates => _updates;
+
+    private void StartUpdates()
+    {
+        if (_updates.FinishLastUpdate() is { } outcome)
+            ShowStatus(outcome.Installed ? $"Axiom {outcome.Version} was installed successfully." : $"Axiom {outcome.Version} could not be installed. You still have version {_updates.VersionText}, and nothing was lost.");
+        _ = CheckForUpdateAsync();
+    }
+
+    private async Task CheckForUpdateAsync()
+    {
+        await _updates.CheckAsync();
+        if (_updates.IsBannerOpen && !IsActive)
+            await Task.Run(() => _session.Platform.Notifier.Notify(_updates.Title, "Open Axiom to install it."));
+    }
+
+    private void ShowUpdate()
+    {
+        UpdateBanner.IsVisible = _updates.IsBannerOpen;
+        UpdateTitle.Text = _updates.Title;
+        UpdateDetail.Text = _updates.Detail;
+        UpdateAction.Content = _updates.Action;
+        UpdateAction.IsEnabled = UpdateClose.IsEnabled = !_updates.IsBusy;
+    }
+
+    internal void RunUpdateAction()
+    {
+        if (_updates.OpenPage is { } page)
+            _session.Platform.Links.Open(page);
+        else
+            _ = _updates.InstallAsync();
+    }
+
+    /// <summary>Ends a running reply, saves the chat and closes the app, so that the new version can take its place.</summary>
+    private async Task CloseForUpdateAsync()
+    {
+        _reply?.Cancel();
+        for (int i = 0; i < 100 && _reply != null; i++)
+            await Task.Delay(50);
+        _session.Chats.Save(_session.Chats.Current);
+        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 
     // ── Pages ──────────────────────────────────────────────────────────────

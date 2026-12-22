@@ -100,6 +100,21 @@ internal static class DevScript
             case "new":
                 window.Session.Chats.StartNew();
                 return window.Session.Chats.Current.Id.ToString();
+            case "next": // The script for the copy that an update starts.
+                Environment.SetEnvironmentVariable("AXIOM_DEV_SCRIPT", argument);
+                return argument;
+            case "version":
+                return window.AppUpdates.VersionText;
+            case "update": // Waits for the offer, takes it, and waits for the end: closing, or a message.
+                await UntilAsync(() => window.AppUpdates.IsBannerOpen, 15);
+                Console.WriteLine($"DEV offer: {window.AppUpdates.Title} | {window.AppUpdates.Detail.ReplaceLineEndings(" / ")} | {window.AppUpdates.Action}");
+                if (argument == "look")
+                    return "looked";
+                window.RunUpdateAction();
+                await UntilAsync(() => !window.AppUpdates.IsBusy, 90);
+                return $"{window.AppUpdates.Title} | {window.AppUpdates.Detail}";
+            case "status":
+                return window.FindControl<TextBlock>("StatusText")!.Text + " | " + window.AppUpdates.Status;
             case "wait":
                 await Task.Delay(int.Parse(argument));
                 return argument;

@@ -1,4 +1,5 @@
 using Avalonia;
+using Axiom.Core.Updates;
 using Malx_AI;
 
 namespace Axiom.Desktop;
@@ -8,6 +9,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is [FolderExchange.Argument, var first, var second])
+            return FolderExchange.Run(first, second);
         // On Windows this app runs for development only. Without its own folder it would open the WPF app's profile.
         if (OperatingSystem.IsWindows() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AXIOM_DATA_DIR")))
         {
@@ -20,6 +23,7 @@ internal static class Program
             Console.Error.WriteLine("Axiom is already running.");
             return 1;
         }
+        PortUpdater.ReportStarting();
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

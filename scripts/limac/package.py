@@ -1,14 +1,24 @@
-"""Builds the Linux and Mac test packages into .out/ (git-ignored). Run from Git Bash after sourcing env.sh:
-    python scripts/limac/package.py [linux-x64] [osx-arm64]
-The Mac app is a plain folder in Apple's bundle layout, so it can be made on any system. Nothing here signs the
-bundle as a whole: see check_signature for what the files inside carry."""
-import hashlib, io, re, shutil, struct, subprocess, sys, tarfile
+"""Builds the Linux and Mac packages, and the small update packages, into .out/ (git-ignored). From Git Bash, after env.sh:
+    python scripts/limac/package.py [--version 1.18.0.2] [--from 1.18.0.1] [--test] [linux-x64 linux-musl-x64 osx-arm64]
+--from needs the payload of that version, which its own run left in .out/payload. --test makes a copy that looks for its
+updates among the development repo's builds. The Mac app is a plain folder in Apple's bundle layout and is signed here
+too, so no Mac is needed to make it."""
+import argparse, hashlib, io, json, os, re, shutil, struct, subprocess, tarfile, zipfile
 from pathlib import Path
+import macsign
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / ".out"
 PROJECT = ROOT / "Axiom.Desktop" / "Axiom.Desktop.csproj"
-VERSION = re.search(r"<Version>(.+?)</Version>", PROJECT.read_text(encoding="utf-8")).group(1)
+MANIFEST = "AXIOM_UPDATE_MANIFEST.txt"
+parser = argparse.ArgumentParser()
+parser.add_argument("--version", default=re.search(r"<Version>(.+?)</Version>", PROJECT.read_text(encoding="utf-8")).group(1))
+parser.add_argument("--from", dest="base")
+parser.add_argument("--test", action="store_true")
+parser.add_argument("--dev-script", action="store_true", help="for test runs only: the copy obeys AXIOM_DEV_SCRIPT")
+parser.add_argument("runtimes", nargs="*")
+OPTIONS = parser.parse_args()
+VERSION = OPTIONS.version
 MACHO = {b"\xcf\xfa\xed\xfe": "64-bit", b"\xca\xfe\xba\xbe": "universal"}
 
 PLIST = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -32,7 +42,8 @@ PLIST = f"""<?xml version="1.0" encoding="UTF-8"?>
 def publish(runtime):
     folder = ROOT / ".cache" / "publish" / runtime
     shutil.rmtree(folder, ignore_errors=True)
-    subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none",
+    subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none", f"-p:Version={VERSION}",
+                    f"-p:TestBuild={str(OPTIONS.test).lower()}", f"-p:DevScript={str(OPTIONS.dev_script).lower()}",
                     "-o", str(folder), "-v", "q", "-clp:NoSummary;ErrorsOnly"], check=True)
     return folder
 
@@ -92,47 +103,106 @@ def check_signature(path):
     return checked or "UNSIGNED"
 
 
-def archive(name, folder, top, executables):
+def is_program(name):
+    """The same rule as PortUpdater.IsProgram, which sets the permissions after an update."""
+    return Path(name).name in ("Axiom", "createdump") or name.endswith((".so", ".dylib", ".sh"))
+
+
+def files_of(folder):
+    names = sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())
+    assert len({name.lower() for name in names}) == len(names), "two files differ only in upper and lower case"
+    return names
+
+
+def write_manifest(folder, manifest, runtime, extra=()):
+    """The complete list of files, itself included. Updates accept nothing else and replace nothing else."""
+    names = sorted({*files_of(folder), manifest, *extra})
+    (folder / manifest).write_text(f"# version {VERSION}\n# runtime {runtime}\n" + "\n".join(names) + "\n", encoding="utf-8", newline="\n")
+
+
+def archive(path, folder):
     """A .tar.gz, because it keeps the run permission that a folder on Windows cannot hold."""
     def permissions(item):
         item.uid = item.gid = 0
         item.uname = item.gname = ""
-        relative = item.name[len(top) + 1:]
-        item.mode = 0o755 if item.isdir() or relative in executables or relative.endswith((".so", ".dylib")) else 0o644
+        item.mode = 0o755 if item.isdir() or is_program(item.name) else 0o644
         return item
-    path = OUT / name
     with tarfile.open(path, "w:gz", compresslevel=6) as tar:
-        tar.add(folder, arcname=top, filter=permissions)
+        tar.add(folder, arcname=folder.name, filter=permissions)
     return path
 
 
-def build(runtime):
-    files = publish(runtime)
-    lines = []
+def move_program_path(host):
+    """Points the start program at ../Resources/app/Axiom.dll. Beside the main program a signed bundle may hold only
+    other signed programs, and .NET's libraries are not that, so they live in Resources."""
+    data = host.read_bytes()
+    place = data.index(b"Axiom.dll" + bytes(64))
+    assert data.count(b"Axiom.dll" + bytes(64)) == 1
+    path = b"../Resources/app/Axiom.dll"
+    host.write_bytes(data[:place] + path + data[place + len(path):])
+
+
+def payload_folder(version, runtime):
+    return OUT / "payload" / version / runtime / ("Axiom.app" if runtime.startswith("osx") else "Axiom")
+
+
+def build_payload(runtime):
+    files, payload = publish(runtime), payload_folder(VERSION, runtime)
+    shutil.rmtree(payload.parent, ignore_errors=True)
     if runtime.startswith("osx"):
-        bundle = OUT / runtime / "Axiom.app"
-        shutil.rmtree(bundle, ignore_errors=True)
-        (bundle / "Contents" / "Resources").mkdir(parents=True)
-        shutil.copytree(files, bundle / "Contents" / "MacOS")
-        (bundle / "Contents" / "Info.plist").write_text(PLIST, encoding="utf-8", newline="\n")
-        (bundle / "Contents" / "PkgInfo").write_text("APPL????")
-        (bundle / "Contents" / "Resources" / "Axiom.icns").write_bytes(icon())
-        for path in sorted((bundle / "Contents" / "MacOS").rglob("*")):
+        contents = payload / "Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        shutil.copytree(files, contents / "Resources" / "app")
+        shutil.move(contents / "Resources" / "app" / "Axiom", contents / "MacOS" / "Axiom")
+        move_program_path(contents / "MacOS" / "Axiom")
+        (contents / "Info.plist").write_text(PLIST, encoding="utf-8", newline="\n")
+        (contents / "PkgInfo").write_text("APPL????")
+        (contents / "Resources" / "Axiom.icns").write_bytes(icon())
+        # The signature comes last and seals the list, so the list has to name it in advance.
+        write_manifest(payload, "Contents/Resources/" + MANIFEST, runtime, ["Contents/_CodeSignature/CodeResources"])
+        macsign.sign(payload)
+    else:
+        shutil.copytree(files, payload)
+        shutil.copy(ROOT / "Malx_AI" / "Assets" / "AxiomAppIcon.png", payload / "Axiom.png")
+        (payload / "install.sh").write_bytes((ROOT / "scripts" / "limac" / "install.sh").read_bytes().replace(b"\r", b""))
+        write_manifest(payload, MANIFEST, runtime)
+    return payload
+
+
+def delta(base, runtime):
+    """Only what changed since the base version, and the SHA-256 of every file: the format of New-DeltaPackage.ps1."""
+    old, new = payload_folder(base, runtime), payload_folder(VERSION, runtime)
+    digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest().upper()
+    hashes = {name: digest(new / name) for name in files_of(new)}
+    changed = [name for name in hashes if not (old / name).is_file() or digest(old / name) != hashes[name]]
+    path = OUT / f"Axiom-v{VERSION}-{runtime}-delta-from-v{base}.axdelta"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as package:
+        package.writestr("AXIOM_DELTA.json", json.dumps({"base": base, "target": VERSION, "files": hashes}, indent=1))
+        for name in changed:
+            package.write(new / name, name)
+    return path, f"  {len(changed)} of {len(hashes)} files changed: " + ", ".join(changed[:12])
+
+
+def describe(path):
+    return f"{path.relative_to(ROOT).as_posix()}  {path.stat().st_size / 1e6:.1f} MB  sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}"
+
+
+def build(runtime, base):
+    payload = build_payload(runtime)
+    lines = [describe(archive(OUT / f"Axiom-v{VERSION}-{runtime}.tar.gz", payload))]
+    if base:
+        path, changes = delta(base, runtime)
+        lines += [describe(path), changes]
+    if runtime.startswith("osx"):
+        for path in sorted(payload.rglob("*")):
             if path.is_file():
                 with path.open("rb") as file:
                     if file.read(4) in MACHO:
                         lines.append(f"  {path.name}: {check_signature(path)}")
-        package = archive(f"Axiom-{VERSION}-{runtime}.tar.gz", bundle, "Axiom.app", {"Contents/MacOS/Axiom", "Contents/MacOS/createdump"})
-    else:
-        folder = OUT / runtime / "Axiom"
-        shutil.rmtree(folder, ignore_errors=True)
-        shutil.copytree(files, folder)
-        shutil.copy(ROOT / "Malx_AI" / "Assets" / "AxiomAppIcon.png", folder / "Axiom.png")
-        package = archive(f"Axiom-{VERSION}-{runtime}.tar.gz", folder, "Axiom", {"Axiom", "createdump"})
-    return "\n".join([f"{package.relative_to(ROOT)}  {package.stat().st_size / 1e6:.0f} MB  sha256 {hashlib.sha256(package.read_bytes()).hexdigest()}"] + lines)
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    for name in sys.argv[1:] or ["linux-x64", "osx-arm64"]:
-        print(build(name), flush=True)
+    for name in OPTIONS.runtimes or ["linux-x64", "osx-arm64"]:
+        print(build(name, OPTIONS.base), flush=True)

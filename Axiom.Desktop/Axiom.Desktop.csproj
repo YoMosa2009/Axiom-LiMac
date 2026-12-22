@@ -13,7 +13,13 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Test builds only: -p:DevScript=true adds DevScript.cs, which drives the app without mouse or keyboard. -->
     <DefineConstants Condition="'$(DevScript)' == 'true'">$(DefineConstants);DEV_SCRIPT</DefineConstants>
+    <!-- Where updates come from. TestBuild=true: the unfinished builds of the development repo, not Axiom's releases. -->
+    <TestBuild Condition="'$(TestBuild)' == ''">false</TestBuild>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="AxiomRuntime" Value="$(RuntimeIdentifier)" />
+    <AssemblyMetadata Include="AxiomTestBuild" Value="$(TestBuild)" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />

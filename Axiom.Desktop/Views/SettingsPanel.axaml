@@ -15,7 +15,10 @@
   <Border MaxWidth="980" Margin="28,26" Padding="24,18" CornerRadius="16" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
     <DockPanel>
       <TextBlock DockPanel.Dock="Top" Text="Settings" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,14" />
-      <Button x:Name="CloseButton" DockPanel.Dock="Bottom" Classes="action" Theme="{StaticResource AccentButton}" HorizontalAlignment="Right" Margin="0,14,0,0" Content="Done" />
+      <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+        <Button x:Name="CloseButton" DockPanel.Dock="Right" Classes="action" Theme="{StaticResource AccentButton}" Content="Done" />
+        <TextBlock x:Name="VersionLabel" Classes="note" VerticalAlignment="Center" />
+      </DockPanel>
       <ScrollViewer>
         <StackPanel Spacing="16" Margin="0,0,8,0">
           <Border Classes="card">
@@ -51,6 +54,14 @@
             <StackPanel Spacing="8">
               <TextBlock Classes="title" Text="Theme" />
               <ComboBox x:Name="ThemeBox" MinWidth="240" FontSize="12" AutomationProperties.Name="Theme" />
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="title" Text="Application updates" />
+              <TextBlock Classes="note" Text="Axiom checks its GitHub releases. New versions can be downloaded, verified, installed, and restarted from inside the app." />
+              <TextBlock x:Name="UpdateStatus" Classes="note" />
+              <Button x:Name="CheckUpdatesButton" Classes="action" MinWidth="150" HorizontalAlignment="Left" Theme="{StaticResource QuietButton}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" Content="Check for updates" />
             </StackPanel>
           </Border>
         </StackPanel>

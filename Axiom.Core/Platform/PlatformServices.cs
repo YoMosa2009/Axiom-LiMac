@@ -8,24 +8,22 @@ public sealed record PlatformServices(
     IBrowserLocator Browsers,
     ISpeechOutput Speech,
     INotifier Notifier,
-    IUpdateService Updates,
     IScreenAndInput ScreenAndInput,
     ILinkOpener Links)
 {
     public static PlatformServices CreateForThisSystem()
     {
         IAgentShell shell = new DisabledAgentShell();
-        IUpdateService updates = new NoUpdatesYet();
         IScreenAndInput screen = new NoScreenAndInputYet();
         if (OperatingSystem.IsMacOS())
             return new("macOS", new MacKeychainSecretStore(), shell, new UnixBrowserLocator(UnixBrowserLocator.MacPaths),
-                new CommandSpeechOutput("say"), new MacNotifier(), updates, screen, new CommandLinkOpener("open"));
+                new CommandSpeechOutput("say"), new MacNotifier(), screen, new CommandLinkOpener("open"));
         if (OperatingSystem.IsLinux())
             return new("Linux", new LinuxSecretServiceStore(), shell, new UnixBrowserLocator(UnixBrowserLocator.LinuxPaths),
-                new CommandSpeechOutput("spd-say", "espeak-ng", "espeak"), new LinuxNotifier(), updates, screen, new CommandLinkOpener("xdg-open"));
+                new CommandSpeechOutput("spd-say", "espeak-ng", "espeak"), new LinuxNotifier(), screen, new CommandLinkOpener("xdg-open"));
         // Windows runs this app only for development; the WPF app is the Windows edition.
         return new("Windows (development)", new MemorySecretStore("This build is for Linux and macOS."), shell, new UnixBrowserLocator([]),
-            new CommandSpeechOutput(), new NoNotifier(), updates, screen, new CommandLinkOpener());
+            new CommandSpeechOutput(), new NoNotifier(), screen, new CommandLinkOpener());
     }
 }
 
@@ -73,12 +71,6 @@ public interface INotifier
     bool Notify(string title, string body);
 }
 
-public interface IUpdateService
-{
-    bool IsAvailable { get; }
-    string Status { get; }
-}
-
 /// <summary>Screen capture and mouse/keyboard control for @ComputerUse.</summary>
 public interface IScreenAndInput
 {
@@ -98,12 +90,6 @@ internal sealed class DisabledAgentShell : IAgentShell
     // CommandSafetyReviewer.ReferencesPathOutsideScope knows only Windows paths, so on these systems it would let a
     // command leave the project folder unnoticed. AgentToolExecutor also refuses on its own.
     public string DisabledReason => "Agent commands are off on this system until the project-folder check understands its paths.";
-}
-
-internal sealed class NoUpdatesYet : IUpdateService
-{
-    public bool IsAvailable => false;
-    public string Status => "Automatic updates are not ready on this system yet.";
 }
 
 internal sealed class NoScreenAndInputYet : IScreenAndInput
