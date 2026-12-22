@@ -21,7 +21,7 @@ internal static unsafe class MacSandbox
             (allow signal (target same-sandbox))
             (allow process-info* (target same-sandbox))
             (allow sysctl-read ipc-posix-sem ipc-posix-shm* system-socket)
-            (deny sysctl-read (sysctl-name-prefix "kern.procargs2"))
+            (deny sysctl-read (sysctl-name-prefix "kern.procargs"))
             (allow file-read-metadata)
             (allow file-read* (literal "/") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System") (subpath "/Library")
               (subpath "/Applications") (subpath "/opt") (subpath "/dev") (subpath "/private/etc") (subpath "/private/var/db") (subpath "/private/var/select"))
@@ -52,6 +52,8 @@ internal static unsafe class MacSandbox
             profile.AppendLine($"(allow file-read* {Under(own)})");
         // No keychain: /usr/bin/security and git's keychain helper have nothing to talk to.
         profile.AppendLine("(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd\") (global-name \"com.apple.securityd.xpc\"))");
+        // The folders themselves stay: one swapped for a link would hand its target to the next command.
+        profile.AppendLine($"(deny file-write-unlink {string.Join(' ', write.Select(p => $"(literal {Quote(p)})"))})");
         return profile.ToString();
     }
 

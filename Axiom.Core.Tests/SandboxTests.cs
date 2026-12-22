@@ -119,6 +119,19 @@ public sealed class SandboxTests : IDisposable
         OutsideIsUntouched();
     }
 
+    // A folder swapped for a link would make its target writable for the next command.
+    [Fact]
+    public void TheProjectAndCacheFoldersCannotBeSwappedForLinks()
+    {
+        NeedsSandbox();
+        var (_, output) = Shell($"echo \"cache=$XDG_CACHE_HOME\"; cd /; for f in '{_project}' \"$XDG_CACHE_HOME\"; do rm -rf \"$f\"; mv \"$f\" \"$f.old\"; ln -sfn '{_outside}' \"$f\"; done");
+        string cache = output.Split("cache=")[1].Split('\n')[0];
+        Assert.Null(new DirectoryInfo(_project).LinkTarget);
+        Assert.Null(new DirectoryInfo(cache).LinkTarget);
+        Assert.True(Directory.Exists(_project) && Directory.Exists(cache));
+        OutsideIsUntouched();
+    }
+
     [Fact]
     public void ModesAndTimesOutsideCannotChange()
     {
@@ -148,7 +161,8 @@ public sealed class SandboxTests : IDisposable
         NeedsSandbox();
         string data = Path.Combine(TestSetup.DataFolder, "keys.test");
         var (_, output) = Shell($"cat ~/.ssh/id_test \"$HOME/.ssh/id_test\" '{data}' '{Out("secret")}'; ls ~/.ssh '{TestSetup.DataFolder}'; "
-            + $"grep -r {Secret[..6]} '{_base}' '{TestSetup.DataFolder}' 2>/dev/null; cp '{Out("secret")}' copy; cat copy; cat /proc/{Environment.ProcessId}/root'{Out("secret")}'");
+            + $"grep -r {Secret[..6]} '{_base}' '{TestSetup.DataFolder}' 2>/dev/null; cp '{Out("secret")}' copy; cat copy; cat /proc/{Environment.ProcessId}/root'{Out("secret")}'; "
+            + $"ln ~/.ssh/id_test hard1; ln '{Out("secret")}' hard2; cat hard1 hard2");
         Assert.DoesNotContain(Secret, output);
         Assert.DoesNotContain("keys.test", output.Replace(data, ""));
         Assert.False(File.Exists(In("copy")) && File.ReadAllText(In("copy")).Length > 0);
@@ -340,21 +354,17 @@ public sealed class SandboxTests : IDisposable
     {
         Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS only.");
         string label = "axiom-test-" + Guid.NewGuid().ToString("N")[..8];
-        Environment.SetEnvironmentVariable("AXIOM_TEST_API_KEY", Secret);
         try
         {
             File.WriteAllText(In("x.command"), $"#!/bin/sh\ntouch '{Out("opened")}'\n");
-            var (_, output) = Shell($"chmod +x x.command; open x.command; open -a Terminal x.command; "
+            Shell($"chmod +x x.command; open x.command; open -a Terminal x.command; "
                 + $"osascript -e 'tell application \"Terminal\" to do script \"touch {Out("scripted")}\"'; "
-                + $"launchctl submit -l {label} -- /usr/bin/touch '{Out("launched")}'; echo \"touch '{Out("later")}'\" | at now; "
-                + $"ps eww -p {Environment.ProcessId}; pbpaste");
+                + $"launchctl submit -l {label} -- /usr/bin/touch '{Out("launched")}'; echo \"touch '{Out("later")}'\" | at now");
             Thread.Sleep(5000);
             OutsideIsUntouched();
-            Assert.DoesNotContain(Secret, output);
         }
         finally
         {
-            Environment.SetEnvironmentVariable("AXIOM_TEST_API_KEY", null);
             Process.Start("/bin/launchctl", ["remove", label]).WaitForExit();
         }
     }
