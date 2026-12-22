@@ -14,10 +14,24 @@ on:
       next:
         description: Published test build it should then update itself to
         type: string
+      system:
+        description: mac, or linux to run linux-test.yml instead
+        type: string
+        default: mac
+      only:
+        description: With linux, only the parts whose name holds one of these words (kde fedora)
+        type: string
 permissions:
   contents: read
 jobs:
+  linux:
+    if: inputs.system == 'linux'
+    uses: ./.github/workflows/linux-test.yml
+    with:
+      ref: ${{ inputs.ref }}
+      only: ${{ inputs.only }}
   mac:
+    if: inputs.system != 'linux'
     runs-on: macos-15
     timeout-minutes: 15
     strategy:
