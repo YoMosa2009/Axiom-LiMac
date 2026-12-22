@@ -4,6 +4,7 @@ using System.Text;
 using Axiom.Core.Platform;
 using Malx_AI;
 using Malx_AI.Agent;
+using Malx_AI.ComputerUse;
 
 namespace Axiom.Core.Workplace;
 
@@ -49,6 +50,16 @@ internal sealed partial class AgentWorkspace
         }
         if (text.Length == 0 && pending.Count == 0)
             return false;
+        if (forModel == null && text.Length > 0 && ComputerUse != null)
+        {
+            if (IsRunning && ComputerUseMention.IsInvoked(text))
+            {
+                ShowNotice("Axiom is still working. @ComputerUse can run once it finishes, or after you press Stop.");
+                return false;
+            }
+            if (!IsRunning && ComputerUse.Handles(text))
+                return await RunComputerUseAsync(text);
+        }
         List<string> pictures = pending.Where(file => file.Document.IsImage).Select(file => file.Document.FilePath).ToList();
         if (text.Length == 0)
             text = pictures.Count > 0 ? "Analyze the attached image(s)." : "Analyze the attached file(s).";

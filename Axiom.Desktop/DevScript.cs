@@ -315,22 +315,31 @@ internal static class DevScript
                 await Task.Delay(500);
                 return string.Join(", ", window.Session.Engine.Skills!.Skills.Where(found => !found.IsBuiltIn).Select(found => found.Name + " " + found.DeliverableFormat));
             case "compose": // Into the message box, with the caret after it.
-                TextBox input = window.FindControl<TextBox>("Input")!;
-                input.Focus();
-                input.Text = argument;
-                input.CaretIndex = argument.Length;
-                await Task.Delay(300);
-                return argument;
+                return await ComposeAsync(window.FindControl<TextBox>("Input")!, argument);
             case "key": // Sent to the message box.
-                window.FindControl<TextBox>("Input")!.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Enum.Parse<Avalonia.Input.Key>(argument) });
-                await Task.Delay(300);
-                return window.FindControl<TextBox>("Input")!.Text ?? string.Empty;
+                return await PressKeyAsync(window.FindControl<TextBox>("Input")!, argument);
             case "canvasraw": // mode file: a page straight into a Canvas web view, for the attack test.
                 string[] raw = argument.Split(' ', 2);
                 return await CanvasAttackAsync(window, raw[0], raw[1]);
             default:
                 return "unknown command";
         }
+    }
+
+    private static async Task<string> ComposeAsync(TextBox input, string text)
+    {
+        input.Focus();
+        input.Text = text;
+        input.CaretIndex = text.Length;
+        await Task.Delay(300);
+        return text;
+    }
+
+    private static async Task<string> PressKeyAsync(TextBox input, string key)
+    {
+        input.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Enum.Parse<Avalonia.Input.Key>(key) });
+        await Task.Delay(300);
+        return input.Text ?? string.Empty;
     }
 
     /// <summary>The Workplace: what a user does there, and what it shows.</summary>
@@ -355,6 +364,10 @@ internal static class DevScript
                 page.FindControl<TextBox>("Input")!.Text = rest.Replace("\\n", "\n");
                 _ = page.SendAsync();
                 return "sent";
+            case "compose":
+                return await ComposeAsync(page.FindControl<TextBox>("Input")!, rest);
+            case "key":
+                return await PressKeyAsync(page.FindControl<TextBox>("Input")!, rest);
             case "attach":
                 await page.AttachAsync(rest.Split(' '));
                 return agent.Files.Count + " files";

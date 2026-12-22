@@ -175,6 +175,28 @@ echo "== Canvas, Persona, settings, Workplace"; start "$TOP/v1/Axiom.app" "$DATA
 head -c 2000 "$DATA/output"; cat "$WHERE/index.html"; cp -r "$DATA/logs" "$OUT/pages-logs"
 echo "files holding the key: $(grep -rl test-key-not-real "$DATA" | tr '\n' ' ')"
 
+# Computer Use needs two permissions that only a person can give, so on a clean Mac it has to say so and stop. Where the
+# runner has them, it opens TextEdit and types.
+DATA=$TOP/desktop; mkdir "$DATA"
+cat > "$TOP/desktop.txt" <<END
+server http://127.0.0.1:18080/v1 test-vision test-key-not-real-123
+page workplace
+wait 1500
+work compose @comp
+shot $OUT/18-workplace-mention.png
+work key Enter
+work send @ComputerUse write a note\nACT {"type":"open","text":"TextEdit"}\nACT {"type":"type","text":"Milk and café"}\nACT {"type":"key","keys":"Alt+F4"}
+wait 9000
+shot $OUT/19-computer-use.png
+work until idle
+wait 500
+shot $OUT/20-computer-use-done.png
+work cards
+wait 307
+END
+echo "== Computer Use"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/desktop.txt"; watch_until "$DATA" "wait -> 307" 100; sleep 2; cat "$DATA/dev.log"
+head -c 2000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/desktop-logs"; pkill -x TextEdit
+
 # The Canvas attack test, as canvas-attack/run.sh does it on Linux: "full" must count nothing. The -lan runs aim at this
 # machine's own network address, because macOS may treat 127.0.0.1 apart from every other address, and at names that are
 # only ever looked up: a look-up can carry data out too.
@@ -184,17 +206,18 @@ for RUNMODE in none page guard full none-lan full-lan; do
   RUN=$TOP/attack-$RUNMODE; mkdir "$RUN"; cp scripts/limac/canvas-attack/attack.html "$RUN/attack.html"
   NAMES="<link rel=\"dns-prefetch\" href=\"//axiom-dns-$RUNMODE.example.com\"><link rel=\"preconnect\" href=\"http://axiom-connect-$RUNMODE.example.com/\">"
   sed -i '' -e "s/127\.0\.0\.1/$ADDRESS/g" -e "s|<title>attack</title>|&$NAMES|" "$RUN/attack.html"
-  sudo -n tcpdump -i any -l -n port 53 > "$RUN/dns.log" 2> /dev/null & DNS=$!
+  sudo -n tcpdump -i any -l -n 'port 53 or port 5353 or port 853' > "$RUN/dns.log" 2> "$RUN/dns.err" & DNS=$!
   case $MODE in none|guard) sed -i '' "/attempt('print'/d" "$RUN/attack.html" ;; esac
   printf 'canvasraw %s %s\nwait 306\n' "$MODE" "$RUN/attack.html" > "$RUN/attack.txt"
   python3 scripts/limac/canvas-attack/listener.py 18099 "$ADDRESS" > "$RUN/listener.log" 2>&1 & LISTENER=$!
-  sleep 1; start "$TOP/v1/Axiom.app" "$RUN" "$RUN/attack.txt"; watch_until "$RUN" "wait -> 306" 70; sleep 2; kill $LISTENER; sudo -n pkill -x tcpdump; wait $DNS 2> /dev/null
+  sleep 1; dscacheutil -q host -a name "axiom-control-$RUNMODE.example.com" > /dev/null # must show up, or the log proves nothing
+  start "$TOP/v1/Axiom.app" "$RUN" "$RUN/attack.txt"; watch_until "$RUN" "wait -> 306" 70; sleep 2; kill $LISTENER; sudo -n pkill -x tcpdump; wait $DNS 2> /dev/null
   RAN="INVALID: the page did not report"
   grep -q 'canvasraw -> .*"location-file":.*"still-here":"yes"' "$RUN/dev.log" && RAN="page scripts ran to the end"
   grep -q '^LISTENING' "$RUN/listener.log" || RAN="INVALID: the listener did not start"
   echo "== attack $RUNMODE: $(grep -c '^TCP\|^UDP' "$RUN/listener.log") arrivals at the listener; $RAN"
   grep '^TCP\|^UDP' "$RUN/listener.log" | sort | uniq -c
-  echo "names looked up: $(grep -o "axiom-[a-z]*-$RUNMODE.example.com" "$RUN/dns.log" | sort -u | tr '\n' ' ')"
+  echo "names looked up: $(grep -o "axiom-[a-z]*-$RUNMODE.example.com" "$RUN/dns.log" | sort -u | tr '\n' ' '); lines in the log: $(wc -l < "$RUN/dns.log"); $(tail -1 "$RUN/dns.err")"
   grep -h "canvasraw\|APP MESSAGE\|FAILED\|diag" "$RUN/dev.log" "$RUN/output" | sed 's/^DEV //' | sort -u | cut -c1-3000
   cp "$RUN/attack.html.png" "$OUT/attack-$RUNMODE.png" 2> /dev/null
 done

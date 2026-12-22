@@ -13,6 +13,7 @@ using Axiom.Core.Speech;
 using Axiom.Core.Workplace;
 using Malx_AI;
 using Malx_AI.Agent;
+using Malx_AI.ComputerUse;
 
 namespace Axiom.Desktop.Views;
 
@@ -25,6 +26,7 @@ public sealed partial class WorkplacePage : UserControl
     private int _shownSession = -1;
     private WorkplaceQuestion? _shownQuestion;
     private DictationSession? _dictation;
+    private MentionBox? _mentions;
 
     public WorkplacePage() => InitializeComponent();
 
@@ -77,6 +79,8 @@ public sealed partial class WorkplacePage : UserControl
                 _workspace.ResumeGoal();
         };
         GoalRemove.Click += (_, _) => _workspace.ClearGoal();
+        ComputerUseContext.Click += (_, _) => _workspace.LeaveComputerUse();
+        _mentions = new MentionBox(Input, MentionOverlay, query => ComputerUseMention.MatchesQuery(query) ? [ComputerUseMention.CreatePickerOption()] : [], () => ComputerUseMention.Handles);
         StopButton.Click += (_, _) => _workspace.Stop();
         ModelButton.Click += (_, _) => OpenModelMenu();
         EffortButton.Click += (_, _) => MainWindow.OpenEffortMenu(EffortButton);
@@ -228,6 +232,7 @@ public sealed partial class WorkplacePage : UserControl
     private void ShowGoal()
     {
         WorkplaceGoalState? goal = _workspace.Goal;
+        ComputerUseContext.IsVisible = _workspace.StaysOnDesktop && !_workspace.IsRunning;
         GoalBar.IsVisible = goal != null;
         if (goal == null)
             return;
@@ -410,7 +415,7 @@ public sealed partial class WorkplacePage : UserControl
 
     private void OnInputKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key is not (Key.Enter or Key.Return) || e.KeyModifiers != KeyModifiers.None)
+        if (_mentions?.HandleKey(e) == true || e.Key is not (Key.Enter or Key.Return) || e.KeyModifiers != KeyModifiers.None)
             return;
         e.Handled = true;
         _ = SendAsync();

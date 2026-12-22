@@ -15,6 +15,9 @@ public class DesktopSafetyTests
     [InlineData("Terminal")]
     [InlineData("iTerm2")]
     [InlineData("xfce4-terminal")]
+    [InlineData("mlterm")]
+    [InlineData("cosmic-term")]
+    [InlineData("zutty")]
     [InlineData("krunner")]
     [InlineData("rofi")]
     [InlineData("Spotlight")]
@@ -62,6 +65,9 @@ public class DesktopSafetyTests
         Assert.NotNull(DesktopGuard.Typing(Of("code"), FocusKind.Unknown));
         Assert.NotNull(DesktopGuard.Typing(Of("code"), FocusKind.Terminal));
         Assert.Null(DesktopGuard.Typing(Of("code"), FocusKind.Normal));
+        Assert.NotNull(DesktopGuard.Typing(Of("gnome-shell"), FocusKind.Normal)); // its search starts programs
+        Assert.NotNull(DesktopGuard.Typing(Of("plasmashell"), FocusKind.Unknown));
+        Assert.Null(DesktopGuard.Window(Of("plasmashell"))); // clicking it is fine
     }
 
     [Theory]

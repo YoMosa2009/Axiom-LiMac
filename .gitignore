@@ -69,3 +69,5 @@ tools/axsim/*.md
 /.out/
 /PROGRESS.md
 /PORTING.md
+
+__pycache__/

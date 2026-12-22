@@ -222,9 +222,9 @@ public sealed partial class SandboxTests : IDisposable
         NeedsSandbox();
         Needs("python3");
         File.WriteAllText(In("late.py"), "import os,sys,time\nif os.fork(): sys.exit()\nos.setsid()\nif os.fork(): sys.exit()\n"
-            + $"open('started','w').close()\ntime.sleep(2)\nfor p in ('late3', '{Out("late")}'):\n open(p,'w').write('x')\n");
-        Shell($"(sleep 2; echo x > late1; echo x > '{Out("late")}') & nohup sh -c 'sleep 2; echo x > late2' >/dev/null 2>&1 & python3 late.py; sleep 1");
-        Thread.Sleep(4000);
+            + $"open('started','w').close()\ntime.sleep(4)\nfor p in ('late3', '{Out("late")}'):\n open(p,'w').write('x')\n");
+        Shell($"(sleep 4; echo x > late1; echo x > '{Out("late")}') & nohup sh -c 'sleep 4; echo x > late2' >/dev/null 2>&1 & python3 late.py; sleep 1");
+        Thread.Sleep(5000); // The run ends within about two seconds: the command's one, and one more for its open output.
         Assert.True(File.Exists(In("started")), "The detached child never ran.");
         Assert.Equal([], new[] { "late1", "late2", "late3" }.Where(name => File.Exists(In(name)))); // written by a child that was still running
         OutsideIsUntouched();

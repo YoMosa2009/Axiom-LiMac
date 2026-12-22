@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Axiom.Core.Chat;
+using Axiom.Core.ComputerUse;
 using Axiom.Core.Local;
 using Axiom.Core.Workplace;
 using Malx_AI;
@@ -10,6 +11,7 @@ using static Axiom.Core.Tests.FakeChatServer;
 namespace Axiom.Core.Tests;
 
 /// <summary>The Workplace agent against a fake server: real files, real tools, saved sessions.</summary>
+[Collection("computer use")]
 public sealed class WorkplaceTests
 {
     private readonly string _folder = TestSetup.NewFolder();
@@ -64,6 +66,50 @@ public sealed class WorkplaceTests
         Assert.False(File.Exists(file));
         Assert.False(answer.CanUndoFileChanges);
         Assert.Contains("removed 1 file it created", workplace.Cards[^1].Content);
+    }
+
+    [Fact]
+    public async Task ComputerUseKeepsFollowUpsOnTheDesktopAndComesBackAfterARestart()
+    {
+        const string done = "{\"safety\":{\"ok\":true,\"dangerous\":false,\"risk\":\"low\",\"causes\":\"c\",\"effects\":\"e\",\"reason\":\"r\"},\"action\":{\"type\":\"done\",\"outcome\":\"blocked\",\"summary\":\"Stopping here.\"}}";
+        List<string> asked = [];
+        ComputerUseAgent Agent() => new(new FakeDesktop(), new FakeViews(), new FakeEncoder())
+        {
+            ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, 99, 99, 99, false, "TestProvider")),
+            Complete = (_, payload, _, _) => { asked.Add(payload); return Task.FromResult((payload.StartsWith("[COMPUTER USE GOAL]", StringComparison.Ordinal) ? done : "no plan", "")); },
+        };
+        using var server = new FakeChatServer();
+        var service = new OpenRouterChatService();
+        service.SetCustomEndpoint(server.Url, "test-key-not-real-123", "test-vision", contextWindowTokens: 32768);
+        AgentWorkspace Workplace() => new(service, new LocalChatEngine(), new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json"))) { ComputerUse = Agent() };
+        AgentWorkspace first = Workplace();
+        first.StartNew(_folder);
+        first.UseModel(WorkplaceBackend.Hybrid);
+
+        Assert.True(await first.SendAsync("@ComputerUse look at the clock"));
+
+        Assert.False(first.IsRunning);
+        Assert.Equal(["user", "agent"], first.Cards.Select(card => card.Role).Take(2));
+        Assert.Contains("Stopping here.", first.Cards[1].Content);
+        Assert.DoesNotContain("@", first.Title);
+        Assert.True(first.StaysOnDesktop);
+        Assert.Contains(asked, payload => payload.Contains("look at the clock"));
+
+        AgentWorkspace second = Workplace();
+        Assert.True(second.Open(first.Sessions.Current.Id));
+        Assert.True(second.StaysOnDesktop);
+        asked.Clear();
+        Assert.True(await second.SendAsync("and the date")); // no mention: a follow-up
+        Assert.Contains(asked, payload => payload.Contains("and the date"));
+        Assert.Empty(server.Requests);
+
+        second.LeaveComputerUse();
+        Assert.False(second.StaysOnDesktop);
+        AgentWorkspace third = Workplace();
+        Assert.True(third.Open(first.Sessions.Current.Id));
+        Assert.False(third.StaysOnDesktop); // left on purpose, although the first message names it
+        second.StartNew(_folder);
+        Assert.False(second.StaysOnDesktop);
     }
 
     [Fact]

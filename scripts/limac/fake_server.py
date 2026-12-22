@@ -1,7 +1,9 @@
 """A local stand-in for an OpenAI-compatible server, so chats can be tested without a key or the internet.
 
 A message with lines "CALL tool_name {json arguments}" gets those tool calls back, one round per line, and then an answer
-that quotes the tool results."""
+that quotes the tool results.
+
+A @ComputerUse goal with lines "ACT {json action}" gets one action per step and then ends (model test-vision)."""
 import json, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -47,6 +49,23 @@ def canvas_reply(asked, system):
     return PAGE % ("Test page", "Test page", "document.getElementById('p').textContent='The script ran.';")
 
 
+acts, loaded = [], []
+
+
+def desktop_reply(system, last):
+    """@ComputerUse: the first request that names the goal loads its actions, and each action request then gets the next one."""
+    found = re.findall(r"ACT (\{.*?\})", re.sub(r"\\+n", "\n", re.sub(r'\\+"|\\+u0022', '"', last)))
+    if found and found[0] not in loaded:  # The same goal comes in several spellings, so its first action stands for it.
+        acts[:], loaded[:] = found, found
+    if "You operate a real" not in system:
+        print("DESKTOP OTHER", json.dumps(last[:80]), flush=True)
+        return "no plan"
+    action = json.loads(acts.pop(0)) if acts else {"type": "done", "outcome": "blocked", "summary": "The scripted steps are over."}
+    print("DESKTOP STEP", json.dumps(action), flush=True)
+    action.setdefault("expected_state", "changed")
+    return json.dumps({"safety": {"ok": True, "dangerous": False, "risk": "low", "causes": "c", "effects": "e", "reason": "r"}, "action": action})
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -55,7 +74,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         print("GET", self.path, flush=True)
-        body = json.dumps({"object": "list", "data": [{"id": "test-model", "object": "model", "context_length": 32768}]}).encode()
+        body = json.dumps({"object": "list", "data": [{"id": "test-model", "object": "model", "context_length": 32768},
+                                                        {"id": "test-vision", "object": "model", "context_length": 32768}]}).encode()
         self.send_response(200 if self.path.endswith("/models") else 404)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -88,6 +108,8 @@ class Handler(BaseHTTPRequestHandler):
             print("CANVAS TURN", "size-hint", "[PROJECT CANVAS SIZE]" in asked, "current-artifact", "[CURRENT PROJECT CANVAS ARTIFACT]" in asked,
                   "repair", "You fix a page or SVG" in system, flush=True)
             text = canvas_reply(asked, system)
+        if request.get("model") == "test-vision" and "json" in system.lower():
+            text = desktop_reply(system, last)
         if results:
             text = "The tools answered:\n\n" + "\n\n".join("```\n" + result + "\n```" for result in results)
         if call and request.get("stream"):

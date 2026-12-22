@@ -5,7 +5,7 @@ namespace Axiom.Desktop.Views;
 
 /// <summary>
 /// WKWebView, through the Objective-C runtime. The same layers: WKContentRuleList, WebRTC off, a WKWebsiteDataStore
-/// proxy that leads nowhere (macOS 14 and later) and no script message handler. Not run on a Mac yet.
+/// proxy that leads nowhere (macOS 14 and later), no preconnect and no script message handler.
 /// </summary>
 internal static partial class CanvasGuard
 {
@@ -49,6 +49,17 @@ internal static partial class CanvasGuard
         if (SendGetBool(preferences, "_peerConnectionEnabled") != 0)
             return "WebRTC could not be switched off";
         SendBool(preferences, "setJavaScriptCanOpenWindowsAutomatically:", 0);
+
+        // <link rel="preconnect"> asks neither the content rules nor the proxy here and opened a connection in the
+        // attack test. WebKit offers no switch in Objective-C, only this one, and WKPreferences is the object it takes.
+        IntPtr webKit = NativeLibrary.Load("/System/Library/Frameworks/WebKit.framework/WebKit");
+        if (!NativeLibrary.TryGetExport(webKit, "WKPreferencesSetBoolValueForKeyForTesting", out IntPtr setSwitch))
+            return "early connections cannot be switched off on this macOS";
+        IntPtr key = ((delegate* unmanaged<byte*, IntPtr>)NativeLibrary.GetExport(webKit, "WKStringCreateWithUTF8CString"))(Utf8("LinkPreconnect"));
+        ((delegate* unmanaged<IntPtr, byte, IntPtr, void>)setSwitch)(preferences, 0, key);
+        if (NativeLibrary.TryGetExport(webKit, "WKPreferencesGetBoolValueForKeyForTesting", out IntPtr getSwitch)
+            && ((delegate* unmanaged<IntPtr, IntPtr, byte>)getSwitch)(preferences, key) != 0)
+            return "early connections could not be switched off";
 
         if (!Responds(store, "setProxyConfigurations:"))
             return "this macOS cannot block connections";

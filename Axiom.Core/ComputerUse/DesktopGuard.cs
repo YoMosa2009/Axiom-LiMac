@@ -17,7 +17,7 @@ public static class DesktopGuard
         "st", "foot", "footclient", "kitty", "alacritty", "tilix", "terminator", "guake", "yakuake", "tilda", "hyper", "tabby", "warp",
         "kgx", "console", "ptyxis", "ghostty", "rio", "contour", "blackbox", "sakura", "roxterm", "termite", "cool-retro-term",
         "iterm", "iterm2", "tmux", "screen", "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "nu", "pwsh", "powershell",
-        "emacs", "gvim", "wezterm", "wezterm-gui",
+        "emacs", "gvim", "wezterm", "wezterm-gui", "zutty", "terminology",
     };
 
     // Programs that run whatever is typed into them as a command.
@@ -48,6 +48,12 @@ public static class DesktopGuard
         "kate", "kdevelop", "qtcreator", "geany", "netbeans", "eclipse", "nova", "xcode",
     };
 
+    // The desktop itself: its search box starts programs, and in some runs commands. Clicks are fine.
+    private static readonly HashSet<string> Shells = new(StringComparer.Ordinal)
+    {
+        "gnome-shell", "plasmashell", "cinnamon", "budgie-panel", "xfce4-panel", "xfce4-popup-whiskermenu", "wrapper-2.0", "mate-panel", "lxqt-panel", "dock",
+    };
+
     private static IEnumerable<string> Names(DesktopWindow window)
     {
         foreach (string raw in window.Names.Append(window.App))
@@ -65,7 +71,8 @@ public static class DesktopGuard
 
     private static bool IsTerminal(string name)
         => Terminals.Contains(name) || name.Contains("terminal", StringComparison.Ordinal) || name.Contains("konsole", StringComparison.Ordinal)
-            || name.Contains("xterm", StringComparison.Ordinal) || name.Contains("rxvt", StringComparison.Ordinal);
+            || name.Contains("xterm", StringComparison.Ordinal) || name.Contains("rxvt", StringComparison.Ordinal)
+            || name.EndsWith("term", StringComparison.Ordinal); // mlterm, aterm, cosmic-term and more
 
     private static bool IsSecret(string name) => Secrets.Contains(name) || SecretParts.Any(part => name.Contains(part, StringComparison.Ordinal));
 
@@ -93,6 +100,8 @@ public static class DesktopGuard
     {
         if (Window(window) is { } refused)
             return refused;
+        if (Names(window!).Any(Shells.Contains) && !onlyMovesFocus)
+            return "The desktop's own menu or search has the keyboard, and it runs what is typed. Use type=open with the app's name.";
         if (focus == FocusKind.Password && !onlyMovesFocus)
             return "A password field has the keyboard. Computer Use never types passwords; the user must do that.";
         if (focus == FocusKind.Terminal)

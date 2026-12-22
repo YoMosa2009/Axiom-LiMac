@@ -247,6 +247,7 @@ internal sealed partial class AgentWorkspace
 
         RestoreMeasuredContext(saved);
         RestoreGoal(saved.Goal);
+        RestoreComputerUse(saved);
         Files.Clear();
         Files.AddRange(saved.Documents.Select(document => new WorkplaceFile(document) { IsPending = false }));
         Cards.Clear();
@@ -276,6 +277,7 @@ internal sealed partial class AgentWorkspace
         saved.ProjectKnowledgeBaseId = _knowledgeBaseId;
         saved.CommandReviewMode = ReviewMode.ToString();
         saved.Goal = Goal;
+        SaveComputerUse(saved);
         SaveMeasuredContext(saved);
         saved.SingleModelMode = true;
         saved.CloudModeEnabled = HasChosenModel && UsesCloudService;

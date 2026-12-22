@@ -34,8 +34,11 @@
     <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="700" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
       <StackPanel>
         <WrapPanel x:Name="Tray" IsVisible="False" Margin="14,12,14,-4" />
+        <Panel>
         <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14"
                  PlaceholderText="Describe a task, or ask anything · @ to mention a tool or app" AutomationProperties.Name="Message" />
+        <TextBlock x:Name="MentionOverlay" IsVisible="False" IsHitTestVisible="False" TextWrapping="Wrap" Margin="16,13,16,6" FontSize="14" />
+        </Panel>
         <DockPanel Margin="8,2,8,8">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
             <TextBlock x:Name="ContextText" FontSize="10.5" Margin="0,0,8,0" VerticalAlignment="Center" Background="Transparent" Foreground="{DynamicResource MutedTextBrush}" />
@@ -105,6 +108,8 @@
         </DockPanel>
       </StackPanel>
     </Border>
+    <Button x:Name="ComputerUseContext" DockPanel.Dock="Bottom" IsVisible="False" HorizontalAlignment="Center" Margin="0,0,0,6" Padding="10,3" FontSize="11" Theme="{StaticResource SubtleButton}"
+            Content="Computer Use · follow-ups stay on the desktop   ×" ToolTip.Tip="Return to Agent Access" AutomationProperties.Name="Leave Computer Use" />
     <Border x:Name="GoalBar" Classes="card" DockPanel.Dock="Bottom" IsVisible="False" Padding="12,8" AutomationProperties.Name="Goal">
       <DockPanel>
         <Ellipse x:Name="GoalDot" Width="8" Height="8" Margin="2,0,10,0" VerticalAlignment="Center" />

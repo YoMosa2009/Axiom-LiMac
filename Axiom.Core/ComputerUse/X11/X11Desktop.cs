@@ -244,6 +244,7 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
             X.XGetInputFocus(_display, out nint focus, out _);
             if (focus > 1 && focus != _root)
             {
+                window = 0; // Keys go to a window that says nothing about itself, so it must not pass as the active one.
                 nint walk = focus;
                 for (int i = 0; i < 8 && walk != 0 && walk != _root; i++, walk = Parent(walk))
                 {
