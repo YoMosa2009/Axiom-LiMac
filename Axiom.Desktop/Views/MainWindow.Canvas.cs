@@ -11,6 +11,7 @@ public sealed partial class MainWindow
     {
         Canvas.Attach(ChatPage);
         _session.Engine.Canvas = Canvas;
+        _session.Local.Canvas = Canvas;
         _session.Engine.Status += text => Dispatcher.UIThread.Post(() => ShowStatus(text));
         Canvas.Status += ShowStatus;
         Canvas.Probed += async (artifact, report) =>

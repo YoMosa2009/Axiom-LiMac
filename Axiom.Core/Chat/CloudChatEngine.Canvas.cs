@@ -124,14 +124,20 @@ public sealed partial class CloudChatEngine
         if (routed && ProjectCanvasRules.IsCheckableArtifact(checkable))
             _canvasRepair = new CanvasRepair { UserRequest = userText, RawSource = checkable.RawSource, Message = reply };
 
-        SkillCanvasDirective? directive = Skills?.ResolveCanvasDirective(userText);
+        ShowReplyArtifact(canvas, reply, responseText, routed, Skills?.ResolveCanvasDirective(userText), Status);
+    });
+
+    /// <summary>Opens a finished reply's artifact and, for a canvas turn, leaves a short reply in the chat. UI thread.</summary>
+    internal static void ShowReplyArtifact(ICanvasPane canvas, ChatMessage reply, string responseText, bool routed,
+        SkillCanvasDirective? directive, Action<string>? status)
+    {
         if (routed && !string.IsNullOrWhiteSpace(responseText))
         {
             ArtifactRenderInfo artifact = ProjectCanvasRules.DetectArtifact(responseText, directive, out bool composed);
             if (artifact.SupportsPreview)
             {
                 if (directive != null)
-                    Status?.Invoke($"{directive.SkillName} rendered the result in Project Canvas.");
+                    status?.Invoke($"{directive.SkillName} rendered the result in Project Canvas.");
                 canvas.Show(artifact);
                 // A deck Axiom composed from an outline has no lead-in of its own.
                 reply.CanvasReplyText = ArtifactRenderService.BuildCanvasChatReply(composed ? null : responseText, artifact);
@@ -140,9 +146,10 @@ public sealed partial class CloudChatEngine
             canvas.SetStatus("The response did not contain a renderable artifact.");
         }
         // No Skill or @ProjectCanvas asked, but the model answered with a whole page anyway.
-        if (reply.HasCanvasArtifact && checkable.SupportsPreview)
-            canvas.Show(checkable);
-    });
+        ArtifactRenderInfo page = ArtifactRenderService.DetectForNormalChat(responseText);
+        if (reply.HasCanvasArtifact && page.SupportsPreview)
+            canvas.Show(page);
+    }
 
     /// <summary>
     /// What the page reported after it ran. Problems show in the Canvas's status line; the page of the last canvas turn

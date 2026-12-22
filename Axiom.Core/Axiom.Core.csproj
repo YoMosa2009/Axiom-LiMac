@@ -133,6 +133,7 @@
     <Compile Include="..\Malx_AI\InferenceBackendService.cs" Link="Shared\InferenceBackendService.cs" />
     <Compile Include="..\Malx_AI\LlamaContextFactory.cs" Link="Shared\LlamaContextFactory.cs" />
     <Compile Include="..\Malx_AI\LocalChatPrompting.cs" Link="Shared\LocalChatPrompting.cs" />
+    <Compile Include="..\Malx_AI\LocalToolIntentRouter.cs" Link="Shared\LocalToolIntentRouter.cs" />
     <Compile Include="..\Malx_AI\LocalGemmaCliRunner.cs" Link="Shared\LocalGemmaCliRunner.cs" />
     <Compile Include="..\Malx_AI\NativeCrashLedger.cs" Link="Shared\NativeCrashLedger.cs" />
     <Compile Include="..\Malx_AI\NativeDecodeForensics.cs" Link="Shared\NativeDecodeForensics.cs" />

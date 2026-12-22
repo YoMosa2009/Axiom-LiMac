@@ -37,9 +37,12 @@ public sealed partial class LocalChatEngine
                 ? ModelInferenceProfiles.CreateQwen3InferenceParams(LocalModelCapabilityProfile.IsLikelyReasoningModel(ModelPath), maxTokens, antiPrompts)
                 : CreateGenericInferenceParams(maxTokens, antiPrompts, temperature, 0.05f);
         var settings = new LocalChatSettings(systemPrompt, temperature, 0.05f);
-        var turn = new Turn(ApplyThinkSwitch(systemPrompt, thinking: false), [], [], userText, userText, parameters, false, ContextTokens, settings);
+        var request = new LocalRequest(ApplyThinkSwitch(systemPrompt, thinking: false), [], [], userText, userText, parameters, false, ContextTokens, settings);
         // The reply goes to the agent, not to a chat, so its live text has nowhere to show.
-        var (_, answer) = await GenerateAsync(turn, new StringBuilder(), new ChatMessage("assistant", string.Empty), token).ConfigureAwait(false);
+        var response = new StringBuilder();
+        await GenerateRawAsync(request, response, new ChatMessage("assistant", string.Empty), keep: false, gemmaTokens: 2048, token).ConfigureAwait(false);
+        EnsureGenerated(response);
+        var (_, answer) = Separate(request, response.ToString());
         return answer;
     }
 }

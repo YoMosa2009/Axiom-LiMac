@@ -13,6 +13,9 @@ public sealed partial class MainWindow
     {
         ImportModelButton.Click += (_, _) => _ = PickModelAsync();
         _session.Local.Settings = () => new LocalChatSettings(_session.SystemPrompt, (float)_session.LocalTemperature, (float)_session.LocalMinP);
+        _session.Local.Skills = _session.Engine.Skills;
+        _session.Local.WebSearchEnabled = () => _session.Engine.WebSearchEnabled;
+        _session.Local.Activity += label => Dispatcher.UIThread.Post(() => ShowActivity(label));
         // A card that could not be used is not tried again at the next start.
         _session.Local.GpuFailed += () => _session.Settings.Set(LocalModelHost.ProcessingModeSetting, "cpu");
         _session.Local.Changed += () =>
