@@ -53,7 +53,8 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
             throw new InvalidOperationException("Add an OpenRouter key or your own server in Settings to start chatting.");
 
         ChatMessage[] history = messages.ToArray();
-        string userText = history.Last(message => message.Role == "user").Content;
+        ChatMessage question = history.Last(message => message.Role == "user");
+        string userText = question.Content;
         files = files.ToArray();
         // Recorded before anything is summarised away, so recall_context can still find it.
         using var evidence = new ConversationEvidence(AppDataPaths.Root, "chat-" + chatId,
@@ -66,7 +67,8 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         {
             return;
         }
-        history = messages.Where(message => message.Role != "system").ToArray();
+        // Compaction can add notes after the question; they belong to the earlier turns, so the question goes last.
+        history = messages.Where(message => message.Role != "system" && message != question).Append(question).ToArray();
         using IDisposable speed = GenerationTelemetry.Use(Speed);
         List<OpenRouterMessage> request = BuildHistory(history[..^1]);
         List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
