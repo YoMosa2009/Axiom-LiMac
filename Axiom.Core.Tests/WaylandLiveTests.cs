@@ -532,6 +532,13 @@ public class WaylandLiveTests(ITestOutputHelper output)
             {
                 string now = $"{ex.Message}; listed: {string.Join("; ", _desktop.Windows().Select(w => w.Title))}; in front '{_desktop.FrontWindow()?.Title}'";
                 await Screenshot($"03-{name}-missing.png");
+                using (var atSpi = new AtSpi(DBusAddress.Session))
+                {
+                    var frames = atSpi.TopLevels(true) ?? [];
+                    string asked = string.Join("\n", frames) + "\n" + string.Join("\n", frames.Select(frame => (frame.App, frame.ProcessId)).Distinct()
+                        .Select(app => $"{app}: focus inside its windows {atSpi.HasFocusInside(app.ProcessId, true)?.ToString() ?? "unknown"}, at all {atSpi.HasFocusInside(app.ProcessId)?.ToString() ?? "unknown"}"));
+                    File.WriteAllText(Path.Combine(Out!, $"asked-{name}.txt"), asked + $"\nin front now: {_desktop.FrontWindow()}");
+                }
                 await Python("tree", kit == "web" ? "chrom" : "harbour", Path.Combine(Out!, $"tree-{name}.txt"));
                 await Run("kill", program.Id.ToString());
                 throw new InvalidOperationException(now + "; "
