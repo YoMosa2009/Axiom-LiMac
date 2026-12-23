@@ -217,6 +217,8 @@ internal sealed partial class AgentWorkspace
                 ShowNotice($"{ModelLabel} may not answer: {health.Describe()}. Trying anyway; if it fails, try again later or choose another model.");
         }
 
+        if (UsesDefaultFolder)
+            Directory.CreateDirectory(DefaultFolder);
         // Attached files, and paths written in this message, may be read wherever they are.
         AgentScope scope = BuildScope() with
         {

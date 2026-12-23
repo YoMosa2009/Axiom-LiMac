@@ -132,10 +132,11 @@ internal sealed partial class AgentWorkspace
     public string ProjectFolder { get; private set; } = string.Empty;
 
     /// <summary>
-    /// Where a run works when no folder is chosen. Windows uses the drive it is installed on; here that is the home
-    /// folder, because "/" also holds the system and other people's files.
+    /// Where a run works when no folder is chosen: "Axiom" in the home folder, made when it is first needed. Windows uses
+    /// the drive it is installed on. Here "/" and the home folder are too broad for the sandbox, so every command would
+    /// be refused there.
     /// </summary>
-    internal static string DefaultFolder => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    internal static string DefaultFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Axiom");
 
     private bool UsesDefaultFolder => !WholeComputer && string.IsNullOrWhiteSpace(ProjectFolder);
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Axiom.Core.Platform.Sandbox;
 using Axiom.Core.Chat;
 using Axiom.Core.ComputerUse;
 using Axiom.Core.Local;
@@ -297,6 +298,40 @@ public sealed class WorkplaceTests
 
         await workplace.UndoAsync(first);
         Assert.Equal("one", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task WithoutAFolderARunWorksInAxiomsOwnFolderWhereCommandsMayRun()
+    {
+        string before = AgentWorkspace.DefaultFolder, realHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), home = TestSetup.NewFolder();
+        Assert.Equal(realHome, Path.GetDirectoryName(before)); // not the home folder itself: the sandbox refuses that
+        AgentWorkspace.DefaultFolder = Path.Combine(home, "Axiom");
+        try
+        {
+            using var server = new FakeChatServer(Write("hello.txt", "hi"), new Reply(["Done."]), new Reply(["Done."]));
+            AgentWorkspace workplace = WorkplaceFor(server);
+            // As at the very first start: no folder, and the whole computer was never chosen.
+            workplace.StartNew();
+            AgentSettings.Write("workplace_agent_scope_all", "0");
+            Assert.True(workplace.Open(workplace.Sessions.Current.Id));
+            Assert.False(workplace.WholeComputer, "It would write into the real home folder.");
+            Assert.Equal(string.Empty, workplace.ProjectFolder);
+            workplace.UseModel(WorkplaceBackend.Hybrid);
+            Assert.False(Directory.Exists(AgentWorkspace.DefaultFolder)); // made only when it is needed
+
+            await workplace.SendAsync("Write hi to hello.txt");
+
+            Assert.Equal("hi", File.ReadAllText(Path.Combine(home, "Axiom", "hello.txt")).Trim());
+            if (OperatingSystem.IsWindows())
+                return;
+            string data = TestSetup.NewFolder(), temp = TestSetup.NewFolder();
+            Assert.NotNull(SandboxPolicy.Create(AgentScope.Folder(AgentWorkspace.DefaultFolder), home, data, temp));
+            Assert.Throws<InvalidOperationException>(() => SandboxPolicy.Create(AgentScope.Folder(home), home, data, temp));
+        }
+        finally
+        {
+            AgentWorkspace.DefaultFolder = before;
+        }
     }
 
     [Fact]

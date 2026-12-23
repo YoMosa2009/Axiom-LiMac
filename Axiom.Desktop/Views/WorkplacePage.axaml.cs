@@ -157,7 +157,7 @@ public sealed partial class WorkplacePage : UserControl
     }
 
     private string FolderInUse => _workspace.ProjectFolder.Length > 0 ? _workspace.ProjectFolder : AgentWorkspace.DefaultFolder;
-    private string ProjectName => _workspace.WholeComputer ? "This computer" : _workspace.ProjectFolder.Length == 0 ? "Home folder" : WorkplaceSessionTitleGenerator.ShortProjectLabel(_workspace.ProjectFolder);
+    private string ProjectName => _workspace.WholeComputer ? "This computer" : _workspace.ProjectFolder.Length == 0 ? "Axiom folder" : WorkplaceSessionTitleGenerator.ShortProjectLabel(_workspace.ProjectFolder);
 
     private void ShowGreeting()
     {
@@ -166,7 +166,7 @@ public sealed partial class WorkplacePage : UserControl
         if (_transcript != null)
             _transcript.IsVisible = !empty;
         GreetingTitle.Text = _workspace.WholeComputer || _workspace.ProjectFolder.Length == 0 ? "What should we work on?" : $"What should we work on in {ProjectName}?";
-        GreetingHint.Text = _workspace.WholeComputer ? "Axiom can work anywhere on this computer. Choose a project folder with +." : $"Axiom works only inside {FolderInUse}.";
+        GreetingHint.Text = _workspace.WholeComputer ? "Axiom can work anywhere on this computer. Choose a project folder with +." : _workspace.ProjectFolder.Length == 0 ? $"No folder chosen, so Axiom works in {FolderInUse}. Choose a project folder with +." : $"Axiom works only inside {FolderInUse}.";
     }
 
     private void ShowActivity()
