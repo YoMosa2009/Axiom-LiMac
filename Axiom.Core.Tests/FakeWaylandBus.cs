@@ -164,6 +164,9 @@ internal sealed class FakePortal : IDisposable
                     Handler.Reply(context, "h", (ref MessageWriter w) => w.WriteHandle(handle));
                     break;
                 }
+            case "ReadOne": // The Settings portal, which this one does not have.
+                context.ReplyUnknownMethodError();
+                break;
             case "Close":
                 Note(request.InterfaceAsString!.EndsWith("Request", StringComparison.Ordinal) ? "Request.Close" : "Session.Close");
                 Handler.Reply(context);
