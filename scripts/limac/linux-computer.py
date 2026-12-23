@@ -33,10 +33,13 @@ def window(folder):
         box.pack_start(part, False, False, 0)
     top.add(box)
     pressed = [0]
+    pointer = {"doubled": 0, "right": 0, "scrolled": 0, "dragged": 0}
+    began = [0, 0]
+    marker.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_MOTION_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
 
     def write(*_):
         with open(os.path.join(folder, "state.tmp"), "w", encoding="utf-8") as file:
-            json.dump({"text": field.get_text(), "password": password.get_text(), "pressed": pressed[0]}, file)
+            json.dump({"text": field.get_text(), "password": password.get_text(), "pressed": pressed[0], **pointer}, file)
         os.replace(os.path.join(folder, "state.tmp"), os.path.join(folder, "state.json"))
 
     def press(*_):
@@ -45,6 +48,25 @@ def window(folder):
             file.write("pressed\n")
         write()
 
+    def button_down(_, event):
+        if event.type == Gdk.EventType._2BUTTON_PRESS:
+            pointer["doubled"] += 1
+        elif event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
+            pointer["right"] += 1
+        began[:] = event.x, event.y
+        write()
+
+    def moved(_, event):
+        pointer["dragged"] = max(pointer["dragged"], int(abs(event.x - began[0])))
+        write()
+
+    def scrolled(*_):
+        pointer["scrolled"] += 1
+        write()
+
+    marker.connect("button-press-event", button_down)
+    marker.connect("motion-notify-event", moved)
+    marker.connect("scroll-event", scrolled)
     field.connect("changed", write)
     password.connect("changed", write)
     button.connect("clicked", press)

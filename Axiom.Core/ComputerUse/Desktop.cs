@@ -74,6 +74,8 @@ public interface IDesktop : IScreenAndInput
 
     /// <summary>Why no click, drag or scroll can be checked and sent here (<paramref name="pointer"/>) or no key, or null.</summary>
     string? Refusal(bool pointer) => null;
+    /// <summary>Why this point gets no click, when the desktop can say more than that no window is known there.</summary>
+    string? RefusalAt(int x, int y) => null;
     /// <summary>False when one window cannot be pictured on its own, so only the screen as it is can be.</summary>
     bool GrabsWindows => true;
 
@@ -112,8 +114,8 @@ public interface IDesktop : IScreenAndInput
     bool FocusOn(ScreenControl control) => false;
 
     /// <summary>
-    /// True when windows have no known place (GNOME on Wayland). A click then goes to a named control through the
-    /// accessibility service instead of to a point on the screen.
+    /// True when controls have no known place (GNOME on Wayland). A click on one then goes through the accessibility service
+    /// instead of to a point on the screen.
     /// </summary>
     bool PressesByName => false;
     /// <summary>Presses exactly this control, or gives a text field the keyboard. Returns null when done, otherwise why not.</summary>

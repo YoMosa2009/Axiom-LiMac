@@ -22,7 +22,18 @@ internal sealed class AtSpi : IDisposable
     internal Func<string, int>? ProcessOf { get; init; }
 
     /// <summary>One window of one program, and whether it says it is the active one.</summary>
-    internal sealed record TopLevel(string Id, string App, string Title, int ProcessId, bool Active, bool Showing);
+    internal sealed record TopLevel(string Id, string App, string Title, int ProcessId, bool Active, bool Showing)
+    {
+        /// <summary>Width and height, when asked for. Its place is not known on Wayland.</summary>
+        public (int Width, int Height) Size { get; init; }
+    }
+
+    /// <summary>
+    /// Something GNOME Shell draws, where it is on the screen: a program's window, the desktop background, or a part of the
+    /// shell itself (top bar, dock, notification, dialog).
+    /// </summary>
+    internal sealed record StagePart(StageKind Kind, Area Area);
+    internal enum StageKind { Shell, Background, Window }
 
     /// <summary>
     /// Where the window coordinates of controls begin on the screen. Null: the screen position of a window is not known
@@ -186,7 +197,9 @@ internal sealed class AtSpi : IDisposable
             "s", (ref MessageWriter w) => w.WriteString(name), static (Message m, object? _) => m.GetBodyReader().ReadUInt32()), 0u).ConfigureAwait(false);
 
     /// <summary>Every window of every program that answers, asked at once. Null when there is no accessibility bus.</summary>
-    public IReadOnlyList<TopLevel>? TopLevels()
+    public IReadOnlyList<TopLevel>? TopLevels() => TopLevels(false);
+
+    public IReadOnlyList<TopLevel>? TopLevels(bool sizes)
     {
         try
         {
@@ -203,7 +216,10 @@ internal sealed class AtSpi : IDisposable
                     {
                         ulong states = await OrAsync(StatesAsync(frame), 0UL).ConfigureAwait(false);
                         return new TopLevel(frame.Bus + frame.Path, name, await OrAsync(NameAsync(frame), "").ConfigureAwait(false), process,
-                            (states & 1UL << 1) != 0, (states & 1UL << 25) != 0);
+                            (states & 1UL << 1) != 0, (states & 1UL << 25) != 0)
+                        {
+                            Size = sizes && await OrAsync(ExtentsAsync(frame, 1), default).ConfigureAwait(false) is { Width: > 0, Height: > 0 } area ? (area.Width, area.Height) : default,
+                        };
                     });
                     return (IEnumerable<TopLevel>)await Task.WhenAll(frames).ConfigureAwait(false);
                 });
@@ -254,6 +270,91 @@ internal sealed class AtSpi : IDisposable
                     level = next.SelectMany(found => found.Children).ToList();
                 }
                 return false;
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
+    /// <summary>
+    /// What GNOME Shell (<paramref name="process"/>) draws, bottom to top, in screen coordinates. The shell keeps the windows
+    /// of all programs in a "Window group" of its own tree, in stacking order. Null when the tree is not like that or did
+    /// not answer in full: half an answer could leave out the very window that lies on top.
+    /// </summary>
+    public IReadOnlyList<StagePart>? Stage(int process)
+    {
+        const string Below = "Window group", Above = "Top window group";
+        try
+        {
+            return Wait(async () =>
+            {
+                if (await ConnectAsync().ConfigureAwait(false) == null)
+                    return null;
+                async Task<(Node Node, string Name, bool Showing, Area Area)> Look(Node node)
+                {
+                    bool showing = (await StatesAsync(node).ConfigureAwait(false) & 1UL << 25) != 0;
+                    // Hidden parts have no place; the shell answers with the smallest number there is.
+                    return (node, await NameAsync(node).ConfigureAwait(false), showing, showing ? await ExtentsAsync(node).ConfigureAwait(false) : default);
+                }
+                async Task<(Node Node, string Name, bool Showing, Area Area)[]> Inside(Node node)
+                    => await Task.WhenAll((await ChildrenAsync(node).ConfigureAwait(false)).Select(Look)).ConfigureAwait(false);
+
+                var parts = new List<StagePart>();
+                int visited = 0;
+                async Task Shell((Node Node, string Name, bool Showing, Area Area) part, int depth)
+                {
+                    if (!part.Showing)
+                        return;
+                    if (++visited > MaxNodes)
+                        throw new InvalidOperationException("The shell shows more parts than expected.");
+                    if (part.Area is { Width: > 0, Height: > 0 })
+                        parts.Add(new StagePart(StageKind.Shell, part.Area));
+                    // A group without a size of its own can hold parts that have one.
+                    else if (depth < 6)
+                    {
+                        foreach (var child in await Inside(part.Node).ConfigureAwait(false))
+                            await Shell(child, depth + 1).ConfigureAwait(false);
+                    }
+                }
+
+                foreach (Node app in await ChildrenAsync(new Node(Registry, RootPath)).ConfigureAwait(false))
+                {
+                    if (await ProcessAsync(app.Bus).ConfigureAwait(false) != process)
+                        continue;
+                    foreach (Node stage in await ChildrenAsync(app).ConfigureAwait(false))
+                    {
+                        bool found = false;
+                        foreach (var layer in await Inside(stage).ConfigureAwait(false))
+                        {
+                            var groups = found ? [] : await Inside(layer.Node).ConfigureAwait(false);
+                            if (found || groups.Count(group => group.Name == Below) != 1 || groups.Count(group => group.Name == Above) != 1)
+                            {
+                                await Shell(layer, 0).ConfigureAwait(false);
+                                continue;
+                            }
+                            found = true;
+                            foreach (var group in groups)
+                            {
+                                if (group.Name is not (Below or Above))
+                                {
+                                    await Shell(group, 0).ConfigureAwait(false);
+                                    continue;
+                                }
+                                if (!group.Showing)
+                                    continue;
+                                foreach (var item in await Inside(group.Node).ConfigureAwait(false))
+                                {
+                                    if (item.Showing && item.Area is { Width: > 0, Height: > 0 })
+                                        parts.Add(new StagePart(item.Name.EndsWith(" window", StringComparison.Ordinal) ? StageKind.Window
+                                            : group.Name == Below && item.Name.Length == 0 ? StageKind.Background : StageKind.Shell, item.Area));
+                                }
+                            }
+                        }
+                        if (found)
+                            return (IReadOnlyList<StagePart>?)parts;
+                        parts.Clear();
+                    }
+                }
+                return null;
             });
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }

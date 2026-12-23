@@ -22,10 +22,14 @@ internal static class PlatformPrompt
         "click a named control by sending its target_id WITHOUT x,y; it is the exact control centre and is more reliable than estimating coordinates. Otherwise send x,y and leave target_id empty.",
         "click a named control by sending its target_id WITHOUT x,y. This desktop does not tell where windows are, so that is the ONLY way to click: x,y, drags, double clicks, right clicks and scrolling are refused. Use the keyboard (Tab, arrows, Enter, Page Down, shortcuts) for everything that is not listed.");
 
-    public static string Adapt(string prompt, bool mac, bool byName = false)
+    /// <summary>The same where points in the window in front work too.</summary>
+    public const string ByNameOrPoint =
+        "click a named control by sending its target_id WITHOUT x,y; that is the most reliable way. For everything else send x,y and leave target_id empty: clicks, double clicks, right clicks, drags and scrolling work only inside the window in front. Use type=open or Alt+Tab to bring another program to the front.";
+
+    public static string Adapt(string prompt, bool mac, bool byName = false, bool points = false)
     {
         if (byName)
-            prompt = prompt.Replace(ByName.Windows, ByName.Here, StringComparison.Ordinal).Replace("\" center=(0,0)", "\"", StringComparison.Ordinal);
+            prompt = prompt.Replace(ByName.Windows, points ? ByNameOrPoint : ByName.Here, StringComparison.Ordinal).Replace("\" center=(0,0)", "\"", StringComparison.Ordinal);
         foreach ((string windows, string here) in Replacements(mac))
             prompt = prompt.Replace(windows, here, StringComparison.Ordinal);
         return prompt;

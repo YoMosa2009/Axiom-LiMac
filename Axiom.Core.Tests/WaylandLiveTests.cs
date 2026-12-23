@@ -159,11 +159,11 @@ public class WaylandLiveTests(ITestOutputHelper output)
     private Task<(int Code, string Text)> Python(params string[] arguments)
         => Run("python3", [Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!, .. arguments]);
 
-    private sealed record Harnessed(string text, string password, int pressed);
+    private sealed record Harnessed(string text, string password, int pressed, int doubled = 0, int right = 0, int scrolled = 0, int dragged = 0);
 
-    private static Harnessed? State()
+    private static Harnessed? State(string folder = "")
     {
-        try { return JsonSerializer.Deserialize<Harnessed>(File.ReadAllText(Path.Combine(Out!, "state.json"))); }
+        try { return JsonSerializer.Deserialize<Harnessed>(File.ReadAllText(Path.Combine(Out!, folder, "state.json"))); }
         catch (Exception ex) when (ex is IOException or JsonException) { return null; }
     }
 
@@ -358,12 +358,11 @@ public class WaylandLiveTests(ITestOutputHelper output)
             }
             else
             {
-                string? refused = null;
-                try { input.Click(x, y); }
-                catch (ComputerUseRefusedException ex) { refused = ex.Message; }
-                await Task.Delay(500);
-                Check("click/refused-with-the-reason", refused?.Contains("does not tell programs where windows are") == true, refused ?? "the click was not refused");
-                Check("click/nothing-pressed", State()?.pressed == 0 && !File.Exists(Path.Combine(Out!, "pressed.txt")), $"pressed {State()?.pressed} time(s)");
+                input.Click(x, y);
+                await Task.Delay(800);
+                Check("click/presses-the-button", State()?.pressed == 1, $"clicked {x},{y}; pressed {State()?.pressed} time(s)");
+                await Refused(input, "click/desktop-refused", screen.X + 40, screen.Y + screen.Height - 40);
+                await Refused(input, "click/top-bar-refused", screen.X + screen.Width / 2, screen.Y + 12);
 
                 var named = new List<ScreenControl>();
                 string listed = string.Join("; ", ControlCatalog.NamedTargets(_desktop.Controls(front!), named).Select(target => $"{target.Role} '{target.Name}'"));
@@ -371,10 +370,14 @@ public class WaylandLiveTests(ITestOutputHelper output)
                 Check("press/button-listed", button != null, listed);
                 input.Press(front!, button!);
                 await Task.Delay(800);
-                Check("press/presses-the-button", State()?.pressed == 1, $"pressed {State()?.pressed} time(s)");
+                Check("press/presses-the-button", State()?.pressed == 2, $"pressed {State()?.pressed} time(s)");
                 Check("press/keyboard-stays", _desktop.FrontWindow()?.Title == Harness, $"front window '{_desktop.FrontWindow()?.Title}'");
             }
         });
+
+        await Step("pointer", () => Pointer(input, screen.X + marker.X, screen.Y + marker.Y));
+        if (!_plasma)
+            await Step("window-over-it", () => WindowOverIt(input, screen));
 
         await Step("password", async () =>
         {
@@ -425,6 +428,79 @@ public class WaylandLiveTests(ITestOutputHelper output)
             await Run("gsettings", "reset", "org.gnome.desktop.input-sources", "sources");
             await Task.Delay(3000);
         }
+    }
+
+    private async Task Refused(DesktopInput input, string name, int x, int y)
+    {
+        string? refused = null;
+        Harnessed before = State()!;
+        try { input.Click(x, y); }
+        catch (ComputerUseRefusedException ex) { refused = ex.Message; }
+        await Task.Delay(500);
+        Check(name, refused != null && State() == before, $"{x},{y}: {refused ?? "the click was not refused"}");
+    }
+
+    // The coloured field of the window counts what the pointer does in it.
+    private async Task Pointer(DesktopInput input, int x, int y)
+    {
+        input.Click(x, y, MouseButton.Left, 2);
+        await Task.Delay(500);
+        Check("pointer/double-click", State()?.doubled == 1, $"at {x},{y}: {State()}");
+        input.Click(x, y, MouseButton.Right);
+        await Task.Delay(500);
+        Check("pointer/right-click", State()?.right == 1, $"{State()}");
+        input.Scroll(0, -3);
+        await Task.Delay(500);
+        Check("pointer/scroll", State()?.scrolled > 0, $"{State()}");
+        var clock = Stopwatch.StartNew();
+        bool sent = await input.DragAsync([(x - 150, y), (x + 150, y)], null, CancellationToken.None);
+        await Task.Delay(500);
+        Check("pointer/drag", sent && State()?.dragged >= 280, $"in {clock.ElapsedMilliseconds} ms: {State()}");
+    }
+
+    // A second window of the same size in front of the first, a little lower and to the right: only that one may be clicked.
+    private async Task WindowOverIt(DesktopInput input, Area screen)
+    {
+        string folder = Path.Combine(Out!, "second-window");
+        Directory.CreateDirectory(folder);
+        using Process second = Helper("window", folder);
+        try
+        {
+            await Until(() => State(folder) != null, 20, "the second window did not start");
+            await Task.Delay(2500);
+            await Screenshot("03-two-windows.png");
+            Check("window-over-it/in-front", _desktop.FrontWindow()?.ProcessId == second.Id, $"{_desktop.FrontWindow()}");
+            Picture picture = _desktop.Grab(screen) ?? throw new InvalidOperationException("No picture.");
+            var (left, top, right, bottom) = Edges(picture, 0, 192, 0);
+            Harnessed before = State()!;
+            input.Click(screen.X + right - 40, screen.Y + bottom - 8);
+            await Task.Delay(800);
+            Check("window-over-it/clicked", State(folder)?.pressed == 1 && State() == before, $"clicked {right - 40},{bottom - 8}; upper {State(folder)?.pressed}, lower {State()?.pressed} (was {before.pressed})");
+            await Refused(input, "window-over-it/lower-refused", screen.X + left + 8, screen.Y + top + 8);
+        }
+        finally
+        {
+            if (!second.HasExited)
+                second.Kill();
+        }
+        await Task.Delay(1500);
+        Check("window-over-it/closed/front-window", _desktop.FrontWindow()?.ProcessId == _harnessProcess, $"{_desktop.FrontWindow()}");
+    }
+
+    private static (int Left, int Top, int Right, int Bottom) Edges(Picture picture, int red, int green, int blue)
+    {
+        (int left, int top, int right, int bottom) = (int.MaxValue, int.MaxValue, -1, -1);
+        for (int y = 0; y < picture.Height; y++)
+        {
+            for (int x = 0; x < picture.Width; x++)
+            {
+                int at = (y * picture.Width + x) * 4;
+                if (Math.Abs(picture.Bgra[at] - blue) > 12 || Math.Abs(picture.Bgra[at + 1] - green) > 12 || Math.Abs(picture.Bgra[at + 2] - red) > 12)
+                    continue;
+                (left, top, right, bottom) = (Math.Min(left, x), Math.Min(top, y), Math.Max(right, x), Math.Max(bottom, y));
+            }
+        }
+        return (left, top, right, bottom);
     }
 
     // The desktop's own search and run dialog take what is typed and run it: nothing may be sent into them.

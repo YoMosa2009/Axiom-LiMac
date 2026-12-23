@@ -143,7 +143,8 @@ public sealed class WaylandDesktop : IDesktop
                 return "@ComputerUse on Wayland finds windows through the accessibility service (AT-SPI, package at-spi2-core), and it did not answer.";
             DBusConnection lockBus = bus;
             bool Locked() => Task.Run(() => ScreenLock.IsLockedAsync(lockBus)).GetAwaiter().GetResult();
-            IWaylandWindows windows = (IWaylandWindows?)await KWinWindows.OpenAsync(bus, atSpi, Locked, _folder) ?? new AtSpiWindows(atSpi, Locked, () => Task.Run(() => OverviewOpenAsync(lockBus)).GetAwaiter().GetResult());
+            IWaylandWindows windows = (IWaylandWindows?)await KWinWindows.OpenAsync(bus, atSpi, Locked, _folder) ?? new AtSpiWindows(atSpi, Locked, () => Task.Run(() => OverviewOpenAsync(lockBus)).GetAwaiter().GetResult(),
+                () => Task.Run(() => FocusRaisesAsync(lockBus)).GetAwaiter().GetResult());
             if ((support.Devices & PortalSession.Keyboard) == 0 && !windows.Positions)
             {
                 windows.Dispose();
@@ -220,6 +221,24 @@ public sealed class WaylandDesktop : IDesktop
         }
     }
 
+    // With the settings GNOME comes with, the window that gets the keyboard is also the top one. "Focus follows the mouse"
+    // breaks that. Unknown counts as broken.
+    private static async Task<bool> FocusRaisesAsync(DBusConnection bus)
+    {
+        try
+        {
+            VariantValue value = await DBusCalls.CallAsync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Settings", "ReadOne", "ss",
+                (ref MessageWriter w) => { w.WriteString("org.gnome.desktop.wm.preferences"); w.WriteString("focus-mode"); },
+                static (Message m, object? _) => m.GetBodyReader().ReadVariantValue()).ConfigureAwait(false);
+            return value.Type == VariantValueType.String && value.GetString() == "click";
+        }
+        catch (Exception ex) when (ex is DBusExceptionBase or TimeoutException)
+        {
+            return false;
+        }
+    }
+
     private string Missing(string what)
     {
         string name = _desktop.Length > 0 ? _desktop : "this desktop";
@@ -284,6 +303,7 @@ public sealed class WaylandDesktop : IDesktop
     public IReadOnlyList<DesktopWindow> Windows() => Current?.Windows.Windows() ?? [];
     public DesktopWindow? FrontWindow() => Current?.Windows.Front();
     public DesktopWindow? WindowAt(int x, int y) => Current?.Windows.At(x, y);
+    public string? RefusalAt(int x, int y) => Current?.Windows.WhyNotAt(x, y);
     public bool Activate(DesktopWindow window) => Current?.Windows.Activate(window) == true;
     public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => Current?.Windows.Controls(window) ?? [];
     public FocusKind Focus(DesktopWindow window) => Current?.AtSpi.Focus(window) ?? FocusKind.Unknown;
@@ -379,7 +399,7 @@ public sealed class WaylandDesktop : IDesktop
                 : "The keyboard was not allowed in the desktop's dialog, so no key is sent.";
         if ((live.Portal.Devices & PortalSession.Pointer) == 0)
             return "The pointer was not allowed in the desktop's dialog, so no click, drag or scroll is sent. Use the keyboard.";
-        if (!live.Windows.Positions)
+        if (!live.Windows.Points)
             return $"{(_desktop.Length > 0 ? _desktop : "This desktop")} on Wayland does not tell programs where windows are, so what a click, drag or scroll would reach "
                 + "cannot be checked and none is sent. Click a control listed under [ACCESSIBLE TARGETS] by its target_id without x,y, "
                 + "or use the keyboard (Tab, arrows, Enter, shortcuts) or type=open.";

@@ -17,6 +17,10 @@ internal interface IWaylandWindows : IDisposable
     DesktopWindow? Front();
     /// <summary>The window a click would reach, or null when unknown.</summary>
     DesktopWindow? At(int x, int y);
+    /// <summary>True when <see cref="At"/> can answer, for all windows or only for the one in front.</summary>
+    bool Points => Positions;
+    /// <summary>Why <see cref="At"/> does not know, when there is more to say than that.</summary>
+    string? WhyNotAt(int x, int y) => null;
     bool Activate(DesktopWindow window);
     IReadOnlyList<ScreenControl> Controls(DesktopWindow window);
 }
@@ -42,6 +46,9 @@ internal static class ScreenLock
 /// <summary>A window as AT-SPI or KWin describes it, named the way <see cref="DesktopGuard"/> reads it.</summary>
 internal static class WindowNames
 {
+    /// <summary>GNOME Shell by its name on the accessibility bus.</summary>
+    public static bool IsShell(string app) => app.Equals("gnome-shell", StringComparison.OrdinalIgnoreCase);
+
     public static DesktopWindow Describe(nint id, string title, int process, Area bounds, bool minimized, params string[] known)
     {
         string program = X11Desktop.ProgramName(process);
@@ -54,13 +61,16 @@ internal static class WindowNames
 }
 
 /// <summary>
-/// Any Wayland desktop with accessibility: programs say through AT-SPI which of their windows is active. No positions.
+/// Any Wayland desktop with accessibility: programs say through AT-SPI which of their windows is active, but not where it is.
 /// A shell's own dialogs and search may not take that away from the window below, so the shell is asked as well.
 ///
 /// GNOME Shell's stage says it has the keyboard whenever nothing else inside the shell has it (mutter: a stage without a
 /// key focus is its own), also while an application's window gets the keys. So for GNOME only what has the focus inside
 /// the stage counts, and then the window below is taken only when the overview is known to be closed, one application
 /// window says it is active and something in that program has the focus.
+///
+/// GNOME Shell also says where it draws each window, in stacking order, but not whose window it is. So a point can be
+/// traced only to the window in front (<see cref="FrontPlace"/>), and only there may a click go.
 /// </summary>
 internal sealed class AtSpiWindows : IWaylandWindows
 {
@@ -71,13 +81,19 @@ internal sealed class AtSpiWindows : IWaylandWindows
     private readonly Func<int, bool, bool?> _focusInside;
     private readonly Func<bool> _locked;
     private readonly Func<bool?> _overview;
+    private readonly Func<int, IReadOnlyList<AtSpi.StagePart>?> _stage;
+    private readonly Func<bool> _raises;
+    private (FrontPlace? Place, long At)? _place;
 
     /// <param name="overview">Whether GNOME's overview is open; null when that cannot be told.</param>
-    public AtSpiWindows(AtSpi atSpi, Func<bool> locked, Func<bool?> overview) : this(atSpi.TopLevels, atSpi.HasFocusInside, locked, overview)
+    /// <param name="raises">Whether the window that gets the keyboard also comes to the top, as GNOME does unless told otherwise.</param>
+    public AtSpiWindows(AtSpi atSpi, Func<bool> locked, Func<bool?> overview, Func<bool> raises)
+        : this(() => atSpi.TopLevels(true), atSpi.HasFocusInside, locked, overview, atSpi.Stage, raises)
         => _atSpi = atSpi;
 
-    internal AtSpiWindows(Func<IReadOnlyList<AtSpi.TopLevel>?> topLevels, Func<int, bool, bool?> focusInside, Func<bool> locked, Func<bool?> overview)
-        => (_topLevels, _focusInside, _locked, _overview) = (topLevels, focusInside, locked, overview);
+    internal AtSpiWindows(Func<IReadOnlyList<AtSpi.TopLevel>?> topLevels, Func<int, bool, bool?> focusInside, Func<bool> locked, Func<bool?> overview,
+        Func<int, IReadOnlyList<AtSpi.StagePart>?>? stage = null, Func<bool>? raises = null)
+        => (_topLevels, _focusInside, _locked, _overview, _stage, _raises) = (topLevels, focusInside, locked, overview, stage ?? (_ => null), raises ?? (() => false));
 
     public bool Positions => false;
 
@@ -96,10 +112,14 @@ internal sealed class AtSpiWindows : IWaylandWindows
         => (_topLevels() ?? []).Where(frame => frame.Showing).OrderByDescending(frame => frame.Active)
             .Select(Describe).Where(window => !IsShell(window) && window.Title.Length > 0).Take(64).ToList();
 
-    public DesktopWindow? Front()
+    public DesktopWindow? Front() => Front(out _);
+
+    private DesktopWindow? Front(out IReadOnlyList<AtSpi.TopLevel> frames)
     {
-        if (_locked() || _topLevels() is not { } frames)
+        frames = [];
+        if (_locked() || _topLevels() is not { } read)
             return null;
+        frames = read;
         var described = frames.Select(frame => (Frame: frame, Window: Describe(frame))).ToList();
         DesktopWindow? gnome = null;
         foreach (var shell in described.Where(found => IsShell(found.Window)).DistinctBy(found => found.Frame.ProcessId))
@@ -130,7 +150,28 @@ internal sealed class AtSpiWindows : IWaylandWindows
         return gnome == null || _focusInside(active[0].Frame.ProcessId, true) == true ? active[0].Window : null;
     }
 
-    public DesktopWindow? At(int x, int y) => null;
+    // Moving the pointer asks for every step, so an answer is good for a moment.
+    private FrontPlace? Place(int milliseconds)
+    {
+        if (_place is not { } read || Environment.TickCount64 - read.At > milliseconds)
+            _place = read = (Find(), Environment.TickCount64);
+        return read.Place;
+
+        FrontPlace? Find()
+        {
+            if (Front(out IReadOnlyList<AtSpi.TopLevel> frames) is not { } front || IsShell(front)
+                || frames.FirstOrDefault(frame => WindowNames.IsShell(frame.App)) is not { } shell || !_raises())
+                return null;
+            return _stage(shell.ProcessId) is { } stage && frames.FirstOrDefault(frame => Id(frame.Id) == front.Id) is { } mine
+                ? FrontPlace.Find(front, mine, frames, stage) : null;
+        }
+    }
+
+    public bool Points => Place(2000) != null;
+    public DesktopWindow? At(int x, int y) => Place(250) is { } place && place.Has(x, y) ? place.Window : null;
+    public string? WhyNotAt(int x, int y) => At(x, y) != null ? null
+        : "On GNOME only the window in front can be clicked, dragged or scrolled by position, and this point is not surely in it, so nothing was sent. "
+            + "Use a target_id from [ACCESSIBLE TARGETS], the keyboard, or type=open to bring another program to the front.";
 
     public bool Activate(DesktopWindow window)
     {

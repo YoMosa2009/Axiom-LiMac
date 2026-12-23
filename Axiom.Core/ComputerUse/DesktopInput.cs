@@ -18,6 +18,7 @@ internal sealed class DesktopInput(IDesktop desktop)
     private void AllowAt(int x, int y)
     {
         Allow(desktop.Refusal(pointer: true));
+        Allow(desktop.RefusalAt(x, y));
         Allow(DesktopGuard.Window(desktop.WindowAt(x, y)));
     }
 
