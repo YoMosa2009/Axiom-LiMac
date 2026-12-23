@@ -229,6 +229,7 @@ internal sealed partial class AgentWorkspace
             return false;
         Save();
         Sessions.StartNew(projectFolder);
+        KeepReviewMode();
         Restore(keepModel: true);
         SetProjectFolder(projectFolder);
         return true;
@@ -250,11 +251,17 @@ internal sealed partial class AgentWorkspace
         bool open = Sessions.Current.Id == id;
         if (open && IsRunning)
             return false;
+        bool last = Sessions.List().Count == 1;
         Sessions.Delete(id);
+        if (open && last)
+            KeepReviewMode();
         if (open)
             Restore();
         return true;
     }
+
+    /// <summary>A new session asks as much as the one before it, as on Windows: "review every command" must not go off by itself.</summary>
+    private void KeepReviewMode() => Sessions.Current.Snapshot.CommandReviewMode = ReviewMode.ToString();
 
     public void Rename(int id, string name)
     {

@@ -17,6 +17,25 @@ public sealed class WorkplaceTests
 {
     private readonly string _folder = TestSetup.NewFolder();
 
+    [Fact]
+    public void ANewWorkplaceKeepsAskingBeforeEveryCommand()
+    {
+        using var server = new FakeChatServer();
+        AgentWorkspace workplace = WorkplaceFor(server, CommandReviewMode.ManualReview);
+        int first = workplace.Sessions.Current.Id;
+
+        Assert.True(workplace.StartNew(_folder));
+        Assert.Equal((CommandReviewMode.ManualReview, AgentApprovalMode.Manual), (workplace.ReviewMode, workplace.ApprovalMode));
+
+        // Each session keeps its own choice, and the one that takes the place of the last deleted session keeps that of the deleted one.
+        workplace.SetReviewMode(CommandReviewMode.AutoReview);
+        Assert.True(workplace.Open(first));
+        Assert.Equal(AgentApprovalMode.Manual, workplace.ApprovalMode);
+        foreach (int id in workplace.Sessions.List().Select(entry => entry.Id).Where(id => id != first).Append(first).ToList())
+            Assert.True(workplace.Delete(id));
+        Assert.Equal((CommandReviewMode.ManualReview, AgentApprovalMode.Manual), (workplace.ReviewMode, workplace.ApprovalMode));
+    }
+
     private AgentWorkspace WorkplaceFor(FakeChatServer server, CommandReviewMode mode = CommandReviewMode.AutoReview)
     {
         var service = new OpenRouterChatService();
