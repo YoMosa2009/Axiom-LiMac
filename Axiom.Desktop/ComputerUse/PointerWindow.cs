@@ -75,7 +75,7 @@ internal sealed class PointerWindow : Window, IComputerUsePointer
     {
         nint handle = OwnWindow.Handle(this);
         _desktop.ClickThrough(handle);
-        _desktop.ExcludeFromCapture(handle);
+        OwnWindow.HideFromCapture(_desktop, handle);
         if (!_desktop.Composited)
         {
             // The arrow, row by row.

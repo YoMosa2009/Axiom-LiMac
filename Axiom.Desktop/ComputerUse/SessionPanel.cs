@@ -163,7 +163,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
         };
         Opened += (_, _) =>
         {
-            _desktop.ExcludeFromCapture(OwnWindow.Handle(this));
+            OwnWindow.HideFromCapture(_desktop, OwnWindow.Handle(this));
             MoveToCorner();
             _ = _voice.OpenAsync();
         };

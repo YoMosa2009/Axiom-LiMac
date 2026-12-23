@@ -301,9 +301,20 @@ head -c 2000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/desktop-logs"; pkill -x Te
 # The same, started by this shell instead of the Finder: macOS then asks for the shell's permissions, which GitHub's Macs have.
 pkill -f "$TOP/v1/Axiom.app"; sleep 2
 DATA=$TOP/desktop2; mkdir "$DATA"; echo "Milk list" > "$TOP/list.txt"; open -a TextEdit "$TOP/list.txt"; sleep 3
-sed -e 's/19-computer-use/21-computer-use-allowed/; s/20-computer-use-done/22-computer-use-allowed-done/; s/wait 9000/wait 5000/; s/wait 307/wait 309/' "$TOP/desktop.txt" > "$TOP/desktop2.txt"
+cat > "$TOP/desktop2.txt" <<END
+server http://127.0.0.1:18080/v1 test-vision test-key-not-real-123
+page workplace
+wait 1500
+work send @ComputerUse write a note\nACT {"type":"open","text":"TextEdit"}\nACT {"type":"click","x":400,"y":300}\nACT {"type":"type","text":"Milk and café"}\nACT {"type":"key","keys":"Alt+F4"}
+$(for N in 1 2 3 4 5 6; do printf 'wait 2500\nshot %s\n' "$OUT/21-allowed-$N.png"; done)
+work until idle
+wait 500
+shot $OUT/22-allowed-done.png
+work cards
+wait 309
+END
 echo "== Computer Use, allowed"
-AXIOM_DATA_DIR=$DATA AXIOM_DEV_SCRIPT=$TOP/desktop2.txt AXIOM_UPDATE_FEED=$FEED "$TOP/v1/Axiom.app/Contents/MacOS/Axiom" > "$DATA/output" 2>&1 &
+AXIOM_DEV_SHOW_OVERLAYS=1 AXIOM_DATA_DIR=$DATA AXIOM_DEV_SCRIPT=$TOP/desktop2.txt AXIOM_UPDATE_FEED=$FEED "$TOP/v1/Axiom.app/Contents/MacOS/Axiom" > "$DATA/output" 2>&1 &
 watch_until "$DATA" "wait -> 309" 100; sleep 2; cat "$DATA/dev.log"
 head -c 2000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/desktop2-logs"
 osascript -e 'tell application "TextEdit" to get text of documents' 2>&1 | head -5; pkill -x TextEdit

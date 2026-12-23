@@ -13,6 +13,17 @@ internal static class OwnWindow
         null => 0,
     };
 
+    /// <summary>Keeps one of Axiom's own windows out of the pictures the model gets, where the system can do that.</summary>
+    public static void HideFromCapture(Axiom.Core.ComputerUse.IDesktop desktop, nint handle)
+    {
+#if DEV_SCRIPT
+        // Test builds only: otherwise no picture of a test run could show these windows.
+        if (Environment.GetEnvironmentVariable("AXIOM_DEV_SHOW_OVERLAYS") == "1")
+            return;
+#endif
+        desktop.ExcludeFromCapture(handle);
+    }
+
     /// <summary>A borderless window on top of everything that never asks for the keyboard.</summary>
     public static void Overlay(Window window)
     {

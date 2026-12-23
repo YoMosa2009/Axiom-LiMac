@@ -68,7 +68,7 @@ internal sealed class ScreenGlow : IComputerUseGlow
         {
             nint handle = OwnWindow.Handle(window);
             _desktop.ClickThrough(handle);
-            _desktop.ExcludeFromCapture(handle);
+            OwnWindow.HideFromCapture(_desktop, handle);
         };
         return window;
     }
