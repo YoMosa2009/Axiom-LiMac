@@ -41,7 +41,12 @@ internal sealed class ShortcutsWindow : Window
             }
         }
         Content = rows;
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        KeyDown += (_, e) =>
+        {
+            KeyModifiers command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            if (e.Key == Key.Escape || (e.KeyModifiers == command && KeyboardShortcutCatalog.Resolve(e.Key.ToString(), ctrl: true, shift: false, alt: false) == AppShortcutAction.ShowShortcuts))
+                Close();
+        };
         Deactivated += (_, _) => Close();
     }
 

@@ -158,23 +158,25 @@ public sealed partial class MainWindow
         var age = new TextBlock { Text = SidebarHistoryGroups.FormatRelativeAge(entry.UpdatedAt, DateTime.Now), Classes = { "muted" }, FontSize = 10, Margin = new Thickness(8, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(more, Dock.Right);
         DockPanel.SetDock(age, Dock.Right);
+        var content = new DockPanel { Children = { more, age, new TextBlock { Text = entry.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } } };
+        bool active = entry.Id == workspace.Sessions.Current.Id;
         var row = new Button
         {
             Classes = { "row", "chat" }, Theme = Quiet, Height = 30, FontSize = 12, Padding = new Thickness(indent, 0, 4, 0),
-            Content = new DockPanel { Children = { more, age, new TextBlock { Text = entry.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } } },
+            Content = active ? WithRail(content, indent) : content,
         };
         ToolTip.SetTip(row, entry.Name);
         AutomationProperties.SetName(row, entry.Name);
-        row.Classes.Set("active", entry.Id == workspace.Sessions.Current.Id);
+        row.Classes.Set("active", active);
         row.Click += (_, _) =>
         {
             if (entry.Id != workspace.Sessions.Current.Id && !workspace.Open(entry.Id))
                 ShowStatus("Stop the running task before opening another session.");
         };
-        void OpenRowMenu(Control target, PlacementMode placement) => OpenMenu(target, placement,
-            ("Rename", false, () => _ = RenameSessionAsync(entry)),
-            ("Assign project folder…", false, () => _ = AssignFolderAsync(entry)),
-            ("Delete", false, () => _ = DeleteSessionAsync(entry)));
+        void OpenRowMenu(Control target, PlacementMode placement) => OpenSidebarMenu(target, placement,
+            ("Rename", RenameIcon, () => _ = RenameSessionAsync(entry)),
+            ("Assign project folder…", FolderIcon, () => _ = AssignFolderAsync(entry)),
+            ("Delete", DeleteIcon, () => _ = DeleteSessionAsync(entry)));
         more.Click += (_, e) => { e.Handled = true; OpenRowMenu(more, PlacementMode.BottomEdgeAlignedLeft); };
         row.ContextRequested += (_, e) => { e.Handled = true; OpenRowMenu(row, PlacementMode.Pointer); };
         return row;
@@ -190,7 +192,7 @@ public sealed partial class MainWindow
 
     private async Task RenameSessionAsync(WorkplaceChatStateEntry entry)
     {
-        if (await PromptWindow.AskTextAsync(this, "Rename session", entry.Name, "Rename") is { } name)
+        if (await AskChatNameAsync(entry.Name) is { } name)
             _workplace!.Workspace.Rename(entry.Id, name);
     }
 

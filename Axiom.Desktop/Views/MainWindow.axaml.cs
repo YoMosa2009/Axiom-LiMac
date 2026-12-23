@@ -42,7 +42,7 @@ public sealed partial class MainWindow : Window
         {
             TranscriptHost.Content = _transcript = new TranscriptView();
             _transcript.LinkClicked += url => session.Platform.Links.Open(url);
-            _transcript.CopyRequested += text => _ = Clipboard?.SetTextAsync(text);
+            _transcript.CopyRequested += text => _ = CopyAsync(text);
             _transcript.AttachRequested += AttachQuote;
             _transcript.ActionRequested += (action, message) => _ = RunMessageActionAsync(action, message);
             _transcript.ShortcutPressed += key => RunShortcut(KeyboardShortcutCatalog.Resolve(key, ctrl: true, shift: false, alt: false));
@@ -247,6 +247,8 @@ public sealed partial class MainWindow : Window
         // Persona keeps the chat list beside it, as on Windows.
         if (wasInWorkplace != InWorkplace)
             ShowSidebarFor(InWorkplace);
+        NewChatButton.IsVisible = SearchPanel.IsVisible = tab != PersonaTab;
+        ImportModelButton.IsVisible = tab == ChatTab;
         ShowTitle();
         ShowSettings(false);
         if (InWorkplace)
@@ -262,6 +264,8 @@ public sealed partial class MainWindow : Window
         Canvas.SetCovered(show);
         if (show)
             Settings.Load();
+        else // The local context slider may have moved.
+            UpdateContextMeter();
     }
 
     private void ToggleSidebar()
@@ -309,7 +313,7 @@ public sealed partial class MainWindow : Window
             case AppShortcutAction.FocusComposer when InWorkplace:
                 _workplace!.FocusInput();
                 return true;
-            case AppShortcutAction.FocusSearch when Sidebar.IsVisible:
+            case AppShortcutAction.FocusSearch when Sidebar.IsVisible && SearchPanel.IsVisible:
                 SearchBox.Focus();
                 SearchBox.SelectAll();
                 return true;
@@ -320,7 +324,7 @@ public sealed partial class MainWindow : Window
                 ToggleSidebar();
                 return true;
             case AppShortcutAction.ShowShortcuts:
-                new ShortcutsWindow().Show(this);
+                ToggleShortcutsWindow();
                 return true;
             default:
                 return false;
@@ -354,6 +358,7 @@ public sealed partial class MainWindow : Window
         bool named = chat.Name.Length > 0 && chat.Name != ChatLibrary.NewChatName;
         HeaderTitle.Text = named ? chat.Name : ChatLibrary.NewChatName;
         HeaderTitle.Classes.Set("muted", !named);
+        ToolTip.SetTip(HeaderTitle, named ? chat.Name : null);
         ShowTitle();
         FillBranches();
         FillTray();
@@ -380,6 +385,7 @@ public sealed partial class MainWindow : Window
         ClearSearchButton.IsVisible = query.Length > 0;
         if (query.Length > 0)
         {
+            ShowSearching();
             try
             {
                 await Task.Delay(180, token);
@@ -422,7 +428,7 @@ public sealed partial class MainWindow : Window
                 Spacing = 2,
                 Children =
                 {
-                    new TextBlock { Text = result.ChatName, FontSize = 12, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = (result.IsPinned ? "★ " : string.Empty) + result.ChatName, FontSize = 12, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
                     new TextBlock { Text = result.Snippet, Classes = { "muted" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis },
                 },
             },
@@ -447,18 +453,23 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(more, "More actions");
         Avalonia.Automation.AutomationProperties.SetName(more, "More actions");
         DockPanel.SetDock(more, Dock.Right);
+        var content = new DockPanel { Children = { more } };
+        if (entry.IsPinned)
+            content.Children.Add(PinGlyph());
+        content.Children.Add(new TextBlock { Text = entry.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        bool active = entry.Id == _session.Chats.Current.Id;
         var row = new Button
         {
             Classes = { "row", "chat" },
             Theme = Quiet,
-            Content = new DockPanel { Children = { more, new TextBlock { Text = entry.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } } },
+            Content = active ? WithRail(content, 12) : content,
         };
-        row.Classes.Set("active", entry.Id == _session.Chats.Current.Id);
+        row.Classes.Set("active", active);
         row.Click += (_, _) => { ShowPage(ChatTab); if (entry.Id != _session.Chats.Current.Id) _session.Chats.Open(entry.Id); };
-        void OpenRowMenu(Control target, PlacementMode placement) => OpenMenu(target, placement,
-            ("Rename", false, () => _ = RenameAsync(entry)),
-            (entry.IsPinned ? "Unpin" : "Pin", false, () => _session.Chats.SetPinned(entry.Id, !entry.IsPinned)),
-            ("Delete", false, () => _ = DeleteAsync(entry)));
+        void OpenRowMenu(Control target, PlacementMode placement) => OpenSidebarMenu(target, placement,
+            ("Rename", RenameIcon, () => _ = RenameAsync(entry)),
+            (entry.IsPinned ? "Unpin" : "Pin to top", entry.IsPinned ? UnpinIcon : PinIcon, () => _session.Chats.SetPinned(entry.Id, !entry.IsPinned)),
+            ("Delete", DeleteIcon, () => _ = DeleteAsync(entry)));
         more.Click += (_, e) => { e.Handled = true; OpenRowMenu(more, PlacementMode.BottomEdgeAlignedLeft); };
         row.ContextRequested += (_, e) => { e.Handled = true; OpenRowMenu(row, PlacementMode.Pointer); };
         return row;
@@ -468,7 +479,7 @@ public sealed partial class MainWindow : Window
 
     private async Task RenameAsync(ChatIndexEntry entry)
     {
-        if (await PromptWindow.AskTextAsync(this, "Rename chat", entry.Name, "Rename") is { } name)
+        if (await AskChatNameAsync(entry.Name) is { } name)
             _session.Chats.Rename(entry.Id, name);
     }
 
@@ -510,7 +521,11 @@ public sealed partial class MainWindow : Window
                 return;
         }
         if (_session.Chats.ForkBeforeQuestion(message, action == "edit" ? "Edit" : "Regenerate", edited) is { } question)
+        {
+            if (_session.Chats.Branches.FirstOrDefault(branch => branch.Id == _session.Chats.ActiveBranchId) is { } forked)
+                ShowStatus($"Created branch '{forked.Name}'.");
             await SendTextAsync(question);
+        }
         else
             ShowStatus("No user message found to regenerate from.");
     }
@@ -621,12 +636,18 @@ public sealed partial class MainWindow : Window
     private void UpdateContextMeter()
     {
         CloudChatEngine engine = _session.Engine;
-        (int used, bool exact) = engine.CountContextTokens(_session.Chats.Current.Messages);
-        int window = engine.ContextWindowTokens;
+        bool local = _session.LocalSelected;
+        // A local model is measured against its own context, by the rough count the Windows app uses for it.
+        (int used, bool exact) = local
+            ? (_session.Chats.Current.Messages.Sum(message => message.Content?.Length ?? 0) / 4, false)
+            : engine.CountContextTokens(_session.Chats.Current.Messages);
+        int window = local ? (int)Math.Max(512, _session.LocalContextLength) : engine.ContextWindowTokens;
         double percent = Math.Clamp(used * 100d / window, 0, 100);
         ContextBar.Value = percent;
         ContextLabel.Text = $"{percent:F0}% context";
-        ToolTip.SetTip(ContextMeter, exact
+        ToolTip.SetTip(ContextMeter, local
+            ? $"Approximately {used:N0} of {window:N0} context tokens used."
+            : exact
             ? $"{used:N0} of {window:N0} cloud context tokens used, based on the provider's last exact count plus any newer local estimate."
             : $"Estimated {used:N0} of {window:N0} cloud context tokens used; this will correct after the next response.");
 
@@ -636,7 +657,7 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(ContextBar, percent >= 90 ? "Warning: model may begin losing earlier context." : percent >= 75 ? "High context usage." : null);
 
         int rounded = (int)Math.Round(percent);
-        ContextNotice.IsVisible = rounded >= 80;
+        ContextNotice.IsVisible = !local && rounded >= 80;
         if (!ContextNotice.IsVisible)
             return;
         bool critical = rounded >= 92;
@@ -782,7 +803,10 @@ public sealed partial class MainWindow : Window
                         string path = Path.Combine(folder, $"pasted_image_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..4]}.png");
                         picture.Save(path, PngBitmapEncoderOptions.Default);
                         files.Add(path);
+                        ShowStatus($"Pasted image attached: {Path.GetFileName(path)}");
                     }
+                else if (files.Count > 0)
+                    ShowStatus($"Pasted {files.Count} file(s) attached.");
                 if (files.Count > 0)
                 {
                     await AttachFilesAsync(files);
@@ -820,7 +844,7 @@ public sealed partial class MainWindow : Window
         StopButton.IsVisible = _reply != null;
         SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _session.Chats.HasPendingFiles;
         GreetingHint.Text = _session.UsingLocal || _session.Cloud.HasCredentialForModel(_session.Engine.ModelId)
-            ? "Ask a question or attach files with +."
+            ? "Ask a question, attach files with +, or type @ to bring in a tool."
             : _session.LockedKeysText ?? MissingModelText + "to start.";
     }
 
@@ -839,7 +863,13 @@ public sealed partial class MainWindow : Window
         List<MenuItem> items = OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight, entries.ToArray());
         foreach (((string id, string label), MenuItem item) in models.Zip(items))
         {
-            if (ModelTooltips.TryGetValue(id, out string? tooltip))
+            item.Click += (_, _) => ShowStatus($"Cloud model set to {_session.Cloud.ResolveModelLabel(id)}.");
+            if (_session.Cloud.HasCredentialForModel(id) && !_session.Cloud.IsSelectableModelAvailable(id))
+            {
+                item.Opacity = 0.45;
+                ToolTip.SetTip(item, $"{_session.Cloud.ResolveModelLabel(id)} is not available on this OpenRouter key.");
+            }
+            else if (ModelTooltips.TryGetValue(id, out string? tooltip))
             {
                 ToolTip.SetTip(item, tooltip);
                 _ = MarkHealthAsync(item, id, label, tooltip);
@@ -933,9 +963,15 @@ public sealed partial class MainWindow : Window
         Exception? failure = null;
         try
         {
-            await (_session.UsingLocal
+            bool local = _session.UsingLocal;
+            await (local
                 ? _session.Local.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token)
                 : _session.Engine.SendAsync(chat.Messages, chat.AttachedDocuments, reply.Token, chat.Id.ToString()));
+            if (!local && !reply.IsCancellationRequested && chat.Messages.LastOrDefault() is { Role: "assistant" } answer)
+            {
+                int tokens = answer.CloudCompletionTokens > 0 ? answer.CloudCompletionTokens : Math.Max(1, answer.Content.Length / 4);
+                ShowStatus($"Tokens: {tokens}  •  Mode: Cloud ({_session.Cloud.ResolveModelLabel(_session.Engine.ModelId)})");
+            }
         }
         catch (Exception ex)
         {

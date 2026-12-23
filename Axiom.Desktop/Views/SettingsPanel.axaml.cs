@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Axiom.Core;
 using Axiom.Core.Updates;
 
 namespace Axiom.Desktop.Views;
@@ -16,8 +17,11 @@ public sealed partial class SettingsPanel : UserControl
 
     public event Action? Closed;
 
+    private AxiomCloudAccount? _account;
+
     internal void Attach(AppSession session, UpdateController updates)
     {
+        _account = session.Account;
         Inference.Attach(session);
         Cloud.Attach(session);
         Connectors.Attach(session);
@@ -48,6 +52,8 @@ public sealed partial class SettingsPanel : UserControl
         foreach (Button button in Nav.Children.OfType<Button>())
             button.Classes.Set("on", (string)button.Tag! == (page == "Profile" ? "General" : page));
         Scroll.Offset = default;
+        if (page is "Cloud" or "Usage" && _account is { SignedIn: true } account)
+            _ = account.RefreshAsync();
         if (page == "Inference")
             Inference.Load();
         else if (page == "Cloud")
