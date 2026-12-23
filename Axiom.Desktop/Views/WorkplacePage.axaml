@@ -29,7 +29,9 @@
       <Button x:Name="ShowSidebarButton" DockPanel.Dock="Left" Margin="0,0,10,0" Width="28" Height="24" Padding="0" CornerRadius="6" Theme="{StaticResource QuietButton}" IsVisible="False" ToolTip.Tip="Show sidebar" AutomationProperties.Name="Show sidebar"><Path Classes="icon" Width="6" Height="10" Data="{StaticResource ExpandIcon}" /></Button>
       <TextBlock x:Name="HeaderStatus" DockPanel.Dock="Right" Margin="10,0,0,0" Classes="muted" FontSize="12" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
       <TextBlock x:Name="HeaderModel" DockPanel.Dock="Right" Margin="10,0,0,0" Classes="muted" FontSize="12" VerticalAlignment="Center" />
-      <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      <Button x:Name="TitleButton" Theme="{StaticResource QuietButton}" Padding="6,2" Margin="-6,0,0,0" MinHeight="0" ToolTip.Tip="Click to rename this Workplace session" AutomationProperties.Name="Rename this session">
+        <TextBlock x:Name="HeaderTitle" MaxWidth="420" FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      </Button>
     </DockPanel>
     </DockPanel>
     <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="700" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
@@ -53,8 +55,8 @@
             <Button x:Name="ModelButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Choose model" AutomationProperties.Name="Choose model">
               <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="ModelLabel" MaxWidth="180" TextTrimming="CharacterEllipsis" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
             </Button>
-            <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Effort" AutomationProperties.Name="Effort">
-              <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
+            <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Choose reasoning &amp; verification effort" AutomationProperties.Name="Effort">
+              <StackPanel Orientation="Horizontal" Spacing="6"><v:EffortBars x:Name="EffortSignal" /><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
             </Button>
             <ToggleButton x:Name="MicButton" Margin="6,0,0,0" Theme="{StaticResource QuietToggle}" />
             <Button x:Name="StopButton" Classes="square" Theme="{StaticResource QuietButton}" CornerRadius="15" Margin="6,0,0,0" IsVisible="False" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" ToolTip.Tip="Stop" AutomationProperties.Name="Stop">

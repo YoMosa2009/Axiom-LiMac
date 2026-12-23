@@ -65,7 +65,7 @@ public sealed partial class MainWindow : Window
         HideSidebarButton.Click += (_, _) => ToggleSidebar();
         ShowSidebarButton.Click += (_, _) => ToggleSidebar();
         ModelButton.Click += (_, _) => OpenModelMenu();
-        EffortButton.Click += (_, _) => OpenEffortMenu(EffortButton);
+        EffortButton.Click += (_, _) => EffortMenu.Open(EffortButton);
         SendButton.Click += (_, _) => _ = SendAsync();
         StopButton.Click += (_, _) => StopReply();
         WebButton.IsCheckedChanged += (_, _) => SetWebSearch(WebButton.IsChecked == true);
@@ -864,7 +864,7 @@ public sealed partial class MainWindow : Window
     private void UpdateComposer()
     {
         ModelLabel.Text = HeaderModel.Text = _session.ModelLabel;
-        EffortLabel.Text = EffortName(EffortPreferenceStore.Current);
+        EffortMenu.Show(EffortButton, EffortSignal, EffortLabel);
         SendButton.IsVisible = _reply == null;
         StopButton.IsVisible = _reply != null;
         SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _session.Chats.HasPendingFiles;
@@ -873,7 +873,6 @@ public sealed partial class MainWindow : Window
             : _session.LockedKeysText ?? MissingModelText + "to start.";
     }
 
-    internal static string EffortName(EffortLevel level) => level == EffortLevel.ExtraHigh ? "Extra high" : level.ToString();
 
     private void OpenModelMenu()
     {
@@ -917,9 +916,6 @@ public sealed partial class MainWindow : Window
         item.Header = health.Mark(label);
         ToolTip.SetTip(item, health.MarkTooltip(tooltip));
     }
-
-    internal static void OpenEffortMenu(Control button) => OpenMenu(button, PlacementMode.TopEdgeAlignedRight,
-        Enum.GetValues<EffortLevel>().Select(level => (EffortName(level), level == EffortPreferenceStore.Current, (Action)(() => EffortPreferenceStore.Set(level)))).ToArray());
 
     internal static List<MenuItem> OpenMenu(Control target, PlacementMode placement, params (string Text, bool Selected, Action Run)[] items)
     {

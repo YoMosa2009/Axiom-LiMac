@@ -136,8 +136,8 @@
                 <Button x:Name="ModelButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Choose model" AutomationProperties.Name="Choose model">
                   <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="ModelLabel" MaxWidth="180" TextTrimming="CharacterEllipsis" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
                 </Button>
-                <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Effort" AutomationProperties.Name="Effort">
-                  <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
+                <Button x:Name="EffortButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Choose reasoning &amp; verification effort" AutomationProperties.Name="Effort">
+                  <StackPanel Orientation="Horizontal" Spacing="6"><v:EffortBars x:Name="EffortSignal" /><TextBlock x:Name="EffortLabel" /><Path Width="7" Height="4.5" Stretch="Uniform" Fill="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" Data="{StaticResource ChevronIcon}" /></StackPanel>
                 </Button>
                 <ToggleButton x:Name="WebButton" Height="30" FontWeight="Medium" Theme="{StaticResource QuietToggle}" ToolTip.Tip="Normal chat web search disabled" AutomationProperties.Name="Web search">
                   <StackPanel Orientation="Horizontal" Spacing="7">

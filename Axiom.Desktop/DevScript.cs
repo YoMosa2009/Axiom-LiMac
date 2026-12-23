@@ -521,6 +521,10 @@ internal static class DevScript
             case "compact":
                 await agent.CompactNowAsync();
                 return string.Join(" | ", agent.SystemLog.Select(entry => entry.Role + ": " + entry.Content));
+            case "menu": // Presses a button of the page by its name.
+                page.FindControl<Button>(rest)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(500);
+                return ToolTip.GetTip(page.FindControl<Button>(rest)!) as string;
             case "goalmenu":
                 page.StartGoalText();
                 return "ok";

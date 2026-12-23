@@ -29,6 +29,7 @@ public sealed partial class MainWindow
         _workplace.SettingsRequested += () => ShowSettings(true);
         _workplace.SidebarRequested += ToggleSidebar;
         _workplace.CreateSkillRequested += () => _ = CreateSkillAsync();
+        _workplace.RenameRequested += () => _ = RenameSessionAsync(_workplace.Workspace.Sessions.Current);
         _workplace.ShortcutPressed += key => RunShortcut(KeyboardShortcutCatalog.Resolve(key, ctrl: true, shift: false, alt: false));
         _workplace.AttentionNeeded += text =>
         {

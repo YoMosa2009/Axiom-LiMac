@@ -45,6 +45,9 @@ public sealed partial class WorkplacePage : UserControl
     internal WorkplaceTranscriptView? Transcript => _transcript;
     private Window Owner => (Window)TopLevel.GetTopLevel(this)!;
 
+    /// <summary>The title was clicked: the session that is open gets a new name.</summary>
+    public event Action? RenameRequested;
+
     /// <summary>Called when the Workplace is opened for the first time.</summary>
     internal void Attach(AppSession session, string? missingWebView)
     {
@@ -85,7 +88,8 @@ public sealed partial class WorkplacePage : UserControl
         _mentions = new MentionBox(Input, MentionOverlay, query => ComputerUseMention.MatchesQuery(query) ? [ComputerUseMention.CreatePickerOption()] : [], () => ComputerUseMention.Handles);
         StopButton.Click += (_, _) => _workspace.Stop();
         ModelButton.Click += (_, _) => OpenModelMenu();
-        EffortButton.Click += (_, _) => MainWindow.OpenEffortMenu(EffortButton);
+        EffortButton.Click += (_, _) => EffortMenu.Open(EffortButton);
+        TitleButton.Click += (_, _) => RenameRequested?.Invoke();
         PlusButton.Click += (_, _) => OpenPlusMenu();
         ProjectButton.Click += (_, _) => OpenProjectFlyout(ProjectButton);
         Input.TextChanged += (_, _) => UpdateComposer();
@@ -190,7 +194,7 @@ public sealed partial class WorkplacePage : UserControl
     private void UpdateComposer()
     {
         ModelLabel.Text = HeaderModel.Text = _workspace.ModelLabel;
-        EffortLabel.Text = MainWindow.EffortName(EffortPreferenceStore.Current);
+        EffortMenu.Show(EffortButton, EffortSignal, EffortLabel);
         StopButton.IsVisible = _workspace.IsRunning;
         SendButton.IsEnabled = !string.IsNullOrWhiteSpace(Input.Text) || _workspace.Files.Any(file => file.IsPending);
         // While a run works, Send appears as soon as there is a message for it.
