@@ -10,6 +10,7 @@ using static Axiom.Core.Tests.FakeChatServer;
 namespace Axiom.Core.Tests;
 
 /// <summary>The agent's background browser, its screenshots, and the user's own browser.</summary>
+[Collection("computer use")] // With WorkplaceTests: both use the saved approval mode, so they run one after another.
 public sealed class AgentBrowserTests
 {
     private readonly string _folder = TestSetup.NewFolder();
@@ -274,6 +275,7 @@ public sealed class AgentBrowserTests
         workplace.UseDesktop(desktop, new FakeEncoder());
         workplace.StartNew(_folder);
         workplace.UseModel(WorkplaceBackend.Hybrid);
+        workplace.SetReviewMode(CommandReviewMode.AutoReview);
         return workplace;
     }
 
