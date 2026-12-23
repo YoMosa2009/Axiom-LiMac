@@ -101,6 +101,13 @@ public sealed partial class WorkplacePage : UserControl
         _workspace.Changed += () => _ = _workspace.Knowledge.RefreshAsync();
         DiffButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Diff);
         ContextButton.Click += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
+        // Beside an open panel there may be no room for everything: the model moves to the message box only, and that box gets a second row.
+        Header.SizeChanged += (_, e) => HeaderModel.IsVisible = e.NewSize.Width >= 460;
+        Composer.SizeChanged += (_, e) =>
+        {
+            DockPanel.SetDock(ComposerRight, e.NewSize.Width >= 600 ? Dock.Right : Dock.Bottom);
+            ModelLabel.MaxWidth = e.NewSize.Width >= 440 ? 180 : 100;
+        };
         ContextText.PointerReleased += (_, _) => Side.Toggle(WorkplacePanelTab.Context);
         LogButton.Click += (_, _) => OpenLog();
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);

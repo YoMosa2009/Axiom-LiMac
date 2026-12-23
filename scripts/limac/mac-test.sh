@@ -310,10 +310,10 @@ page persona
 wait 900
 shot $OUT/9-persona.png
 page chat
-theme light
+theme nord
 wait 700
 shot $OUT/10-light.png
-theme dark
+theme axiom-dark
 settings General
 background look
 background on
