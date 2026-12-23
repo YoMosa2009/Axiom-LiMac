@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the Mac app and tries it on a Mac that belongs to nobody, such as GitHub's: tests, signature, chat with the fake
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
+# computer: Computer Use with a window of its own, Chrome and Safari;
 # PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
 # app: the app itself; details: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy;
 # dmg: the disk image, made here, or with VERSION from that published test build, whose image is then left in the results.
@@ -61,6 +62,22 @@ find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /de
 open "$APP" & sleep 25; screencapture -x "$OUT/2-started.png"
 if pgrep -fl "Axiom.app/Contents/MacOS/Axiom"; then echo "PASS it runs"; else echo "FAIL it does not run"; fi
 pkill -x Axiom; exit 0
+fi
+if [ "$PART" = computer ]; then # Computer Use with real programs, as far as this Mac's permissions go.
+dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
+TESTS=$(ls "$PWD"/Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1); WORK=$(mktemp -d)
+swiftc -o "$WORK/toolkit-window" scripts/limac/toolkit-window.swift || exit 1
+one() { # name class seconds
+  (sleep "$3"; screencapture -x "$OUT/$1.png") &
+  limit 200 dotnet "$TESTS" -class "$2" -showLiveOutput > "$OUT/$1.txt" 2>&1; CODE=$?; wait $!
+  echo "== $1: exit $CODE"; grep -E "OUTPUT|FAIL|Total:|Failure|Expected|Actual" "$OUT/$1.txt" | cut -c1-600
+}
+AXIOM_TOOLKIT="$WORK/toolkit-window mac" one mac RealToolkitTests 7
+printf '#!/bin/sh\nexec "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check --use-mock-keychain --user-data-dir="%s/profile" "$@"\n' "$WORK" > "$WORK/chrome"
+printf '#!/bin/sh\nopen -a Safari "$@"; sleep 300\n' > "$WORK/safari"; chmod +x "$WORK/chrome" "$WORK/safari"
+AXIOM_REAL_BROWSER="$WORK/chrome" one chrome RealBrowserTests 20
+AXIOM_REAL_BROWSER="$WORK/safari" one safari RealBrowserTests 20; pkill -x Safari
+exit 0
 fi
 case $PART in sandbox | tests* | app | details) # tests-Class or tests-Class.Method: only that; tests-not-Name: all but that one
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }

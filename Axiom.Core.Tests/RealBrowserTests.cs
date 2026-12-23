@@ -134,7 +134,7 @@ public class RealBrowserTests(ITestOutputHelper output)
         {
             desktop.Finish();
             Axiom.Core.ComputerUse.X11.AccessibilitySwitch.AtExit();
-            browser.Kill(entireProcessTree: true);
+            Malx_AI.ProcessTree.Kill(browser);
             server.Stop();
         }
     }

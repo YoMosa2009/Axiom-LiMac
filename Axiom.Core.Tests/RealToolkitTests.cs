@@ -34,6 +34,8 @@ public class RealToolkitTests(ITestOutputHelper output)
                 controls = window == null ? [] : desktop.Controls(window);
             }
             output.WriteLine($"{desktop.Status} {window}");
+            if (desktop.IsMac)
+                output.WriteLine($"Permissions: {desktop.Prepare() ?? "given"}. Windows: " + string.Join("; ", desktop.Windows()));
             foreach (ScreenControl control in controls)
                 output.WriteLine(control.ToString());
             Assert.NotNull(window);
