@@ -163,7 +163,7 @@ internal sealed class ScreenshotViewerWindow : Window
         else
         {
             window.WindowStartupLocation = WindowStartupLocation.Manual;
-            window.Position = owner.Position;
+            window.Position = owner.PointToScreen(default); // Below the title bar, which is not part of the client size.
             window.Width = owner.ClientSize.Width;
             window.Height = owner.ClientSize.Height;
         }

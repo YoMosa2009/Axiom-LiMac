@@ -19,6 +19,8 @@ public sealed partial class FeedbackWindow : Window
     private readonly ILinkOpener _links = null!;
     private CancellationTokenSource? _sending;
 
+    private const int TitleBar = 32; // Comes on top of the height of the window.
+
     public FeedbackWindow() => InitializeComponent();
 
     internal FeedbackWindow(FeedbackContext context, ILinkOpener links) : this()
@@ -44,7 +46,21 @@ public sealed partial class FeedbackWindow : Window
         IssueButton.Click += (_, _) => OpenIssue();
         CancelButton.Click += (_, _) => Close();
         Closed += (_, _) => _sending?.Cancel();
-        Opened += (_, _) => MessageInput.Focus();
+        Opened += (_, _) =>
+        {
+            // On a small screen the form scrolls, so that the buttons are always in sight.
+            if (Screens.ScreenFromWindow(this) is { } screen)
+                MaxHeight = screen.WorkingArea.Height / screen.Scaling - TitleBar;
+            MessageInput.Focus();
+        };
+        SizeChanged += (_, _) =>
+        {
+            if (Screens.ScreenFromWindow(this) is not { } screen)
+                return;
+            int below = Position.Y + (int)((Bounds.Height + TitleBar) * screen.Scaling) - screen.WorkingArea.Bottom;
+            if (below > 0)
+                Position = Position.WithY(Math.Max(screen.WorkingArea.Y, Position.Y - below));
+        };
     }
 
     private FeedbackSubmission Submission => new(

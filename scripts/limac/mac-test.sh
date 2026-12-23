@@ -566,7 +566,6 @@ wait 800
 type MessageInput The sidebar flickers when I scroll. My key is sk-or-v1-$(printf 0123456789abcdef%.0s 1 2)
 answer See exactly what will be sent
 wait 500
-read PreviewBox
 shot $OUT/58-feedback.png
 answer Cancel
 wait 500
