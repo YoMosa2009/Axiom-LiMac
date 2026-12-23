@@ -73,7 +73,9 @@ public sealed partial class MainWindow : Window
         session.Engine.Notice += text => Dispatcher.UIThread.Post(() => ShowNotice(text));
         session.Engine.ConfirmWrite = question => Dispatcher.UIThread.InvokeAsync(() => PromptWindow.AllowAsync(this, "Allow this action?", question));
         _activityTimer.Tick += (_, _) => UpdateActivity();
-        session.Engine.Compacting += active => Dispatcher.UIThread.Post(() => CompactionStatus.IsVisible = active);
+        void ShowCompacting(bool active) => Dispatcher.UIThread.Post(() => CompactionStatus.IsVisible = active);
+        session.Engine.Compacting += ShowCompacting;
+        session.Local.Compacting += ShowCompacting;
         _speedTimer.Tick += (_, _) => UpdateSpeed();
         session.Engine.Speed.LiveChanged += () => Dispatcher.UIThread.Post(UpdateSpeed);
         RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
@@ -220,6 +222,13 @@ public sealed partial class MainWindow : Window
     /// <summary>Ends a running reply, saves the chat and closes the app, so that the new version can take its place.</summary>
     private async Task CloseForUpdateAsync()
     {
+        // Whatever hangs, the updater must not wait for ever, as on Windows.
+        new Thread(() =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(30));
+            NativeDecodeForensics.MarkCleanShutdown();
+            Environment.Exit(0);
+        }) { IsBackground = true, Name = "Axiom update shutdown watchdog" }.Start();
         _reply?.Cancel();
         for (int i = 0; i < 100 && _reply != null; i++)
             await Task.Delay(50);
@@ -633,6 +642,19 @@ public sealed partial class MainWindow : Window
 
     private readonly DispatcherTimer _speedTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
+    /// <summary>Local models only, and only once compaction is getting close, as on Windows.</summary>
+    private void ShowCompactionMeter(bool local, int used, int window)
+    {
+        (_, int limit, double threshold, string health) = _session.Engine.Compaction.ComputeContextHealth(used, window, _session.Local.ModelName);
+        double percent = Math.Clamp(used * 100d / limit, 0, 100);
+        CompactionMeter.IsVisible = local && _session.Engine.CompactionEnabled && percent >= 50;
+        CompactionBar.Value = percent;
+        CompactionLabel.Text = $"Compaction: {health} - {percent:F0}%";
+        CompactionBar[!ProgressBar.ForegroundProperty] = this.GetResourceObservable(percent >= 60 ? "PrimaryAccentBrush" : "SuccessBrush").ToBinding();
+        CompactionLabel[!TextBlock.ForegroundProperty] = this.GetResourceObservable(percent >= 60 ? "PrimaryAccentBrush" : "MutedTextBrush").ToBinding();
+        ToolTip.SetTip(CompactionMeter, $"Using {used:N0} of {limit:N0} effective tokens. Compaction triggers at {threshold * 100 / limit:F0}%.");
+    }
+
     private void UpdateContextMeter()
     {
         CloudChatEngine engine = _session.Engine;
@@ -655,6 +677,8 @@ public sealed partial class MainWindow : Window
         ContextBar[!ProgressBar.ForegroundProperty] = this.GetResourceObservable(level).ToBinding();
         ContextLabel[!TextBlock.ForegroundProperty] = this.GetResourceObservable(percent >= 75 ? level : "MutedTextBrush").ToBinding();
         ToolTip.SetTip(ContextBar, percent >= 90 ? "Warning: model may begin losing earlier context." : percent >= 75 ? "High context usage." : null);
+
+        ShowCompactionMeter(local, used, window);
 
         int rounded = (int)Math.Round(percent);
         ContextNotice.IsVisible = !local && rounded >= 80;

@@ -19,6 +19,8 @@ public sealed class SettingsStore(string databaseFile, ISecretStore secrets)
     public const string SelectedModelSetting = "openrouter_model_id";
     public const string CustomEndpointUrlSetting = "custom_endpoint_base_url";
     public const string CustomEndpointModelSetting = "custom_endpoint_model_id";
+    public const string CustomEndpointWindowSetting = "custom_endpoint_context_window";
+    public const string CustomEndpointVisionSetting = "custom_endpoint_supports_vision";
     public const string SidebarHiddenSetting = "port_sidebar_hidden";
 
     public ISecretStore Secrets => secrets;

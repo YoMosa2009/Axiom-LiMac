@@ -128,9 +128,12 @@ public sealed partial class AppSession
     {
         Settings.Set(SettingsStore.CustomEndpointUrlSetting, url.Trim());
         Settings.Set(SettingsStore.CustomEndpointModelSetting, model.Trim());
+        KeepServerFacts(known: false);
         ApplyCustomEndpoint(key.Trim());
         Task kept = KeepAsync(SettingsStore.CustomEndpointKeyName, ServerKey);
         bool works = Cloud.HasValidCustomEndpoint && await Cloud.TestCustomEndpointConnectionAsync();
+        if (works)
+            KeepServerFacts(known: true);
         if (works && !Cloud.HasValidCloudCredential)
             SelectModel(OpenRouterChatService.CustomEndpointModelId);
         else if (!Cloud.HasValidCustomEndpoint && Cloud.IsCustomEndpointModel(Engine.ModelId))
@@ -176,5 +179,14 @@ public sealed partial class AppSession
     });
 
     private void ApplyCustomEndpoint(string key) =>
-        Cloud.SetCustomEndpoint(Settings.Get(SettingsStore.CustomEndpointUrlSetting), ServerKey = key, Settings.Get(SettingsStore.CustomEndpointModelSetting));
+        Cloud.SetCustomEndpoint(Settings.Get(SettingsStore.CustomEndpointUrlSetting), ServerKey = key, Settings.Get(SettingsStore.CustomEndpointModelSetting),
+            int.TryParse(Settings.Get(SettingsStore.CustomEndpointWindowSetting), out int window) ? window : null,
+            Settings.Get(SettingsStore.CustomEndpointVisionSetting) switch { "1" => true, "0" => false, _ => null });
+
+    /// <summary>What the server said about its model, so that the next start knows it before the first message. A window it did not state is not kept.</summary>
+    private void KeepServerFacts(bool known)
+    {
+        Settings.Set(SettingsStore.CustomEndpointWindowSetting, known && Cloud.CustomEndpointContextWindowIsAdvertised ? Cloud.CustomEndpointResolvedContextWindowTokens.ToString() : string.Empty);
+        Settings.Set(SettingsStore.CustomEndpointVisionSetting, !known ? string.Empty : Cloud.CustomEndpointResolvedSupportsImageInput ? "1" : "0");
+    }
 }

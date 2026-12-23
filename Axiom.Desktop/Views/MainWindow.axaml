@@ -106,6 +106,10 @@
               <TextBlock x:Name="SpeedTitle" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource DarkSecondaryBrush}" />
               <TextBlock x:Name="SpeedValue" Margin="8,0,0,0" FontSize="10" HorizontalAlignment="Right" Foreground="{DynamicResource MutedTextBrush}" />
             </DockPanel>
+            <StackPanel x:Name="CompactionMeter" IsVisible="False" Orientation="Horizontal">
+              <ProgressBar x:Name="CompactionBar" Width="44" Height="4" MinWidth="44" MinHeight="4" CornerRadius="2" Maximum="100" VerticalAlignment="Center" Background="{DynamicResource NotebookBorderBrush}" />
+              <TextBlock x:Name="CompactionLabel" Margin="7,0,0,0" FontSize="10" VerticalAlignment="Center" />
+            </StackPanel>
             <TextBlock x:Name="CompactionStatus" IsVisible="False" Text="Optimizing context..." FontSize="9" Foreground="{DynamicResource MutedTextBrush}" />
           </StackPanel>
         </StackPanel>
