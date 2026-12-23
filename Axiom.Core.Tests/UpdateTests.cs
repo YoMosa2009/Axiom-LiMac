@@ -24,6 +24,7 @@ public sealed class UpdateTests
     private static readonly object[] Everything =
     [
         Asset("Axiom-v1.19.0-win-x64-clean.zip"), Asset("AxiomSetup-1.19.0.exe"), Asset("Axiom-v1.19.0-delta-from-v1.18.0.axdelta"),
+        Asset("Axiom-Setup-v1.19.0-linux-x64.run"), Asset("Axiom-Setup-v1.19.0-linux-musl-x64.run"), Asset("Axiom-Setup-v1.19.0-osx-arm64.dmg"),
         Asset("Axiom-v1.19.0-linux-x64.tar.gz"), Asset("Axiom-v1.19.0-linux-x64-delta-from-v1.18.0.axdelta"),
         Asset("Axiom-v1.19.0-linux-musl-x64.tar.gz"), Asset("Axiom-v1.19.0-linux-musl-x64-delta-from-v1.18.0.axdelta"),
         Asset("Axiom-v1.19.0-osx-arm64.tar.gz"), Asset("Axiom-v1.19.0-osx-arm64-delta-from-v1.18.0.axdelta"),
