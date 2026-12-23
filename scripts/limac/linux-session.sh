@@ -491,6 +491,13 @@ computer_run() { # Computer Use against a window of its own, through the desktop
     case $TYPE in *OpenGL*) report PASS computer/graphics "$TYPE" ;;
     *) report FAIL computer/graphics "${TYPE:-unknown}: KWin shares no screen without OpenGL compositing; devices: $(ls /dev/dri 2> /dev/null | tr '\n' ' ')" ;; esac
   fi
+  if [ "$PART" = gnome ]; then # Two windows, and where the shell's accessibility tree puts them.
+    mkdir -p "$LIVE/one" "$LIVE/two"
+    python3 "$HERE/linux-computer.py" window "$LIVE/one" > /dev/null 2>&1 & ONE=$!; sleep 3
+    python3 "$HERE/linux-computer.py" window "$LIVE/two" > /dev/null 2>&1 & TWO=$!; sleep 4
+    timeout 40 python3 "$HERE/linux-computer.py" places "$LIVE/places.txt" > "$LIVE/places-log.txt" 2>&1
+    kill $ONE $TWO; sleep 1
+  fi
   AXIOM_LIVE_OUT=$LIVE AXIOM_LIVE_HELPER=$HERE/linux-computer.py \
     sh "$HERE/portal-test.sh" share > "$LIVE/share.txt" 2>&1; CODE=$?
   [ -s "$LIVE/checks.txt" ] && sed 's/^\([A-Z]*\) /\1 computer\//' "$LIVE/checks.txt" | tee -a "$OUT/report.txt"

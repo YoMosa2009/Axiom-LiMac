@@ -4,6 +4,7 @@
   dialog wait|accept|cancel DIR
                              GNOME: the portal's dialog, found and answered through its accessibility tree
   stop gnome|kde             ends the screen sharing with the desktop's own control, as its user would
+  places FILE                GNOME: where the shell says its windows are
   png RAW WIDTH HEIGHT FILE  a picture as Axiom got it (blue, green, red, alpha) as a PNG"""
 import json, os, sys, time
 
@@ -266,13 +267,44 @@ def shell(what, target=None):
         raise SystemExit(1)
 
 
+def places(target):
+    """Where GNOME Shell's accessibility tree puts the windows, beside where they really are (the shell's own answer)."""
+    from gi.repository import Gio, GLib
+    Atspi = atspi()
+    desktop = Atspi.get_desktop(0)
+
+    def area(node, kind):
+        try:
+            box = Atspi.Component.get_extents(node, kind)
+            return f"{box.x},{box.y} {box.width}x{box.height}"
+        except Exception as error:
+            return f"none ({str(error)[:40]})"
+
+    real = """JSON.stringify(global.get_window_actors().map(a => { const f = a.meta_window.get_frame_rect(), b = a.meta_window.get_buffer_rect();
+        return [a.meta_window.title, a.meta_window.get_pid(), [f.x, f.y, f.width, f.height], [b.x, b.y, b.width, b.height], a.meta_window.has_focus()]; }))"""
+    with open(target, "w", encoding="utf-8") as file:
+        ok, said = Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval",
+                                                                   GLib.Variant("(s)", (real,)), None, Gio.DBusCallFlags.NONE, 10000, None).unpack()
+        file.write(f"really: {ok} {said}\n")
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app is None:
+                continue
+            shell_itself = app.get_name() == "gnome-shell"
+            file.write(f"== {app.get_name()}\n")
+            for node, depth in walk(app):
+                if shell_itself or depth < 3:
+                    role, label, flags, _ = describe(Atspi, node)
+                    file.write(f"{'  ' * depth}{role} '{label}' {','.join(flags)} screen {area(node, Atspi.CoordType.SCREEN)} window {area(node, Atspi.CoordType.WINDOW)}\n")
+
+
 def png(raw, width, height, target):
     from PIL import Image
     Image.frombytes("RGBA", (int(width), int(height)), open(raw, "rb").read(), "raw", "BGRA").convert("RGB").save(target)
 
 
 what, args = sys.argv[1], sys.argv[2:]
-if what in ("window", "dialog", "stop", "shell", "png"):
+if what in ("window", "dialog", "stop", "shell", "places", "png"):
     globals()[what](*args)
 else:
     raise SystemExit(__doc__)
