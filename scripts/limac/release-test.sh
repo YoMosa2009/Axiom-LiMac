@@ -29,6 +29,8 @@ sums "$APP" > before
 find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "01c3;${Q#*;}" "$F"; done' _ {} +
 while [ "$(date +%s)" -lt $WAIT ]; do sleep 1; done
 open "$APP" & sleep 25; screencapture -x "$OUT/1-started.png"; ps -axo pid,command | grep "[A]xiom.app/Contents/MacOS/Axiom" || echo "NOT RUNNING"
+# A test machine sends no diagnostics: off before a version with a server address starts.
+sqlite3 "$HOME/Library/Application Support/Axiom/axiom_data.db" "INSERT INTO Settings (SettingKey, SettingValue) VALUES ('diagnostics_enabled', 'false') ON CONFLICT (SettingKey) DO UPDATE SET SettingValue = 'false'" && echo "diagnostics off"
 if [ -n "$NEXT" ]; then
   pick() { osascript - "$1" "$2" "$3" <<'END'
 property seen : ""
