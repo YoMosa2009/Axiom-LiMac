@@ -18,12 +18,14 @@ public sealed class ConnectorTests : IDisposable
     private static readonly string AccessToken = "made-up-access-" + new string('a', 3000);
     private readonly FakeServices _fake = new();
     private readonly KeyStore _secrets = new();
+    private readonly System.Collections.Concurrent.ConcurrentBag<string> _opened = [];
 
     public ConnectorTests()
     {
         McpHttp.TestServer = _fake.Url;
         McpHttp.OpenBrowser = url => _ = Task.Run(async () =>
         {
+            _opened.Add(url);
             // The browser: follow the sign-in page's redirect back to the app.
             using var browser = new HttpClient(McpHttp.CreateHandler());
             await browser.GetAsync(url);
@@ -91,6 +93,44 @@ public sealed class ConnectorTests : IDisposable
         Assert.Equal(TodoistOAuthService.RedirectUri, _fake.RedirectUri);
         Assert.True(await store.Pending);
         Assert.Equal(2, NewService(out _).GetConnectedConnectors().Count);
+    }
+
+    /// <summary>What the three services are asked: the right page, the app's own name, the same rights as on Windows and the way back.</summary>
+    [Fact]
+    public async Task EachSignInAsksTheRightPageWithTheAppsNameAndItsRights()
+    {
+        McpConnectorService service = NewService(out McpSecureStore store);
+        static Dictionary<string, string> Fields(string query) => query.TrimStart('?').Split('&').Select(part => part.Split('=', 2))
+            .ToDictionary(part => part[0], part => Uri.UnescapeDataString(part[1].Replace('+', ' ')));
+        static string Name(string variable) => "made-up-" + variable.Length;
+
+        await service.ConnectGoogleAccountAsync(default);
+        var google = new Uri(Assert.Single(_opened));
+        Assert.Equal("https://accounts.google.com/o/oauth2/v2/auth", google.GetLeftPart(UriPartial.Path));
+        Dictionary<string, string> asked = Fields(google.Query), traded = Fields(_fake.Bodies["/oauth2.googleapis.com/token"]);
+        Assert.Equal(Name("AXIOM_GOOGLE_OAUTH_CLIENT_ID"), asked["client_id"]);
+        Assert.Equal("openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive", asked["scope"]);
+        Assert.Matches(@"^http://127\.0\.0\.1:\d+/oauth2/callback/$", asked["redirect_uri"]);
+        Assert.Equal((asked["client_id"], asked["redirect_uri"], Name("AXIOM_GOOGLE_OAUTH_CLIENT_SECRET"), "made-up-code"),
+            (traded["client_id"], traded["redirect_uri"], traded["client_secret"], traded["code"]));
+        // The secret goes to Google's token address only, never through the browser.
+        Assert.DoesNotContain(Name("AXIOM_GOOGLE_OAUTH_CLIENT_SECRET") + "&", google.Query + "&");
+        _opened.Clear();
+
+        await service.ConnectTodoistAsync(default);
+        var todoist = new Uri(Assert.Single(_opened));
+        Assert.Equal("https://app.todoist.com/oauth/authorize", todoist.GetLeftPart(UriPartial.Path));
+        (asked, traded) = (Fields(todoist.Query), Fields(_fake.Bodies["/api.todoist.com/oauth/access_token"]));
+        Assert.Equal((Name("AXIOM_TODOIST_CLIENT_ID"), "data:read_write,data:delete,project:delete", "http://127.0.0.1:17466/oauth2/callback/"),
+            (asked["client_id"], asked["scope"], asked["redirect_uri"]));
+        Assert.Equal((asked["client_id"], Name("AXIOM_TODOIST_CLIENT_SECRET"), "made-up-code"), (traded["client_id"], traded["client_secret"], traded["code"]));
+        _opened.Clear();
+
+        await service.ConnectGitHubAsync(default, new ListProgress());
+        asked = Fields(_fake.Bodies["/github.com/login/device/code"]);
+        Assert.Equal((Name("AXIOM_GITHUB_OAUTH_CLIENT_ID"), "repo read:user user:email read:org gist workflow project"), (asked["client_id"], asked["scope"]));
+        Assert.All(_opened, page => Assert.StartsWith("https://github.com/login/device", page));
+        Assert.True(await store.Pending);
     }
 
     [Theory]
@@ -202,6 +242,7 @@ public sealed class ConnectorTests : IDisposable
         public string RedirectUri { get; private set; } = string.Empty;
         public string AuthorizeQuery { get; private set; } = string.Empty;
         public int Sent { get; private set; }
+        public System.Collections.Concurrent.ConcurrentDictionary<string, string> Bodies { get; } = [];
 
         private async Task ServeAsync()
         {
@@ -225,6 +266,8 @@ public sealed class ConnectorTests : IDisposable
                 context.Response.Close();
                 return;
             }
+            using (var sent = new StreamReader(context.Request.InputStream))
+                Bodies[path] = sent.ReadToEnd();
             object body = path switch
             {
                 "/oauth2.googleapis.com/token" => new { access_token = AccessToken, refresh_token = "made-up-refresh", expires_in = 3600 },
