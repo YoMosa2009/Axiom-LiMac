@@ -101,7 +101,7 @@ internal sealed class LiveBrowserSession(IDesktop desktop)
     }
 
     /// <summary>
-    /// Chromium on Linux lets no program set a field's text, so it is typed: only while the browser is in front and that
+    /// Chromium on Linux and Safari let no program set a field's text, so it is typed: only while the browser is in front and that
     /// very field says it has the keyboard, with every check that Computer Use makes. Null when the field then holds the text.
     /// </summary>
     private async Task<string?> TypeIntoAsync(Snapshot page, ScreenControl field, string text, CancellationToken token)
@@ -121,8 +121,6 @@ internal sealed class LiveBrowserSession(IDesktop desktop)
         }
 
         var input = new DesktopInput(desktop);
-        if (desktop.IsMac)
-            return "";
         if (!input.Activate(page.Window))
             return " Its window could not be brought to the front, so nothing was typed.";
         if (!desktop.FocusOn(field) || !await BecomesAsync(now => now.Focused).ConfigureAwait(false) || desktop.FrontWindow()?.Id != page.Window)

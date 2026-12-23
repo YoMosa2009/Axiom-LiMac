@@ -83,17 +83,43 @@ internal sealed unsafe class MacAccessibility : IDisposable
             : Copy(_application, "AXFocusedWindow") is var focused && focused != 0 ? focused : windows.FirstOrDefault();
     }
 
+    private static nint Boolean(bool value) => System.Runtime.InteropServices.Marshal.ReadIntPtr(System.Runtime.InteropServices.NativeLibrary.GetExport(
+        System.Runtime.InteropServices.NativeLibrary.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"), value ? "kCFBooleanTrue" : "kCFBooleanFalse"));
+
+    private static bool Set(nint element, string attribute, bool value)
+    {
+        if (element == 0)
+            return false;
+        nint name = Text(attribute);
+        try { return AXUIElementSetAttributeValue(element, name, Boolean(value)) == 0; }
+        finally { CFRelease(name); }
+    }
+
+    public bool IsFront => Bool(_application, "AXFrontmost") == true;
+
+    /// <summary>Asks for the program to come to the front. Since macOS 14 a program in the background may not do that itself.</summary>
+    public void BringToFront() => Set(_application, "AXFrontmost", true);
+
+    /// <summary>
+    /// Chrome, its relatives and Electron programs show what is in their pages only to a program that says it reads the
+    /// screen. True when this changed that.
+    /// </summary>
+    public bool ShowPages(bool show)
+    {
+        bool changed = Bool(_application, "AXEnhancedUserInterface") != show && Set(_application, "AXEnhancedUserInterface", show);
+        return Set(_application, "AXManualAccessibility", show) || changed; // Electron's own name for it.
+    }
+
+    public bool FocusOn(ScreenControl control) => control.Handle is nint element && Set(element, "AXFocused", true);
+
     public void Raise(string title)
     {
         nint window = Window(title);
         if (window == 0)
             return;
-        nint no = System.Runtime.InteropServices.Marshal.ReadIntPtr(System.Runtime.InteropServices.NativeLibrary.GetExport(
-            System.Runtime.InteropServices.NativeLibrary.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"), "kCFBooleanFalse"));
-        nint minimized = Text("AXMinimized"), raise = Text("AXRaise");
-        AXUIElementSetAttributeValue(window, minimized, no);
+        nint raise = Text("AXRaise");
+        Set(window, "AXMinimized", false);
         AXUIElementPerformAction(window, raise);
-        CFRelease(minimized);
         CFRelease(raise);
     }
 

@@ -40,7 +40,9 @@ public class RealToolkitTests(ITestOutputHelper output)
                 output.WriteLine(control.ToString());
             Assert.NotNull(window);
             var input = new DesktopInput(desktop);
-            Assert.True(input.Activate(window.Id));
+            bool front = input.Activate(window.Id);
+            output.WriteLine($"front: {desktop.FrontWindow()}");
+            Assert.True(front);
             ScreenControl Named(string role, string name) => Assert.Single(controls, c => c.Role == role && c.Name == name && c.Showing);
             void Click(ScreenControl control) => input.Click(control.Bounds.X + control.Bounds.Width / 2, control.Bounds.Y + control.Bounds.Height / 2);
 

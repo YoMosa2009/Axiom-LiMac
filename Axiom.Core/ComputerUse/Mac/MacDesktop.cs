@@ -171,7 +171,7 @@ public sealed unsafe class MacDesktop : IDesktop
     [DllImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
     private static extern int AXUIElementCopyElementAtPosition(nint application, float x, float y, out nint element);
 
-    private static int FrontProcess()
+    private int FrontProcess()
     {
         nint element = 0, application = 0;
         // NSWorkspace only updates on the main run loop, so ask accessibility first.
@@ -188,6 +188,13 @@ public sealed unsafe class MacDesktop : IDesktop
             if (application != 0) CFRelease(application);
             if (system != 0) CFRelease(system);
             CFRelease(attribute);
+        }
+        // macOS does not always answer that. Then the programs with a window are asked, the frontmost window's first.
+        foreach (int owner in All(onScreenOnly: true).Where(w => w.Layer == 0 && w.Alpha > 0).Select(w => w.Window.ProcessId).Distinct().Take(8))
+        {
+            using MacAccessibility accessibility = new(owner);
+            if (accessibility.IsFront)
+                return owner;
         }
         nint pool = objc_autoreleasePoolPush();
         try
@@ -391,8 +398,11 @@ public sealed unsafe class MacDesktop : IDesktop
             objc_autoreleasePoolPop(pool);
         }
         using (MacAccessibility accessibility = new(window.ProcessId))
+        {
             accessibility.Raise(window.Title);
-        for (int attempt = 0; attempt < 16; attempt++)
+            accessibility.BringToFront();
+        }
+        for (int attempt = 0; attempt < 30; attempt++)
         {
             if (FrontProcess() == window.ProcessId)
                 return true;
@@ -416,8 +426,49 @@ public sealed unsafe class MacDesktop : IDesktop
         // The handles of the last reading stay valid until the next one.
         _last?.Dispose();
         _last = new MacAccessibility(window.ProcessId);
-        return _last.Controls(window.Title);
+        IReadOnlyList<ScreenControl> controls = _last.Controls(window.Title);
+        if (_shown.Contains(window.ProcessId) || controls.Any(control => control.Role == "Document") || !HoldsPages(ProgramPath(window.ProcessId)))
+            return controls;
+        _shown.Add(window.ProcessId);
+        if (!_last.ShowPages(true))
+            return controls;
+        if (!_atExit)
+        {
+            _atExit = true;
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => HidePages();
+        }
+        // It builds them now.
+        for (int attempt = 0; attempt < 10 && !controls.Any(control => control.Role == "Document"); attempt++)
+        {
+            Thread.Sleep(200);
+            controls = _last.Controls(window.Title);
+        }
+        return controls;
     }
+
+    // The programs that were asked to show their pages, which costs them some speed: asked back at the end.
+    private readonly HashSet<int> _shown = [];
+    private bool _atExit;
+
+    private void HidePages()
+    {
+        foreach (int process in _shown)
+        {
+            using MacAccessibility accessibility = new(process);
+            accessibility.ShowPages(false);
+        }
+        _shown.Clear();
+    }
+
+    /// <summary>Chrome, its relatives and Electron programs carry their engine as "Google Chrome Framework.framework" and such.</summary>
+    internal static bool HoldsPages(string program)
+    {
+        int bundle = program.IndexOf(".app/", StringComparison.Ordinal);
+        try { return bundle > 0 && Directory.EnumerateDirectories(program[..(bundle + 5)] + "Contents/Frameworks", "* Framework.framework").Any(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public bool FocusOn(ScreenControl control) => _last?.FocusOn(control) == true;
 
     public FocusKind Focus(DesktopWindow window)
     {
