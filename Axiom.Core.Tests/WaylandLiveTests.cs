@@ -531,13 +531,22 @@ public class WaylandLiveTests(ITestOutputHelper output)
             catch (TimeoutException ex)
             {
                 string now = $"{ex.Message}; listed: {string.Join("; ", _desktop.Windows().Select(w => w.Title))}; in front '{_desktop.FrontWindow()?.Title}'";
-                await Screenshot($"03-{name}-missing.png");
                 using (var atSpi = new AtSpi(DBusAddress.Session))
                 {
-                    var frames = atSpi.TopLevels(true) ?? [];
-                    string asked = string.Join("\n", frames) + "\n" + string.Join("\n", frames.Select(frame => (frame.App, frame.ProcessId)).Distinct()
-                        .Select(app => $"{app}: focus inside its windows {atSpi.HasFocusInside(app.ProcessId, true)?.ToString() ?? "unknown"}, at all {atSpi.HasFocusInside(app.ProcessId)?.ToString() ?? "unknown"}"));
-                    File.WriteAllText(Path.Combine(Out!, $"asked-{name}.txt"), asked + $"\nin front now: {_desktop.FrontWindow()}");
+                    var asked = new List<string>();
+                    void Ask(string when) => asked.Add($"{DateTime.UtcNow:HH:mm:ss.fff} {when}: " + string.Join("; ", (atSpi.TopLevels(true) ?? []).Select(frame => $"{frame.App} active {frame.Active}, {frame.Size}")));
+                    Ask("at first");
+                    foreach (int process in (atSpi.TopLevels(true) ?? []).Select(frame => frame.ProcessId).Distinct())
+                        asked.Add($"process {process}: focus inside its windows {atSpi.HasFocusInside(process, true)?.ToString() ?? "unknown"}");
+                    for (int second = 0; second < 4; second++, await Task.Delay(1000))
+                        Ask("after its contents were asked for");
+                    await Screenshot($"03-{name}-missing.png");
+                    for (int second = 0; second < 3; second++, await Task.Delay(1000))
+                        Ask("after a screenshot");
+                    await Python("tree", "gnome-shell", Path.Combine(Out!, "tree-shell.txt"));
+                    Ask("after another program read the shell");
+                    asked.Add($"in front now: {_desktop.FrontWindow()}");
+                    File.WriteAllLines(Path.Combine(Out!, $"asked-{name}.txt"), asked);
                 }
                 await Python("tree", kit == "web" ? "chrom" : "harbour", Path.Combine(Out!, $"tree-{name}.txt"));
                 await Run("kill", program.Id.ToString());
