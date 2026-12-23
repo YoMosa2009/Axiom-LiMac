@@ -531,23 +531,7 @@ public class WaylandLiveTests(ITestOutputHelper output)
             catch (TimeoutException ex)
             {
                 string now = $"{ex.Message}; listed: {string.Join("; ", _desktop.Windows().Select(w => w.Title))}; in front '{_desktop.FrontWindow()?.Title}'";
-                using (var atSpi = new AtSpi(DBusAddress.Session))
-                {
-                    var asked = new List<string>();
-                    void Ask(string when) => asked.Add($"{DateTime.UtcNow:HH:mm:ss.fff} {when}: " + string.Join("; ", (atSpi.TopLevels(true) ?? []).Select(frame => $"{frame.App} active {frame.Active}, {frame.Size}")));
-                    Ask("at first");
-                    foreach (int process in (atSpi.TopLevels(true) ?? []).Select(frame => frame.ProcessId).Distinct())
-                        asked.Add($"process {process}: focus inside its windows {atSpi.HasFocusInside(process, true)?.ToString() ?? "unknown"}");
-                    for (int second = 0; second < 4; second++, await Task.Delay(1000))
-                        Ask("after its contents were asked for");
-                    await Screenshot($"03-{name}-missing.png");
-                    for (int second = 0; second < 3; second++, await Task.Delay(1000))
-                        Ask("after a screenshot");
-                    await Python("tree", "gnome-shell", Path.Combine(Out!, "tree-shell.txt"));
-                    Ask("after another program read the shell");
-                    asked.Add($"in front now: {_desktop.FrontWindow()}");
-                    File.WriteAllLines(Path.Combine(Out!, $"asked-{name}.txt"), asked);
-                }
+                await Screenshot($"03-{name}-missing.png");
                 await Python("tree", kit == "web" ? "chrom" : "harbour", Path.Combine(Out!, $"tree-{name}.txt"));
                 await Run("kill", program.Id.ToString());
                 throw new InvalidOperationException(now + "; "
@@ -570,6 +554,8 @@ public class WaylandLiveTests(ITestOutputHelper output)
             await Task.Delay(1000);
             Check(name + "/clicked", File.Exists(notes) && File.ReadAllLines(notes).Length == 1 && State() == before,
                 $"clicked {x},{y} in a block of {count}; {where}; {refused ?? "sent"}; notes {(File.Exists(notes) ? File.ReadAllText(notes).Trim() : "none")}");
+            if (kit == "web" && !_plasma)
+                await Step("unlisted-over-web", () => UnlistedOverIt(input, notes));
             if (_plasma)
                 return; // KWin tells where every window is, so what shows of another one may be clicked, as on Windows.
             if (hisRight >= 0) // What shows of the first window lies under or beside this one.
@@ -586,6 +572,33 @@ public class WaylandLiveTests(ITestOutputHelper output)
                 program.Kill(true);
         }
         await Until(() => _desktop.FrontWindow()?.ProcessId == _harnessProcess, 10, "the first window did not come back to the front");
+    }
+
+    // A program that tells accessibility nothing comes in front of the browser: then nobody is in front, and nothing is sent.
+    private async Task UnlistedOverIt(DesktopInput input, string notes)
+    {
+        string script = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!)!, "toolkit-window.py"), its = Path.Combine(Out!, "kit-unlisted.txt");
+        using Process program = Start("env", ["GTK_A11Y=none", "python3", script, "gtk4", its]);
+        _ = program.StandardOutput.ReadToEndAsync();
+        _ = program.StandardError.ReadToEndAsync();
+        try
+        {
+            await Task.Delay(6000);
+            await Screenshot("03-unlisted-over-web.png");
+            Check("unlisted-over-web/nobody-in-front", !program.HasExited && _desktop.FrontWindow() == null && !_desktop.Windows().Any(w => w.Title == "Harbour gtk4"),
+                $"running {!program.HasExited}; in front '{_desktop.FrontWindow()?.Title}'; listed: {string.Join("; ", _desktop.Windows().Select(w => w.Title))}");
+            string? refused = null;
+            try { await input.TypeAsync("zz", CancellationToken.None); }
+            catch (ComputerUseRefusedException ex) { refused = ex.Message; }
+            Check("unlisted-over-web/typing-refused", refused != null, refused ?? "typing was not refused");
+        }
+        finally
+        {
+            program.Kill();
+            await Task.Delay(1500);
+        }
+        Check("unlisted-over-web/closed", _desktop.FrontWindow()?.Title.StartsWith("Harbour web", StringComparison.Ordinal) == true && File.ReadAllLines(notes).Length == 1,
+            $"in front '{_desktop.FrontWindow()?.Title}'");
     }
 
     /// <summary>The middle of the largest connected area of a colour.</summary>

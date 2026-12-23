@@ -143,11 +143,31 @@ internal sealed class AtSpiWindows : IWaylandWindows
             }
         }
         var active = described.Where(found => found.Frame.Active && found.Frame.Showing && !IsShell(found.Window)).ToList();
+        if (active.Count == 0 && gnome != null)
+            return Silent(described, read);
         // Two windows that both claim to be active: one of them is wrong, and which is not known.
         if (active.Count != 1)
             return null;
         // On GNOME a window's claim alone is not enough: something in it must have the keyboard.
         return gnome == null || _focusInside(active[0].Frame.ProcessId, true) == true ? active[0].Window : null;
+    }
+
+    /// <summary>
+    /// The window in front on GNOME when none says that it is active. Chromium, and the programs made with it, says so only
+    /// after the keyboard has left its window and come back. Two other signs have to agree then: the keyboard is inside this
+    /// program and no other one, and its only window is the topmost that the shell draws.
+    /// </summary>
+    private DesktopWindow? Silent(IEnumerable<(AtSpi.TopLevel Frame, DesktopWindow Window)> described, IReadOnlyList<AtSpi.TopLevel> frames)
+    {
+        if (!_raises() || frames.FirstOrDefault(frame => WindowNames.IsShell(frame.App)) is not { } shell || _stage(shell.ProcessId) is not { } stage)
+            return null;
+        var showing = described.Where(found => found.Frame.Showing && !IsShell(found.Window)).ToList();
+        var top = showing.Where(found => FrontPlace.Find(found.Window, found.Frame, frames, stage) is { OnTop: true }).ToList();
+        if (top.Count != 1 || showing.Count(found => found.Frame.ProcessId == top[0].Frame.ProcessId) != 1)
+            return null;
+        // Every program is asked: one that does not answer could be the one that has the keyboard.
+        return showing.Select(found => found.Frame.ProcessId).Distinct().All(process => _focusInside(process, true) == (process == top[0].Frame.ProcessId))
+            ? top[0].Window : null;
     }
 
     // Moving the pointer asks for every step, so an answer is good for a moment.

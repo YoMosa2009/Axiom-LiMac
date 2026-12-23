@@ -19,6 +19,37 @@ public class FrontPlaceTests
     private static FrontPlace? Place(AtSpi.TopLevel mine, AtSpi.TopLevel[] others, params AtSpi.StagePart[] windows)
         => FrontPlace.Find(new DesktopWindow(1, mine.Title, "app", mine.ProcessId, default), mine, [mine, .. others], [Desk, .. windows, Bar]);
 
+    /// <summary>Chromium at first does not say that its window is active.</summary>
+    /// <param name="keyboard">The program with the keyboard; 0: none says so.</param>
+    [Theory]
+    [InlineData(Other, "Page")]
+    [InlineData(0, null)]
+    [InlineData(Editor, null)] // The keyboard is in one window and another is on top.
+    [InlineData(Other, null, "unlisted")] // A program that says nothing about itself lies over it and may have the keyboard.
+    [InlineData(Other, null, "both")] // Two programs say they have the keyboard.
+    [InlineData(Other, null, "no answer")]
+    [InlineData(Other, null, "twin")] // Two windows of the size of the one on top.
+    [InlineData(Other, null, "second window")] // Which of its windows has the keyboard is not known.
+    [InlineData(Other, null, "not raised")] // A setting of GNOME: the window with the keyboard may lie below.
+    [InlineData(Other, null, "shell")]
+    public void AWindowThatDoesNotSayItIsActiveNeedsTwoOtherSigns(int keyboard, string? expected, string but = "")
+    {
+        List<AtSpi.TopLevel> frames = [Frame("Notes", Editor, 700, 500), Frame("Page", Other, 600, 400), Frame("Main stage", Shell, 99, 56)];
+        List<AtSpi.StagePart> stage = [Desk, Drawn(100, 100, 700, 500), Drawn(300, 200, 600, 400), Bar];
+        switch (but)
+        {
+            case "unlisted": stage.Insert(3, Drawn(350, 250, 500, 300)); break;
+            case "twin": frames.Add(Frame("Letter", 4_200_004, 600, 400)); break;
+            case "second window": frames.Add(Frame("Page 2", Other, 800, 300)); break;
+        }
+        var windows = new AtSpiWindows(() => frames, (process, _) => process == keyboard || but == "both" && process == Editor || but == "shell" && process == Shell ? true
+                : but == "no answer" && process == Editor ? null : false,
+            () => false, () => false, _ => stage, () => but != "not raised");
+        Assert.Equal(but == "shell" ? "Main stage" : expected, windows.Front()?.Title);
+        if (expected != null)
+            Assert.Equal((expected, null), (windows.At(600, 400)?.Title, windows.At(150, 150)?.Title));
+    }
+
     [Fact]
     public void AWindowIsFoundByItsSize()
     {

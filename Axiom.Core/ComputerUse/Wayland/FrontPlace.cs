@@ -22,6 +22,9 @@ internal sealed class FrontPlace
 
     public DesktopWindow Window { get; }
 
+    /// <summary>Whether no window at all is drawn above it.</summary>
+    public bool OnTop => !_stage.Skip(_index + 1).Any(part => part.Kind == AtSpi.StageKind.Window);
+
     private static bool Same((int Width, int Height) size, Area area) => Math.Abs(size.Width - area.Width) <= 1 && Math.Abs(size.Height - area.Height) <= 1;
 
     // GTK 4 leaves the shadow out of the size it tells.
