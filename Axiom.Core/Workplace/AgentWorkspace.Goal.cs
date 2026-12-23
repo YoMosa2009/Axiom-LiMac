@@ -18,6 +18,7 @@ internal sealed partial class AgentWorkspace
     public WorkplaceGoalState? Goal { get; private set; }
 
     /// <summary>The pause between two goal runs; short in tests.</summary>
+    internal bool GoalLoopRuns => _goalLoopRuns;
     internal TimeSpan GoalPause { get; set; } = TimeSpan.FromMilliseconds(1200);
 
     private void RestoreGoal(WorkplaceGoalState? saved)

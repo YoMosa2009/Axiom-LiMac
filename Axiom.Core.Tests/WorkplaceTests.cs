@@ -604,7 +604,7 @@ public sealed class WorkplaceTests
         Assert.False(await workplace.SendAsync("/goal something else"));
 
         await workplace.SendAsync("/goal pause");
-        await Until(() => !workplace.IsRunning && workplace.Goal!.RunsUsed == 1);
+        await Until(() => !workplace.IsRunning && !workplace.GoalLoopRuns && workplace.Goal!.RunsUsed == 1);
         Assert.Equal(WorkplaceGoalStatus.Paused, workplace.Goal!.Status);
         Assert.False(File.Exists(Path.Combine(_folder, "a.txt")));
 
