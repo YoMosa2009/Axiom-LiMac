@@ -2,8 +2,9 @@
 messages, authors, branch and tag names.   python scripts/limac/scan.py REV... [--not REV...] [--files PATH...]
 Prints the kind and the place, never the value. Words that belong only to this PC (machine names, addresses) are read
 from .cache/private-words.txt, one per line, which is never committed. Author addresses that Axiom's public history
-already shows are fine. Files that must stay on this PC count as a finding too. Ends with 1 when something was found."""
-import argparse, math, re, subprocess, sys
+already shows are fine. --allow FILE (JSON, outside git) names values that a package may hold, in Axiom.Core.dll only; in
+everything else, git above all, they are findings, whatever they look like. Files that must stay on this PC count as a finding too. Ends with 1 when something was found."""
+import argparse, json, math, re, subprocess, sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -13,7 +14,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument("revisions", nargs="*")
 parser.add_argument("--not", dest="known", nargs="*", default=[], help="already public: skipped")
 parser.add_argument("--files", nargs="*", default=[], help="also these files and folders, such as a build")
+parser.add_argument("--allow", type=Path)
 options = parser.parse_args()
+allowed = set(json.loads(options.allow.read_text(encoding="utf-8-sig")).values()) if options.allow else set()
 
 KINDS = {
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
@@ -40,6 +43,10 @@ words = Path(__file__).resolve().parents[2] / ".cache" / "private-words.txt"
 listed = [word.strip() for word in words.read_text(encoding="utf-8").splitlines() if word.strip()] if words.exists() else []
 if listed:
     kinds["word from the private list"] = re.compile("(?i)" + "|".join(map(re.escape, listed)))
+
+
+if allowed:
+    kinds["value for packages only"] = re.compile("|".join(map(re.escape, sorted(allowed))))
 
 
 def random_looking(text):
@@ -105,7 +112,7 @@ if __name__ == "__main__":
         for results in pool.map(look, everything(), chunksize=4):
             checked += 1
             for kind, value, place in results:
-                if value in public:
+                if value in public or value in allowed and re.search(r"[\\/]Axiom\.Core\.dll:\d+$", place):
                     continue
                 found[kind, value].add(place)
     for (kind, value), places in sorted(found.items(), key=lambda item: (item[0][0], sorted(item[1])[0])):

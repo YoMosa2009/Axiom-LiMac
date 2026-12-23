@@ -2,7 +2,8 @@
     python scripts/limac/package.py [--version 1.18.0.2] [--from 1.18.0.1] [--test] [linux-x64 linux-musl-x64 osx-arm64 osx-x64]
 --from needs the payload of that version, which its own run left in .out/payload. --test makes a copy that looks for its
 updates among the development repo's builds. --gateway-file names a text file, outside git, that holds the public address
-of the Axiom Cloud server and nothing else; without it the package has no Axiom Cloud sign-in. The Mac app is a plain folder in Apple's bundle layout and is signed here
+of the Axiom Cloud server and nothing else; without it the package has no Axiom Cloud sign-in. --connectors-file names a
+JSON file, outside git, with the app names that Google, GitHub and Todoist know Axiom by, as in the Windows release. The Mac app is a plain folder in Apple's bundle layout and is signed here
 too, so no Mac is needed to make it."""
 import argparse, hashlib, io, json, os, re, shutil, struct, subprocess, tarfile, urllib.request, zipfile
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ parser.add_argument("--from", dest="base")
 parser.add_argument("--test", action="store_true")
 parser.add_argument("--dev-script", action="store_true", help="for test runs only: the copy obeys AXIOM_DEV_SCRIPT")
 parser.add_argument("--gateway-file", type=Path)
+parser.add_argument("--connectors-file", type=Path)
 parser.add_argument("runtimes", nargs="*")
 OPTIONS = parser.parse_args()
 VERSION = OPTIONS.version
@@ -84,33 +86,64 @@ def publish(runtime):
 
 
 @contextmanager
-def gateway(path):
-    """The address is built in through the same git-ignored file as on Windows, which is there only while the build runs."""
-    built_in = ROOT / "Malx_AI" / "AxiomAccountBuiltIns.Generated.cs"
-    if built_in.exists():
-        raise SystemExit(f"{built_in.name} is left over; look at it and remove it first")
-    if path is None:
-        yield None
+def built_in(name, space, kind, values):
+    """Values reach the app through the same git-ignored file as on Windows, which is there only while the build runs."""
+    path = ROOT / "Malx_AI" / name
+    if path.exists():
+        raise SystemExit(f"{path.name} is left over; look at it and remove it first")
+    if not values:
+        yield
         return
+    if subprocess.run(["git", "check-ignore", "-q", str(path)], cwd=ROOT).returncode != 0:
+        raise SystemExit(f"git does not ignore {path.name}, so what it holds could be published")
+    try:
+        path.write_text(f"namespace {space}\n{{\n    internal static partial class {kind}\n    {{\n"
+                        + "".join(f'        static partial void TryGet{key}(ref string value) => value = "{value}";\n' for key, value in values.items())
+                        + "    }\n}\n", encoding="utf-8")
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def gateway_address(path):
+    if path is None:
+        return None
     address = path.read_text(encoding="utf-8-sig").strip()
     # The same rule as AxiomAccountClient.ParseEndpoint: https, no name, password or key in it, and it ends in /v1.
     if not re.fullmatch(r"https://[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?/v1/?", address):
         raise SystemExit("the gateway file must hold one https address that ends in /v1, and nothing else")
-    if subprocess.run(["git", "check-ignore", "-q", str(built_in)], cwd=ROOT).returncode != 0:
-        raise SystemExit(f"git does not ignore {built_in.name}, so the address could be published")
-    try:
-        built_in.write_text("namespace Malx_AI\n{\n    internal static partial class AxiomAccountBuiltIns\n    {\n"
-                            f'        static partial void TryGetManagedGatewayUrl(ref string value) => value = "{address}";\n    }}\n}}\n', encoding="utf-8")
-        yield address
-    finally:
-        built_in.unlink(missing_ok=True)
+    return address
 
 
-def check_gateway(payload, address):
+# Never GitHub's secret: its sign-in by device code does not need one (see Generate-McpOAuthBuiltIns.ps1).
+CONNECTORS = ("GoogleClientId", "GoogleClientSecret", "GitHubClientId", "TodoistClientId", "TodoistClientSecret")
+
+
+def connector_values(path):
+    if path is None:
+        return {}
+    values = json.loads(path.read_text(encoding="utf-8-sig"))
+    # Names only in the messages, never a value.
+    if not isinstance(values, dict) or not values or set(values) - set(CONNECTORS):
+        raise SystemExit("the connectors file must hold only: " + ", ".join(CONNECTORS))
+    for key, value in values.items():
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._-]{10,200}", value):
+            raise SystemExit(f"{key} in the connectors file does not look right")
+    for service in ("Google", "Todoist"):
+        if (service + "ClientId" in values) != (service + "ClientSecret" in values):
+            raise SystemExit(f"{service} needs both its values or none")
+    return values
+
+
+def check_built_in(payload, address, connectors):
     core = next(payload.rglob("Axiom.Core.dll")).read_bytes()
     if address and address.encode("utf-16-le") not in core:
         raise SystemExit("the package does not hold the gateway address")
+    for key, value in connectors.items():
+        if value.encode("utf-16-le") not in core:
+            raise SystemExit(f"the package does not hold {key}")
     print("  Axiom Cloud:", "address built in" if address else "not in this package", flush=True)
+    print("  Sign-in built in for:", ", ".join(key[:-8] for key in connectors if key.endswith("ClientId")) or "no connector", flush=True)
 
 
 def picture(size):
@@ -272,9 +305,9 @@ def describe(path):
     return f"{path.relative_to(ROOT).as_posix()}  {path.stat().st_size / 1e6:.1f} MB  sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}"
 
 
-def build(runtime, base, address):
+def build(runtime, base, address, connectors):
     payload = build_payload(runtime)
-    check_gateway(payload, address)
+    check_built_in(payload, address, connectors)
     lines = [describe(archive(OUT / f"Axiom-v{VERSION}-{runtime}.tar.gz", payload))]
     if base:
         path, changes = delta(base, runtime)
@@ -290,6 +323,8 @@ def build(runtime, base, address):
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    with gateway(OPTIONS.gateway_file) as address:
+    address, connectors = gateway_address(OPTIONS.gateway_file), connector_values(OPTIONS.connectors_file)
+    with (built_in("AxiomAccountBuiltIns.Generated.cs", "Malx_AI", "AxiomAccountBuiltIns", {"ManagedGatewayUrl": address} if address else {}),
+          built_in("Mcp/McpOAuthBuiltIns.Generated.cs", "Malx_AI.Mcp", "McpOAuthBuiltIns", connectors)):
         for name in OPTIONS.runtimes or ["linux-x64", "osx-arm64"]:
-            print(build(name, OPTIONS.base, address), flush=True)
+            print(build(name, OPTIONS.base, address, connectors), flush=True)
