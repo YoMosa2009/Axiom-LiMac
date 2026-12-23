@@ -3,7 +3,7 @@
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
 # computer: Computer Use with a window of its own, Chrome and Safari;
 # PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
-# app: the app itself; details: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy;
+# app: the app itself; details and more: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy;
 # dmg: the disk image, made here, or with VERSION from that published test build, whose image is then left in the results.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
@@ -100,7 +100,7 @@ grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its
 case $PART in app | details) ;; *) exit 0 ;; esac ;;
 esac
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script $RUNTIME > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
-case $PART in download | cloud | details) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
+case $PART in download | cloud | details | more) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
 cat "$OUT/packages.txt"
 
 TOP=$(mktemp -d); TOP=$(cd "$TOP" && pwd -P)
@@ -498,6 +498,102 @@ DATA=$TOP/long; mkdir "$DATA"
 echo "== a long chat with a local model"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/long.txt"; watch_until "$DATA" "wait -> 310" 150; sleep 2; grep "meter\|import\|FAILED\|wait" "$DATA/dev.log"
 cp -r "$DATA/logs" "$OUT/long-logs"
 
+fi
+if [ "$PART" = more ]; then
+# What the other parts leave out: the agent's own browser, its pictures and pens, speaking to it while it works, stopping
+# it, failures, the log, feedback, the tool line, a restart, and deleting everything.
+FEED=http://127.0.0.1:9/none
+DATA=$TOP/more; mkdir "$DATA"; WHERE=$TOP/project/more
+cat > "$TOP/more.txt" <<END
+wait 3000
+server http://127.0.0.1:18080/v1 llava-test test-key-not-real-123
+new
+new
+status
+websearch The ferry leaves at nine.
+web on
+send When does the ferry leave?
+wait 3000
+activity
+shot $OUT/50-activity.png
+idle
+web off
+page workplace
+wait 2000
+work folder $WHERE
+work send Make a counter page and try it.\nCALL write_file {"path":"index.html","content":"<!doctype html><title>Counter</title><style>body{font:28px sans-serif;margin:60px;background:#eef}button{font-size:26px;padding:12px 30px}</style><h1>Counter</h1><p id=n>0</p><button onclick=\"n.textContent=Number(n.textContent)+1\">Add one</button> <input placeholder=Name>\u000a"}\nCALL browser_control {"action":"open","url":"$WHERE/index.html"}\nCALL browser_control {"action":"click","target_id":"c1"}\nCALL browser_control {"action":"fill","target_id":"c2","text":"Ada"}\nCALL take_screenshot {}\nCALL browser_control {"action":"open","url":"/etc/passwd"}
+work until idle
+work cards
+shot $OUT/51-browser.png
+work viewer
+work draw
+shot $OUT/52-pens.png
+work undo
+work redo
+work done
+shot $OUT/53-marked.png
+work new
+work send LONG text please
+wait 1500
+work send Also mention the harbour.
+wait 700
+shot $OUT/54-during.png
+work until idle
+work cards
+work new
+work send LONG text please
+wait 1500
+work tap StopButton
+work until idle
+work cards
+shot $OUT/55-stopped.png
+work new
+work send Say FAIL now
+work until idle
+wait 800
+work cards
+shot $OUT/56-failure.png
+work tap LogButton
+wait 800
+shot $OUT/57-log.png
+work tap LogButton
+page chat
+settings General
+show General ProfilePath
+tap General FeedbackButton
+wait 800
+type MessageInput The sidebar flickers when I scroll. My key is sk-or-v1-$(printf 0123456789abcdef%.0s 1 2)
+answer See exactly what will be sent
+wait 500
+read PreviewBox
+shot $OUT/58-feedback.png
+answer Cancel
+wait 500
+settings close
+status
+wait 311
+END
+echo "== the rest, on a Mac"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/more.txt"; watch_until "$DATA" "wait -> 311" 200; sleep 2; cat "$DATA/dev.log"
+grep -q "wait -> 311" "$DATA/dev.log" || echo "FAIL the script stopped half-way"
+head -c 3000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/more-logs"
+
+pkill -f "$TOP/v1/Axiom.app"; sleep 3; mv "$DATA/dev.log" "$DATA/dev1.log"
+cat > "$TOP/again.txt" <<END
+wait 3000
+status
+page workplace
+wait 1500
+work list
+page chat
+settings General
+tap General ResetButton
+wait 800
+dialog
+answer Yes
+wait 312
+END
+echo "== after a restart, then reset"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/again.txt"; watch_until "$DATA" "wait -> 312" 40; sleep 6; cat "$DATA/dev.log" 2> /dev/null
+echo "still running: $(pgrep -f "$TOP/v1/Axiom.app" | wc -l)"; echo "left in the folder:"; find "$DATA" -type f | head -20
 fi
 if [ "$PART" = cloud ]; then
 # Everything here goes to the fake server on this machine. No real account, trial or payment.
