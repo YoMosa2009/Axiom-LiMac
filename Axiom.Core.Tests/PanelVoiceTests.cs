@@ -118,12 +118,12 @@ public class PanelVoiceTests
         await Until(() => panel.Voice.IsOn);
 
         await panel.Speak("Open the file");
-        Assert.Equal(panel.Shown, panel.Sent);
+        await Until(() => panel.Shown.SequenceEqual(panel.Sent));
         Assert.Equal(0, panel.Stops);
         Assert.Equal("", panel.Box);
 
         await panel.Speak("Stop.");
-        Assert.Equal(1, panel.Stops);
+        await Until(() => panel.Stops == 1); // Comes right after the text is shown.
         Assert.Single(panel.Sent);
         Assert.Equal(2, panel.Shown.Count);
     }
