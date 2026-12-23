@@ -2,7 +2,8 @@
 # Builds the Mac app and tries it on a Mac that belongs to nobody, such as GitHub's: tests, signature, chat with the fake
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
 # PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
-# app: the app itself; details: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy.
+# app: the app itself; details: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy;
+# dmg: the disk image, made here, or with VERSION from that published test build, whose image is then left in the results.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
@@ -31,6 +32,36 @@ MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small 
 # SECONDS COMMAND: macOS has no timeout command. In a session of its own, as a hang-up sent to the group would end GitHub's
 # runner with it (see ProcessTree.cs).
 limit() { perl -e 'use POSIX; POSIX::setsid(); alarm shift; exec @ARGV or die' "$@"; }
+
+if [ "$PART" = dmg ]; then
+WORK=$(cd "$(mktemp -d)" && pwd -P); APP=/Applications/Axiom.app
+if [ -n "$VERSION" ]; then
+  PAGE=https://github.com/YoMosa2009/Axiom-LiMac/releases
+  for R in osx-arm64 osx-x64; do
+    FILE=Axiom-v$VERSION-$R.tar.gz; curl -sSfL -o "$WORK/$FILE" "$PAGE/download/v$VERSION/$FILE" || continue
+    IS=$(shasum -a 256 "$WORK/$FILE" | cut -d' ' -f1); curl -sSfL "$PAGE/expanded_assets/v$VERSION" | grep -q "$IS" || { echo "FAIL $FILE differs from the page"; exit 1; }
+    sh scripts/limac/make-dmg.sh "$WORK/$FILE" "$OUT" || exit 1
+  done
+else
+  python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
+  VERSION=1.18.0.1; cp .out/Axiom-v1.18.0.1-osx-arm64.tar.gz "$WORK/"; sh scripts/limac/make-dmg.sh "$WORK/Axiom-v1.18.0.1-osx-arm64.tar.gz" "$WORK" || exit 1
+fi
+IMAGE=$(ls "$OUT"/Axiom-Setup-v"$VERSION"-osx-arm64.dmg "$WORK"/Axiom-Setup-v"$VERSION"-osx-arm64.dmg 2> /dev/null | head -1)
+# As from a browser: the mark goes from the image to the app. Finder shows the window; the copy is what dragging does.
+xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$IMAGE"
+open "$IMAGE"; n=0; while [ $n -lt 60 ] && [ ! -d /Volumes/Axiom/Axiom.app ]; do sleep 1; n=$((n + 1)); done
+ls -la /Volumes/Axiom; sleep 4; screencapture -x "$OUT/1-image.png"
+ditto /Volumes/Axiom/Axiom.app "$APP"; echo "mark: $(xattr -p com.apple.quarantine "$APP")"
+sums() { (cd "$1" && find . -type f -exec shasum -a 256 {} + | sort -k2; find . -type f -perm +111 | sort); }
+mkdir "$WORK/tar"; tar xzf "$WORK/Axiom-v$VERSION-osx-arm64.tar.gz" -C "$WORK/tar"; sums "$WORK/tar/Axiom.app" > "$WORK/a"; sums "$APP" > "$WORK/b"
+if [ -s "$WORK/a" ] && cmp "$WORK/a" "$WORK/b" && codesign --verify --deep --strict "$APP"; then echo "PASS the installed app is exactly the package's"; else echo "FAIL the installed app differs"; fi
+hdiutil detach -quiet /Volumes/Axiom
+# What "Open Anyway" and a move in the Finder leave behind.
+find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "01c3;${Q#*;}" "$F"; done' _ {} +
+open "$APP" & sleep 25; screencapture -x "$OUT/2-started.png"
+if pgrep -fl "Axiom.app/Contents/MacOS/Axiom"; then echo "PASS it runs"; else echo "FAIL it does not run"; fi
+pkill -x Axiom; exit 0
+fi
 case $PART in sandbox | tests* | app | details) # tests-Class or tests-Class.Method: only that; tests-not-Name: all but that one
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
 TESTS=$(ls Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
