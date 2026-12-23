@@ -98,17 +98,56 @@ public sealed class CloudChatEngineTests
     }
 
     [Fact]
-    public void HistoryKeepsTheNewestTurnsInOrder()
+    public void HistoryKeepsTheFirstAndTheNewestTurnsInOrder()
     {
         using var server = new FakeChatServer();
         CloudChatEngine engine = EngineFor(server); // An 8K model, so 400 long turns cannot all fit.
         ChatMessage[] earlier = Enumerable.Range(0, 400).Select(i => new ChatMessage(i % 2 == 0 ? "user" : "assistant", $"turn {i} " + string.Concat(Enumerable.Repeat("word ", 800)))).ToArray();
 
-        List<OpenRouterMessage> kept = engine.BuildHistory(earlier);
+        List<OpenRouterMessage> kept = engine.BuildHistory(earlier, "Go on", []);
 
         Assert.InRange(kept.Count, 1, 399);
         Assert.StartsWith("turn 399 ", kept[^1].Text);
-        Assert.StartsWith($"turn {400 - kept.Count} ", kept[0].Text);
+        int[] turns = kept.Select(message => int.Parse(message.Text.Split(' ')[1])).ToArray();
+        Assert.Equal(0, turns[0]); // How the chat began stays, as on Windows.
+        Assert.Contains(396, turns);
+        Assert.Equal(turns.Order(), turns);
+    }
+
+    [Fact]
+    public async Task AFollowUpWithoutACommonWordKeepsTheConversation()
+    {
+        using var server = new FakeChatServer(new Reply(["Fine."]));
+        var messages = new ObservableCollection<ChatMessage>
+        {
+            new("user", "Which flour should I use for sourdough bread?"), new("assistant", "Strong white bread flour."),
+            new("user", "How long does sourdough bread dough rest?"), new("assistant", "Overnight in the fridge."),
+            new("user", "And what about the second one you mentioned?"),
+        };
+
+        await EngineFor(server, window: 131072).SendAsync(messages, [], default);
+
+        Assert.Contains("Strong white bread flour.", server.Requests[0].GetProperty("messages").GetRawText());
+    }
+
+    [Fact]
+    public void ALongChatSendsTheOldTurnThatFitsTheQuestion()
+    {
+        using var server = new FakeChatServer();
+        var messages = new List<ChatMessage>();
+        void Exchange(string user, string assistant) => messages.AddRange([new("user", user), new("assistant", assistant)]);
+        Exchange("Tell me about gardening tools", "Spades and rakes.");
+        Exchange("Which telescope mirror suits astronomy beginners?", "A small one.");
+        for (int i = 0; i < 12; i++)
+            Exchange($"Recipe question number {i} about cooking pasta", $"Pasta {i}. " + string.Concat(Enumerable.Repeat("boil ", 700)));
+        const string question = "Go back to the telescope mirror for astronomy beginners: which one was it?";
+        messages.Add(new("user", question));
+
+        List<string> sent = EngineFor(server).BuildHistory(messages, question, []).Select(message => message.Text).ToList();
+
+        Assert.Contains("A small one.", sent);
+        Assert.StartsWith("Pasta 11.", sent[^1]);
+        Assert.DoesNotContain(sent, text => text.StartsWith("Pasta 2.") || text == question);
     }
 
     [Fact]

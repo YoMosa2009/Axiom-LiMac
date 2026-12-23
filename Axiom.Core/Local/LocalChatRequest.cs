@@ -225,7 +225,7 @@ internal sealed record LocalRequest(
         return block.ToString().Trim();
     }
 
-    private static double Similarity(string? left, string? right)
+    internal static double Similarity(string? left, string? right)
     {
         double lexical = ComputeWordOverlapRatio(ExtractSignificantWords(left ?? string.Empty), ExtractSignificantWords(right ?? string.Empty));
         return LocalSemanticEmbeddingService.Shared.TryGetSimilarity(left, right, out double semantic)

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Axiom.Core.Local;
 using Axiom.Core.Platform;
 using Malx_AI;
 using static Malx_AI.ChatToolSet;
@@ -9,7 +10,6 @@ namespace Axiom.Core.Chat;
 /// <summary>
 /// One cloud chat turn: builds the request, streams the reply into a <see cref="ChatMessage"/> and settles it.
 /// Follows MainWindow.HandleCloudChatRequestAsync in the Windows app; the tool loop is in the other half of this class.
-/// Not here yet: choosing older turns by topic (PORTING.md 2.x).
 /// </summary>
 public sealed partial class CloudChatEngine(OpenRouterChatService service)
 {
@@ -78,7 +78,7 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         // Compaction can add notes after the question; they belong to the earlier turns, so the question goes last.
         history = messages.Where(message => message.Role != "system" && message != question).Append(question).ToArray();
         using IDisposable speed = GenerationTelemetry.Use(Speed);
-        List<OpenRouterMessage> request = BuildHistory(history[..^1]);
+        List<OpenRouterMessage> request = BuildHistory(history, userText, files);
         List<ChatDocumentAttachment> pictures = ChatDocumentContext.SelectVisionAttachments(files, SupportsImages);
         string systemPrompt = await Task.Run(() => AddFiles(BuildSystemPrompt(), userText, history, files, pictures), token);
 
@@ -200,27 +200,20 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
         return service.BuildSystemPromptForModel(ModelId, prompt);
     }
 
-    /// <summary>Earlier turns, newest kept first until the model's history budget is used, in their original order.</summary>
-    internal List<OpenRouterMessage> BuildHistory(IReadOnlyList<ChatMessage> earlier)
+    /// <summary>
+    /// The turns before the question, in their order. When they do not all fit: an early turn on the same subject, the
+    /// last ones, and then those closest to the question. Two differences from Windows, on purpose: a question that shares
+    /// no word with the chat keeps its history ("and the second one you mentioned?" has none in common), and when the
+    /// budget is still too small the oldest turn goes, not the newest.
+    /// </summary>
+    internal List<OpenRouterMessage> BuildHistory(IReadOnlyList<ChatMessage> messages, string question, IReadOnlyList<ChatDocumentAttachment> files)
     {
         int budget = Math.Max(MinimumHistoryTokens, NormalChatToolHarness.ComputeHistoryTokenBudget(service.GetApproximateContextWindowTokens(ModelId)));
+        List<ChatMessage> earlier = LocalChatPrompting.SelectRelevantChatHistory(question, messages, budget, files.ToArray(), keepsContext: _ => true, LocalRequest.Similarity);
         var kept = new List<OpenRouterMessage>();
         for (int index = earlier.Count - 1; index >= 0; index--)
         {
             ChatMessage message = earlier[index];
-            if (message.Role == ContextSummaryRole)
-            {
-                // A summary travels as its own exchange, so that it fits between any two turns.
-                var note = new OpenRouterMessage("user", $"(System note) Retain this summary of earlier discussion for context:\n{message.Content}");
-                var acknowledgement = new OpenRouterMessage("assistant", "Understood — I'll keep that context in mind.");
-                int cost = service.EstimateTokenCountForBudget(note.Text) + service.EstimateTokenCountForBudget(acknowledgement.Text);
-                if (kept.Count > 0 && cost > budget)
-                    break;
-                kept.Add(acknowledgement);
-                kept.Add(note);
-                budget -= cost;
-                continue;
-            }
             string text = message.Role switch
             {
                 "user" => message.Content,
