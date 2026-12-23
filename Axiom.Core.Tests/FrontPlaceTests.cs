@@ -149,7 +149,7 @@ public class FrontPlaceTests
         Assert.Contains("only the window in front", windows.WhyNotAt(1500, 900));
 
         foreach (AtSpiWindows none in new[] { Windows(null), Windows(stage, raises: false), Windows(stage, locked: true), Windows(stage, overview: true),
-            Windows(stage, overview: null), Windows(stage, active: false), Windows(stage, focus: false) })
+            Windows(stage, overview: null), Windows(stage, active: false, focus: false), Windows(stage, focus: false) })
         {
             Assert.False(none.Points);
             Assert.Null(none.At(600, 400));
