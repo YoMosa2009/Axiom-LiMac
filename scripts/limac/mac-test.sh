@@ -31,7 +31,7 @@ MODELS=$(mktemp -d); export AXIOM_TINY_GGUF_OUT=$MODELS # The tests write small 
 # SECONDS COMMAND: macOS has no timeout command. In a session of its own, as a hang-up sent to the group would end GitHub's
 # runner with it (see ProcessTree.cs).
 limit() { perl -e 'use POSIX; POSIX::setsid(); alarm shift; exec @ARGV or die' "$@"; }
-case $PART in sandbox | tests* | app) # tests-Class or tests-Class.Method: only that; tests-not-Name: all but that one
+case $PART in sandbox | tests* | app | details) # tests-Class or tests-Class.Method: only that; tests-not-Name: all but that one
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
 TESTS=$(ls Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
 # First only the question whether the clean-up after a command would find the right process. When it would not, the tests
@@ -44,12 +44,12 @@ tests) WHICH="-class- Axiom.Core.Tests.SandboxTests" ;;
 tests-not-*) WHICH="-class- Axiom.Core.Tests.SandboxTests -class- Axiom.Core.Tests.${PART#tests-not-}" ;;
 tests-*.*) WHICH="-method Axiom.Core.Tests.${PART#tests-}" ;;
 tests-*) WHICH="-class Axiom.Core.Tests.${PART#tests-}" ;;
-app) WHICH="-method *.WriteModelsForUiRuns" ;;
+app | details) WHICH="-method *.WriteModelsForUiRuns" ;;
 esac
 set -f; echo "== core tests"; limit 270 dotnet "$TESTS" $WHICH > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"; set +f
 grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
 grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its end"; exit 1; }
-[ "$PART" = app ] || exit 0 ;;
+case $PART in app | details) ;; *) exit 0 ;; esac ;;
 esac
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script $RUNTIME > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
 case $PART in download | cloud | details) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
