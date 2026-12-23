@@ -85,7 +85,6 @@ internal sealed partial class AgentWorkspace
 
         Failure = null;
         IsRunning = true;
-        _browser.ShownToUser = false;
         SetTitleFrom(title ?? text);
         ReportActivity("Working");
         pending.ForEach(file => file.IsPending = false);

@@ -8,7 +8,8 @@ sums() { (cd "$1" && find . -type f -exec shasum -a 256 {} + | sort -k2; find . 
 version() { grep '^# version' "$APP/Contents/Resources/AXIOM_UPDATE_MANIFEST.txt"; }
 fetch() { # VERSION: the package, checked against the SHA-256 that GitHub shows to visitors
   FILE=Axiom-v$1-osx-arm64.tar.gz; curl -sSfL -o "$FILE" "$PAGE/v$1/$FILE" || exit 1
-  SAYS=$(curl -sSf "https://api.github.com/repos/YoMosa2009/Axiom-LiMac/releases/tags/v$1" | python3 -c "import json,sys; print(next(a['digest'] for a in json.load(sys.stdin)['assets'] if a['name'] == '$FILE'))")
+  # From the page a visitor sees: the API answers only 60 times an hour for one address, and these Macs share theirs.
+  SAYS=$(curl -sSfL "https://github.com/YoMosa2009/Axiom-LiMac/releases/expanded_assets/v$1" | grep -oE 'Axiom-v[^"/<]*\.(tar\.gz|axdelta)|sha256:[0-9a-f]{64}' | awk -v f="$FILE" '/^sha256/ { if (n == f) { print; exit } next } { n = $0 }')
   IS=sha256:$(shasum -a 256 "$FILE" | cut -d' ' -f1); echo "$FILE $IS"; [ "$SAYS" = "$IS" ] && echo "same as on the page" || { echo "DIFFERS from the page: $SAYS"; exit 1; }
 }
 sw_vers; uname -m; fetch "$V"
@@ -41,6 +42,7 @@ on run {act}
 end run
 END
   }
+  curl -s https://api.github.com/rate_limit | python3 -c "import json,sys; print('update checks left for this address:', json.load(sys.stdin)['rate']['remaining'])"
   pick "" > "$OUT/buttons.txt" 2>&1; head -40 "$OUT/buttons.txt"
   pick "Update" ; sleep 5; screencapture -x "$OUT/2-updating.png"
   n=0; while [ $n -lt 150 ] && ! version | grep -q " $NEXT\$"; do sleep 1; n=$((n + 1)); [ $n = 40 ] && screencapture -x "$OUT/3-later.png"; done
