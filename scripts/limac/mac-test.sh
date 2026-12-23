@@ -548,8 +548,7 @@ work until idle
 work cards
 shot $OUT/55-stopped.png
 work new
-server http://127.0.0.1:9/v1 test-model test-key-not-real-123
-work send Hello there
+work send Say NOCREDIT now
 work until idle
 wait 800
 work cards
@@ -558,7 +557,6 @@ work tap LogButton
 wait 800
 shot $OUT/57-log.png
 work tap LogButton
-server http://127.0.0.1:18080/v1 llava-test test-key-not-real-123
 page chat
 settings General
 wait 900
@@ -579,6 +577,8 @@ END
 echo "== the rest, on a Mac"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/more.txt"; watch_until "$DATA" "wait -> 311" 200; sleep 2; cat "$DATA/dev.log"
 grep -q "wait -> 311" "$DATA/dev.log" || echo "FAIL the script stopped half-way"
 head -c 3000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/more-logs"
+# Which program made macOS ask whether Axiom may find devices on the local network, and how.
+sudo -n log show --last 6m --info --debug --predicate 'eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "LocalNetwork" OR process == "nehelper" OR (process == "mDNSResponder" AND eventMessage CONTAINS[c] "START")' > "$OUT/network-log.txt" 2>&1; wc -l "$OUT/network-log.txt"
 
 pkill -f "$TOP/v1/Axiom.app"; sleep 3; mv "$DATA/dev.log" "$DATA/dev1.log"
 cat > "$TOP/again.txt" <<END
