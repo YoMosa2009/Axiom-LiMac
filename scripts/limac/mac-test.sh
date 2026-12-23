@@ -521,7 +521,7 @@ web off
 page workplace
 wait 2000
 work folder $WHERE
-work send Make a counter page and try it.\nCALL write_file {"path":"index.html","content":"<!doctype html><title>Counter</title><style>body{font:28px sans-serif;margin:60px;background:#eef}button{font-size:26px;padding:12px 30px}</style><h1>Counter</h1><p id=n>0</p><button onclick=\"n.textContent=Number(n.textContent)+1\">Add one</button> <input placeholder=Name>\u000a"}\nCALL browser_control {"action":"open","url":"$WHERE/index.html"}\nCALL browser_control {"action":"click","target_id":"c1"}\nCALL browser_control {"action":"fill","target_id":"c2","text":"Ada"}\nCALL take_screenshot {}\nCALL browser_control {"action":"open","url":"/etc/passwd"}
+work send Make a counter page and try it.\nCALL write_file {"path":"index.html","content":"<!doctype html><title>Counter</title><style>body{font:28px sans-serif;margin:60px;background:#eef}button{font-size:26px;padding:12px 30px}</style><h1>Counter</h1><p id=n>0</p><button onclick=\"n.textContent=Number(n.textContent)+1\">Add one</button> <input placeholder=Name>\u000a"}\nCALL browser_control {"action":"open","url":"$WHERE/index.html"}\nCALL browser_control {"action":"click","target_id":"b1"}\nCALL browser_control {"action":"fill","target_id":"b2","text":"Ada"}\nCALL take_screenshot {}\nCALL browser_control {"action":"open","url":"/etc/passwd"}
 work until idle
 work cards
 shot $OUT/51-browser.png
@@ -548,7 +548,8 @@ work until idle
 work cards
 shot $OUT/55-stopped.png
 work new
-work send Say FAIL now
+server http://127.0.0.1:9/v1 test-model test-key-not-real-123
+work send Hello there
 work until idle
 wait 800
 work cards
@@ -557,8 +558,10 @@ work tap LogButton
 wait 800
 shot $OUT/57-log.png
 work tap LogButton
+server http://127.0.0.1:18080/v1 llava-test test-key-not-real-123
 page chat
 settings General
+wait 900
 show General ProfilePath
 tap General FeedbackButton
 wait 800
@@ -584,8 +587,10 @@ status
 page workplace
 wait 1500
 work list
+shot $OUT/59-restarted.png
 page chat
 settings General
+wait 900
 tap General ResetButton
 wait 800
 dialog

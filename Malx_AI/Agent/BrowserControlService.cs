@@ -174,7 +174,8 @@ namespace Malx_AI.Agent
                 if (paths.FirstOrDefault(exists) is { } exe)
                     found.Add(new DetectedBrowserInfo(spec.Id, spec.Name, exe, spec.SearchEngine, spec.SearchTemplate));
             }
-            return found;
+            // On a Mac, Edge puts itself into the Dock when it starts, even without a window.
+            return mac ? found.OrderBy(browser => browser.BrowserId == "edge").ToList() : found;
         }
 
         /// <summary>
@@ -193,10 +194,11 @@ namespace Malx_AI.Agent
 
         /// <summary>
         /// Switches every background browser gets on Linux and macOS: its throwaway profile must never ask for the keyring or
-        /// keychain, and it leaves no crash reporter behind.
+        /// keychain, it leaves no crash reporter behind, and it does not look for televisions to cast to: macOS would ask the
+        /// user whether Axiom may find devices on the local network.
         /// </summary>
         internal static string[] SystemSwitches => OperatingSystem.IsWindows() ? []
-            : ["--password-store=basic", "--use-mock-keychain", "--disable-breakpad", "--disable-crash-reporter"];
+            : ["--password-store=basic", "--use-mock-keychain", "--disable-breakpad", "--disable-crash-reporter", "--disable-features=MediaRouter,DialMediaRouteProvider"];
 
         /// <summary>The default browser for https on Linux, as a desktop file name.</summary>
         private static string? ReadLinuxDefaultBrowser()

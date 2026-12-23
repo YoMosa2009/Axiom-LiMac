@@ -40,6 +40,7 @@ PLIST = f"""<?xml version="1.0" encoding="UTF-8"?>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Voice typing turns what you say into text in the prompt box. The audio stays on this Mac.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Axiom connects to your own AI server if it runs on another computer in your network.</string>
 </dict></plist>
 """
 

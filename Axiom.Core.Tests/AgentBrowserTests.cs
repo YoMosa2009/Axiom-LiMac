@@ -47,7 +47,7 @@ public sealed class AgentBrowserTests
         ];
         var found = BrowserControlService.UnixBrowsers("/Users/u", mac: true, there.Contains);
 
-        Assert.Equal(["Microsoft Edge", "Google Chrome", "Chromium", "Brave"], found.Select(browser => browser.DisplayName));
+        Assert.Equal(["Google Chrome", "Chromium", "Brave", "Microsoft Edge"], found.Select(browser => browser.DisplayName));
     }
 
     [Fact]
