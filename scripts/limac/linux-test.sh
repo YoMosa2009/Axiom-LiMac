@@ -37,7 +37,7 @@ fedora)
     gnome) LIST="$LIST gnome-shell mutter nautilus python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet pam-kwallet qca-qt6-ossl xdg-desktop-portal-kde kscreen
       xorg-x11-server-Xvfb ImageMagick" ;;
-    tests) LIST="$LIST nodejs nodejs-npm perl make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
+    tests) LIST="$LIST nodejs nodejs-npm perl make gcc dotnet-sdk-10.0 chromium java-latest-openjdk-devel" ;; # What the agent's commands run.
     x11 | attack) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
     programs) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick picom xmodmap at-spi2-core gobject-introspection gtk3 gtk4 python3-pyqt6 firefox chromium" ;;
   esac
@@ -56,7 +56,7 @@ fedora)
       [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
     kde) LIST="$LIST kwin-wayland plasma-workspace plasma-desktop qt6-wayland kded6 kded5 kwalletd6 kf6-kwallet libpam-kwallet5 kwalletmanager xdg-desktop-portal-kde kscreen libkscreen-bin
       libqca-qt6-plugins xvfb imagemagick" ;; # QCA: what KWallet encrypts with; recommended, so a real system has it.
-    tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
+    tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0 default-jdk-headless"
       [ "$ID" = debian ] && LIST="$LIST chromium" ;; # Ubuntu's is only a pointer to a snap.
     x11 | attack) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
     programs) LIST="$LIST xvfb openbox imagemagick picom at-spi2-core gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 firefox-esr chromium" ;;
