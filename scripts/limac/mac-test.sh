@@ -285,8 +285,8 @@ update() { # NAME FAULTS
   SERVER=$!; FEED=http://127.0.0.1:$PORT/releases
   printf 'version\nsaveserver http://127.0.0.1:18080/v1 test-model test-key-not-real-123\nwait 1500\nnext %s\nupdate\nversion\n' "$WORK/second" > "$WORK/first"
   printf 'version\nwait 1500\nstatus\nhaskey\nwait 17000\n' > "$WORK/second"
-  start "$WORK/apps/Axiom.app" "$WORK/data" "$WORK/first"; watch_until "$WORK/data" "wait -> 17000" "$3"
-  screencapture -x "$OUT/update-$1.png"
+  start "$WORK/apps/Axiom.app" "$WORK/data" "$WORK/first"; watch_until "$WORK/data" "haskey ->" "$3"; sleep 1
+  screencapture -x "$OUT/update-$1.png"; watch_until "$WORK/data" "wait -> 17000" 30
   cat "$WORK/data/dev.log" "$WORK/data/Updates/swap/log"; sleep 2; kill $SERVER
   sums "$WORK/apps/Axiom.app" > "$WORK/now"
   for V in 1 2; do sums "$TOP/v$V/Axiom.app" > "$WORK/v$V"; cmp -s "$WORK/v$V" "$WORK/now" && echo "exactly version 1.18.0.$V"; done
