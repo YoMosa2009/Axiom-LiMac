@@ -51,7 +51,7 @@ internal sealed class UpdateController
     private void Offer(UpdateCheckResult update) => Show(() =>
     {
         _update = update;
-        string size = update.PackageSizeBytes > 0 ? UpdateStoragePaths.FormatBytes(update.PackageSizeBytes) : string.Empty;
+        string size = DownloadSize(update);
         string? problem = update.HasPackageAsset ? _install.Problem() : "This release has no package for this system. Open its GitHub page instead.";
         OpenPage = problem == null ? null : update.ReleasePageUrl;
         Status = update.HasPackageAsset ? $"{update.LatestVersionTag} is available{(size.Length > 0 ? " · " + size : string.Empty)}." : $"{update.LatestVersionTag} is available, but the release has no package for this system.";
@@ -61,6 +61,11 @@ internal sealed class UpdateController
         Action = problem == null ? "Update now" : "Open GitHub";
         IsBannerOpen = true;
     });
+
+    /// <summary>What will be downloaded: the small package where this version has one, otherwise the full one. Empty when unknown.</summary>
+    internal static string DownloadSize(UpdateCheckResult update) =>
+        UpdateDeltaPackage.FindFor(update) is { SizeBytes: > 0 } delta ? UpdateStoragePaths.FormatBytes(delta.SizeBytes) + ", only what changed"
+        : update.PackageSizeBytes > 0 ? UpdateStoragePaths.FormatBytes(update.PackageSizeBytes) : string.Empty;
 
     public void Dismiss()
     {

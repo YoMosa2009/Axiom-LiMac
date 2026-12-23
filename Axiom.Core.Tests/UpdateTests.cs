@@ -43,6 +43,17 @@ public sealed class UpdateTests
     }
 
     [Fact]
+    public void TheBarNamesTheSizeThatIsReallyDownloaded()
+    {
+        const long mb = 1024 * 1024;
+        object Sized(string name, long size) => new { name, browser_download_url = "https://github.com/" + name, size, digest = "sha256:" + new string('a', 64) };
+        string json = JsonSerializer.Serialize(Release("1.19.0", false, Sized("Axiom-v1.19.0-osx-arm64.tar.gz", 318 * mb), Sized("Axiom-v1.19.0-osx-arm64-delta-from-v1.18.0.axdelta", 3 * mb)));
+        Assert.Equal("3 MB, only what changed", UpdateController.DownloadSize(PortRelease.Parse(json, new Version(1, 18, 0), "osx-arm64", testBuilds: false)!));
+        // From an older version there is no small package.
+        Assert.Equal("318 MB", UpdateController.DownloadSize(PortRelease.Parse(json, new Version(1, 17, 0), "osx-arm64", testBuilds: false)!));
+    }
+
+    [Fact]
     public void WindowsNeverSeesTheNewPackages()
     {
         UpdateCheckResult all = UpdateReleaseParser.Parse(JsonSerializer.Serialize(Release("1.19.0", false, Everything)), new Version(1, 18, 0))!;

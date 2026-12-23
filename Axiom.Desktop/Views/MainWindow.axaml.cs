@@ -157,7 +157,8 @@ public sealed partial class MainWindow : Window
     /// <summary>The Windows size, or less when the screen is smaller.</summary>
     private void FitToScreen()
     {
-        if (Screens.Primary is not { } screen)
+        // Some X servers name no primary screen.
+        if ((Screens.Primary ?? Screens.All.FirstOrDefault()) is not { } screen)
             return;
         // As the Windows app: 94 % of the screen at most. The title bar comes on top of the height here, hence the 56.
         double width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling * 0.94);

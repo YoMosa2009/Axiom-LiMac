@@ -173,7 +173,7 @@ internal sealed class SessionPanel : Window, IComputerUsePanel
 
     private void MoveToCorner()
     {
-        if (_placed || (Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen)
+        if (_placed || (Screens.ScreenFromWindow(this) ?? Screens.Primary ?? Screens.All.FirstOrDefault()) is not { } screen)
             return;
         _placed = true;
         PixelRect area = screen.WorkingArea;
