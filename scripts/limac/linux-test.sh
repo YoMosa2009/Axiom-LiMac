@@ -39,7 +39,7 @@ fedora)
       xorg-x11-server-Xvfb ImageMagick" ;;
     tests) LIST="$LIST nodejs nodejs-npm perl make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
     x11 | attack) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
-    programs) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xmodmap at-spi2-core gobject-introspection gtk3 gtk4 python3-pyqt6 firefox chromium" ;;
+    programs) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick picom xmodmap at-spi2-core gobject-introspection gtk3 gtk4 python3-pyqt6 firefox chromium" ;;
   esac
   # shellcheck disable=SC2086
   dnf_get $LIST ;;
@@ -59,7 +59,7 @@ fedora)
     tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
       [ "$ID" = debian ] && LIST="$LIST chromium" ;; # Ubuntu's is only a pointer to a snap.
     x11 | attack) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
-    programs) LIST="$LIST xvfb openbox imagemagick at-spi2-core gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 firefox-esr chromium" ;;
+    programs) LIST="$LIST xvfb openbox imagemagick picom at-spi2-core gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 firefox-esr chromium" ;;
   esac
   # shellcheck disable=SC2086
   apt_get $LIST ;;

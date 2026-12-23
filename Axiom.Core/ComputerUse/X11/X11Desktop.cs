@@ -727,7 +727,13 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
 
     private AtSpi Accessibility => _atSpi ??= new AtSpi();
 
-    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => Accessibility.Controls(window);
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window)
+    {
+        nint[] shadow; // Left, right, top, bottom.
+        lock (_gate)
+            shadow = Property(window.Id, "_GTK_FRAME_EXTENTS").Longs;
+        return Accessibility.Controls(window, null, shadow.Length == 4 ? ((int)shadow[0], (int)shadow[2]) : default);
+    }
     public FocusKind Focus(DesktopWindow window) => Accessibility.Focus(window);
     public bool Invoke(ScreenControl control) => Accessibility.Invoke(control);
     public bool FocusOn(ScreenControl control) => Accessibility.FocusOn(control);

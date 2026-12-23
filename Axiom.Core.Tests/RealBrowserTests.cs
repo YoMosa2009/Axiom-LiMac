@@ -109,7 +109,8 @@ public class RealBrowserTests(ITestOutputHelper output)
             Assert.True(filled.Succeeded, filled.ToObservation());
             if (File.Exists("/usr/bin/xmodmap"))
             {
-                Assert.True(UnusedKeys() < unused, "no key was borrowed");
+                // Firefox takes the text as it is; only Chromium needs it typed.
+                Assert.True(UnusedKeys() < unused || !command.Contains("chromium", StringComparison.Ordinal), "no key was borrowed");
                 await Task.Delay(6000, token);
                 Assert.Equal(unused, UnusedKeys());
             }

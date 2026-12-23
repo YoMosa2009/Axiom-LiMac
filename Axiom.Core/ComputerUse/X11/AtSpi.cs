@@ -243,9 +243,10 @@ internal sealed class AtSpi : IDisposable
 
     // ── What the desktop asks for ──────────────────────────────────────
 
-    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window, Origin? origin = null)
+    /// <param name="shadow">X11: how far inside its window the program draws, because it draws its own shadow around it.</param>
+    public IReadOnlyList<ScreenControl> Controls(DesktopWindow window, Origin? origin = null, (int X, int Y) shadow = default)
     {
-        try { return Wait(() => WalkAsync(window, origin)); }
+        try { return Wait(() => WalkAsync(window, origin, shadow)); }
         // Accessibility is optional: a screenshot-only turn must stay usable.
         catch (Exception ex) when (ex is not OutOfMemoryException) { return []; }
     }
@@ -308,12 +309,15 @@ internal sealed class AtSpi : IDisposable
         _ => null,
     };
 
-    private async Task<IReadOnlyList<ScreenControl>> WalkAsync(DesktopWindow window, Origin? origin)
+    private async Task<IReadOnlyList<ScreenControl>> WalkAsync(DesktopWindow window, Origin? origin, (int X, int Y) shadow)
     {
         if (await WindowNodeAsync(window).ConfigureAwait(false) is not { } root)
             return [];
         var controls = new List<ScreenControl>();
-        // Some toolkits (GTK 4) answer screen coordinates relative to their window.
+        // GTK 4 does not know where its windows are: it answers 0,0 for every control on the screen, and knows only their
+        // places in the window, without its shadow.
+        if (origin == null && root.Path.Contains("/a11y/", StringComparison.Ordinal) && !root.Path.StartsWith("/org/a11y/", StringComparison.Ordinal))
+            origin = new Origin((window.Bounds.X + shadow.X, window.Bounds.Y + shadow.Y));
         Area frame = origin == null ? await OrAsync(ExtentsAsync(root), default).ConfigureAwait(false) : default;
         (int shiftX, int shiftY) = origin?.At ?? (frame is { X: 0, Y: 0, Width: > 0 } ? (window.Bounds.X, window.Bounds.Y) : (0, 0));
         var queue = new Queue<(Node Node, bool InDocument)>([(root, false)]);

@@ -1,5 +1,5 @@
 """A harmless window in one of the kits that Linux programs are made with, for Computer Use to use:
-  toolkit-window.py gtk3|gtk4|qt6 FILE    every press of "Add note" adds a line to FILE: what the field and the box hold"""
+  toolkit-window.py gtk3|gtk4|gtk4-own|qt6 FILE    every press of "Add note" adds a line to FILE: what the field and the box hold  (gtk4-own draws its own title bar and shadow, as GNOME's programs do)"""
 import sys
 
 KIT, FILE = sys.argv[1:]
@@ -30,6 +30,8 @@ def gtk(version):
     else:
         field.update_property([Gtk.AccessibleProperty.LABEL], ["City"])
         top = Gtk.Window(title=TITLE)
+        if KIT == "gtk4-own":
+            top.set_titlebar(Gtk.HeaderBar())
         for part in (label, field, keep, button):
             box.append(part)
         top.set_child(box)

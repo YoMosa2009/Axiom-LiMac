@@ -56,6 +56,7 @@ public class RealToolkitTests(ITestOutputHelper output)
             Assert.True(desktop.Invoke(Named("Button", "Add note")));
             await Until(2);
             Assert.All(File.ReadAllLines(notes), line => Assert.Equal("Tromsø 東京|kept", line));
+            await Task.Delay(2500, token); // For the script's picture.
 
             async Task Until(int lines)
             {
