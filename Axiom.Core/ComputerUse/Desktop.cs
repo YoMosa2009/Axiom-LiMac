@@ -105,6 +105,14 @@ public interface IDesktop : IScreenAndInput
     bool Invoke(ScreenControl control);
     bool SetValue(ScreenControl control, string value);
 
+    /// <summary>
+    /// True when windows have no known place (GNOME on Wayland). A click then goes to a named control through the
+    /// accessibility service instead of to a point on the screen.
+    /// </summary>
+    bool PressesByName => false;
+    /// <summary>Presses exactly this control, or gives a text field the keyboard. Returns null when done, otherwise why not.</summary>
+    string? PressByName(ScreenControl control) => "Controls are not pressed by name on this desktop.";
+
     IReadOnlyList<InstalledApp> Apps();
     bool Launch(InstalledApp app);
 

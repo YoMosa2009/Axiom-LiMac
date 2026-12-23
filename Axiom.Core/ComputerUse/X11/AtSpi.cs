@@ -353,6 +353,53 @@ internal sealed class AtSpi : IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 
+    private static readonly HashSet<string> PressActions = new(StringComparer.OrdinalIgnoreCase)
+        { "click", "press", "activate", "toggle", "jump", "select", "switch", "check", "uncheck", "open" };
+
+    /// <summary>
+    /// Presses this control, or gives a text field the keyboard, as a click on it would. Name, kind and state are read
+    /// again just before: a program may have put another control in its place. Returns null when done, otherwise why not.
+    /// </summary>
+    public string? Press(ScreenControl control)
+    {
+        const string Changed = "That control changed or is gone, so nothing was pressed. Look at the screen again.";
+        if (control.Handle is not Node node || _bus == null)
+            return Changed;
+        bool sent = false;
+        try
+        {
+            return Wait<string?>(async () =>
+            {
+                ulong states = await StatesAsync(node).ConfigureAwait(false);
+                bool Has(int bit) => (states & 1UL << bit) != 0;
+                if (!Has(25) || !(Has(8) || Has(24)) || RoleName(await RoleAsync(node).ConfigureAwait(false)) != control.Role
+                    || await NameAsync(node).ConfigureAwait(false) != control.Name)
+                    return Changed;
+                for (int action = 0; action < 4 && control.Role != "Edit"; action++)
+                {
+                    int index = action;
+                    string name = await OrAsync(OnAsync(node, "org.a11y.atspi.Action", "GetName", static (Message m, object? _) => m.GetBodyReader().ReadString(), "i",
+                        (ref MessageWriter w) => w.WriteInt32(index)), "").ConfigureAwait(false);
+                    if (name.Length == 0)
+                        break;
+                    if (!PressActions.Contains(name))
+                        continue;
+                    sent = true;
+                    return await OnAsync(node, "org.a11y.atspi.Action", "DoAction", static (Message m, object? _) => m.GetBodyReader().ReadBool(), "i",
+                        (ref MessageWriter w) => w.WriteInt32(index)).ConfigureAwait(false) ? null : "The program refused to press that control. Use the keyboard.";
+                }
+                if (control.Role is "Edit" or "ComboBox" && await OnAsync(node, "org.a11y.atspi.Component", "GrabFocus",
+                        static (Message m, object? _) => m.GetBodyReader().ReadBool()).ConfigureAwait(false))
+                    return null;
+                return "That control cannot be pressed through the accessibility service. Use the keyboard (Tab, arrows, Enter, shortcuts).";
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return sent ? "The program did not say whether the control was pressed. Look at the screen before pressing it again." : Changed;
+        }
+    }
+
     public bool SetValue(ScreenControl control, string value)
     {
         if (control.Handle is not Node node || _bus == null || control.Password || !control.Editable)

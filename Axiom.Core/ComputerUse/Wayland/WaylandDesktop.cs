@@ -289,6 +289,17 @@ public sealed class WaylandDesktop : IDesktop
     public FocusKind Focus(DesktopWindow window) => Current?.AtSpi.Focus(window) ?? FocusKind.Unknown;
     public bool Invoke(ScreenControl control) => Current?.AtSpi.Invoke(control) == true;
     public bool SetValue(ScreenControl control, string value) => Current?.AtSpi.SetValue(control, value) == true;
+    public bool PressesByName => Current is { Windows.Positions: false };
+    public string? PressByName(ScreenControl control)
+    {
+        if (Current is not { } live)
+            return _lostReason ?? "The screen sharing is not running, so nothing was sent.";
+        // This does not pass through the portal, but what the user did not allow there stays forbidden.
+        return (live.Portal.Devices & PortalSession.Pointer) == 0
+            ? "The pointer was not allowed in the desktop's dialog, so nothing is pressed. Use the keyboard."
+            : live.AtSpi.Press(control);
+    }
+
     public IReadOnlyList<InstalledApp> Apps() => DesktopEntries.Read(DesktopEntries.Folders());
     public bool Launch(InstalledApp app) => DesktopEntries.Launch(app);
 
@@ -369,7 +380,8 @@ public sealed class WaylandDesktop : IDesktop
             return "The pointer was not allowed in the desktop's dialog, so no click, drag or scroll is sent. Use the keyboard.";
         if (!live.Windows.Positions)
             return $"{(_desktop.Length > 0 ? _desktop : "This desktop")} on Wayland does not tell programs where windows are, so what a click, drag or scroll would reach "
-                + "cannot be checked and none is sent. Use the keyboard (Tab, arrows, Enter, shortcuts) or type=open.";
+                + "cannot be checked and none is sent. Click a control listed under [ACCESSIBLE TARGETS] by its target_id without x,y, "
+                + "or use the keyboard (Tab, arrows, Enter, shortcuts) or type=open.";
         if (live.Screens.Any(screen => screen.Stream.Position == null))
             return "The desktop does not say where the shared screen is, so no click, drag or scroll is sent. Use the keyboard.";
         return null;

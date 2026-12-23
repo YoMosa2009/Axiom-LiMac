@@ -268,9 +268,12 @@ internal sealed class FakeAccessibility : IDisposable
         public uint Role { get; set; } = role;
         public ulong States { get; set; } = states;
         public List<Node> Children { get; } = [];
+        public string[] Actions { get; set; } = [];
+        /// <summary>What was done to it: the name of an action, or "focus".</summary>
+        public List<string> Done { get; } = [];
     }
 
-    public const ulong Active = 1UL << 1, Focused = 1UL << 12, Showing = 1UL << 25;
+    public const ulong Sensitive = 1UL << 24, Active = 1UL << 1, Focused = 1UL << 12, Showing = 1UL << 25;
     private const string Root = "/org/a11y/atspi/accessible/root", Base = "/org/a11y/atspi/accessible/";
 
     // One connection owns the registry and a name per program: the message's destination says which program is meant.
@@ -373,6 +376,17 @@ internal sealed class FakeAccessibility : IDisposable
                 break;
             case "Get":
                 Handler.Reply(context, "v", (ref MessageWriter w) => w.WriteVariantString(node.Name));
+                break;
+            case "GetName" when context.Request.GetBodyReader().ReadInt32() is var at && at < node.Actions.Length:
+                Handler.Reply(context, "s", (ref MessageWriter w) => w.WriteString(node.Actions[at]));
+                break;
+            case "DoAction":
+                node.Done.Add(node.Actions[context.Request.GetBodyReader().ReadInt32()]);
+                Handler.Reply(context, "b", (ref MessageWriter w) => w.WriteBool(true));
+                break;
+            case "GrabFocus":
+                node.Done.Add("focus");
+                Handler.Reply(context, "b", (ref MessageWriter w) => w.WriteBool(true));
                 break;
             default:
                 context.ReplyUnknownMethodError();

@@ -42,6 +42,9 @@ internal sealed class FakeDesktop : IDesktop
     public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => ControlsNow;
     public FocusKind Focus(DesktopWindow window) => FocusNow;
     public bool Invoke(ScreenControl control) { Sent.Add("invoke " + control.Name); return true; }
+    public bool PressesByName { get; init; }
+    public string? PressByName(ScreenControl control) { Sent.Add("press " + control.Name); return null; }
+    public string? Refusal(bool pointer) => pointer && PressesByName ? "No positions here." : null;
     public bool SetValue(ScreenControl control, string value) { Sent.Add($"set {control.Name}={value}"); return true; }
     public IReadOnlyList<InstalledApp> Apps() => Installed;
     public bool Launch(InstalledApp app) { Sent.Add("launch " + app.Name); Open.Insert(0, Window(30, app.Command[0], app.Name, 700)); return true; }

@@ -28,6 +28,8 @@ namespace Axiom.Core.ComputerUse
         public DesktopInput Input { get; } = new(desktop);
         public DesktopCamera Camera { get; } = new(desktop, encoder);
         public IComputerUseGlow? Glow { get; set; }
+        /// <summary>The controls that were read last, for a click by name. <see cref="ControlCatalog.NamedAt"/> - i is control i.</summary>
+        public (DesktopWindow Window, List<ScreenControl> Controls)? Named { get; set; }
 
         /// <summary>Null when another session is running.</summary>
         public IDisposable? Begin()
@@ -72,13 +74,21 @@ namespace Malx_AI.ComputerUse
     {
         public static (int X, int Y) GetCursor() => Host.Current.Desktop.Cursor();
         public static bool ActivateWindow(IntPtr window) => Host.Current.Input.Activate(window);
-        public static void LeftClickAt(int x, int y) => Host.Current.Input.Click(x, y);
+        public static void LeftClickAt(int x, int y)
+        {
+            int index = ControlCatalog.NamedAt - y;
+            if (index >= 0 && Host.Current.Named is { } named && index < named.Controls.Count)
+                Host.Current.Input.Press(named.Window, named.Controls[index]);
+            else
+                Host.Current.Input.Click(x, y);
+        }
         public static void DoubleClickAt(int x, int y) => Host.Current.Input.Click(x, y, MouseButton.Left, 2);
         public static void RightClickAt(int x, int y) => Host.Current.Input.Click(x, y, MouseButton.Right);
         public static Task<bool> DragPathAsync(IReadOnlyList<(int X, int Y)> points, Action<int, int>? onStep, CancellationToken token)
             => Host.Current.Input.DragAsync(points, onStep, token);
         public static Task SmoothMoveAsync(int fromX, int fromY, int toX, int toY, Action<int, int>? onStep, CancellationToken token)
-            => Host.Current.Input.SmoothMoveAsync(fromX, fromY, toX, toY, onStep, token);
+            => toY <= ControlCatalog.NamedAt ? Task.CompletedTask // A control pressed by name is nowhere on the screen.
+                : Host.Current.Input.SmoothMoveAsync(fromX, fromY, toX, toY, onStep, token);
         public static void Scroll(int dx, int dy) => Host.Current.Input.Scroll(dx, dy);
         public static void Zoom(int steps) => Host.Current.Input.Zoom(steps);
         public static void PressCombo(string keys) => Host.Current.Input.Press(keys);
@@ -104,9 +114,16 @@ namespace Malx_AI.ComputerUse
         public static IReadOnlyList<ComputerUseUiTarget> Capture(IntPtr window, int x, int y, int width, int height)
         {
             var desktop = Host.Current.Desktop;
-            return desktop.Windows().FirstOrDefault(w => w.Id == window) is { } target
-                ? ControlCatalog.Targets(desktop.Controls(target), new Area(x, y, width, height))
-                : [];
+            Host.Current.Named = null;
+            if (desktop.Windows().FirstOrDefault(w => w.Id == window) is not { } target)
+                return [];
+            if (desktop.PressesByName)
+            {
+                var controls = new List<ScreenControl>();
+                Host.Current.Named = (target, controls);
+                return ControlCatalog.NamedTargets(desktop.Controls(target), controls);
+            }
+            return ControlCatalog.Targets(desktop.Controls(target), new Area(x, y, width, height));
         }
     }
 

@@ -17,8 +17,15 @@ internal static class PlatformPrompt
         (" through Search; foreground verification is pending.", "; foreground verification is pending."),
     ];
 
-    public static string Adapt(string prompt, bool mac)
+    /// <summary>For <see cref="IDesktop.PressesByName"/>.</summary>
+    public static readonly (string Windows, string Here) ByName = (
+        "click a named control by sending its target_id WITHOUT x,y; it is the exact control centre and is more reliable than estimating coordinates. Otherwise send x,y and leave target_id empty.",
+        "click a named control by sending its target_id WITHOUT x,y. This desktop does not tell where windows are, so that is the ONLY way to click: x,y, drags, double clicks, right clicks and scrolling are refused. Use the keyboard (Tab, arrows, Enter, Page Down, shortcuts) for everything that is not listed.");
+
+    public static string Adapt(string prompt, bool mac, bool byName = false)
     {
+        if (byName)
+            prompt = prompt.Replace(ByName.Windows, ByName.Here, StringComparison.Ordinal).Replace("\" center=(0,0)", "\"", StringComparison.Ordinal);
         foreach ((string windows, string here) in Replacements(mac))
             prompt = prompt.Replace(windows, here, StringComparison.Ordinal);
         return prompt;

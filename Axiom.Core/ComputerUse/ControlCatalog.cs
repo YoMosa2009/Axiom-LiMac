@@ -45,6 +45,36 @@ internal static class ControlCatalog
             }).ToList();
     }
 
+    /// <summary>Where a control without a place is "clicked": this far above every screen, one step for each control.</summary>
+    public const int NamedAt = -1_000_000;
+
+    /// <summary>
+    /// Targets for <see cref="IDesktop.PressesByName"/>: no place and no size, so no point on the picture can mean one of
+    /// them. A name that two controls of a kind share is left out, because which one is meant could not be told.
+    /// </summary>
+    /// <param name="pressable">When given, receives the controls, and target i gets the place <see cref="NamedAt"/> - i.</param>
+    public static IReadOnlyList<ComputerUseUiTarget> NamedTargets(IReadOnlyList<ScreenControl> controls, List<ScreenControl>? pressable = null)
+    {
+        static string Shown(ScreenControl control) => Name(control) is { Length: > 96 } name ? name[..96] : Name(control);
+        var found = controls.Where(control => control.Showing && IsClickable(control.Role) && Name(control).Length > 0)
+            .GroupBy(control => (control.Role, Shown(control))).Where(same => same.Count() == 1).Select(same => same.First())
+            .Where(control => control.Enabled)
+            .Select(control => (Control: control, Target: new ComputerUseUiTarget
+            {
+                Name = Shown(control),
+                Role = control.Role,
+                Value = control.Password ? "" : Bound(control.Value, 2048),
+                State = control.Selected is bool selected ? selected ? "selected" : "" : control.Checked is bool on ? on ? "on" : "off" : "",
+            }))
+            .OrderBy(item => Priority(item.Target)).Take(MaxTargets).ToList();
+        pressable?.AddRange(found.Select(item => item.Control));
+        return found.Select((item, index) => new ComputerUseUiTarget
+        {
+            Id = ComputerUseTargetId.Create(index), Name = item.Target.Name, Role = item.Target.Role, Value = item.Target.Value, State = item.Target.State,
+            ImageY = pressable == null ? 0 : NamedAt - index,
+        }).ToList();
+    }
+
     public static IReadOnlyList<ComputerUseUiRegion> Regions(IReadOnlyList<ScreenControl> controls, Area screen, Area window)
     {
         var regions = new List<ComputerUseUiRegion>();

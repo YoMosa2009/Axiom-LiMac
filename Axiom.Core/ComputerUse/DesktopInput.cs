@@ -42,6 +42,16 @@ internal sealed class DesktopInput(IDesktop desktop)
         }
     }
 
+    /// <summary>A click on a desktop that <see cref="IDesktop.PressesByName"/>.</summary>
+    public void Press(DesktopWindow window, ScreenControl control)
+    {
+        DesktopWindow? front = desktop.FrontWindow();
+        Allow(DesktopGuard.Window(front));
+        if (front!.Id != window.Id || front.ProcessId != window.ProcessId)
+            throw new ComputerUseRefusedException("Another window came to the front, so nothing was pressed.");
+        Allow(desktop.PressByName(control));
+    }
+
     public async Task SmoothMoveAsync(int fromX, int fromY, int toX, int toY, Action<int, int>? onStep, CancellationToken token)
     {
         int steps = Math.Clamp(Math.Max(Math.Abs(toX - fromX), Math.Abs(toY - fromY)) / 18, 6, 28);

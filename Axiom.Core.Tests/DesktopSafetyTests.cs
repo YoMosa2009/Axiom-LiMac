@@ -243,6 +243,7 @@ public class DesktopSafetyTests
         // The last pair rewrites an action result, which is not part of these two.
         foreach ((string windows, _) in PlatformPrompt.Replacements(mac).SkipLast(1))
             Assert.Contains(windows, prompt);
+        Assert.Contains(PlatformPrompt.ByName.Windows, prompt);
         string here = PlatformPrompt.Adapt(prompt, mac);
         foreach (string word in new[] { "Windows", "Win+", "Edge", "Notepad" })
             Assert.DoesNotContain(word, here);

@@ -87,7 +87,7 @@ internal sealed class DesktopCamera(IDesktop desktop, ICaptureEncoder encoder)
             VisibleWindows = visible,
             // "unknown" is in the shared list of processes that are never a launched application.
             ForegroundProcessName = target == null ? "" : IsShell(target) ? "unknown" : target.App,
-            UiTargets = ComputerUseImageGeometry.ScaleTargets(ControlCatalog.Targets(controls, screen), screen.Width, screen.Height, width, height),
+            UiTargets = ComputerUseImageGeometry.ScaleTargets(desktop.PressesByName ? ControlCatalog.NamedTargets(controls) : ControlCatalog.Targets(controls, screen), screen.Width, screen.Height, width, height),
             Regions = ComputerUseImageGeometry.SelectRegions(ControlCatalog.Regions(controls, screen, target?.Bounds ?? default), screen.Width, screen.Height, width, height),
             BrowserState = details && target != null ? ControlCatalog.Browser(target.Title, controls) : null,
         };

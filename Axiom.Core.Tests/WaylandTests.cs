@@ -390,6 +390,46 @@ public class WaylandTests : IDisposable
     }
 
     [Fact]
+    public async Task OnGnomeAControlIsPressedByNameAndOnlyThatOne()
+    {
+        Start();
+        const ulong Usable = FakeAccessibility.Showing | FakeAccessibility.Sensitive;
+        (FakeAccessibility.Node window, FakeAccessibility.Node field) = _accessibility.Add("gedit", Editor, "Notes", active: true);
+        (field.Name, field.States) = ("Text", field.States | FakeAccessibility.Sensitive);
+        var save = new FakeAccessibility.Node("Save", 43, Usable) { Actions = ["menu.popup", "click"] };
+        var odd = new FakeAccessibility.Node("Odd", 43, Usable) { Actions = ["clipboard.paste"] };
+        var grey = new FakeAccessibility.Node("Grey", 43, FakeAccessibility.Showing) { Actions = ["click"] };
+        window.Children.AddRange([save, odd, grey]);
+        Assert.Null(await Prepare());
+
+        Assert.True(_desktop.PressesByName);
+        DesktopWindow front = _desktop.FrontWindow()!;
+        IReadOnlyList<ScreenControl> controls = _desktop.Controls(front);
+        Assert.Equal(["Odd", "Save", "Text"], ControlCatalog.NamedTargets(controls).Select(target => target.Name).Order());
+        ScreenControl Control(string name) => controls.First(control => control.Name == name);
+        string Refused(string name) => Assert.Throws<ComputerUseRefusedException>(() => Input.Press(front, Control(name))).Message;
+
+        Input.Press(front, Control("Save"));
+        Input.Press(front, Control("Text"));
+        Assert.Equal(["click"], save.Done);
+        Assert.Equal(["focus"], field.Done);
+        Assert.Contains("cannot be pressed", Refused("Odd"));
+        Assert.Contains("changed or is gone", Refused("Grey"));
+        save.Name = "Delete everything"; // The program put another button in the same place.
+        Assert.Contains("changed or is gone", Refused("Save"));
+        (save.Name, save.Role) = ("Save", 37);
+        Assert.Contains("changed or is gone", Refused("Save"));
+        Assert.Equal((1, 0, 0), (save.Done.Count, odd.Done.Count, grey.Done.Count));
+        Assert.Empty(_portal.Sent);
+
+        save.Role = 43;
+        _desktop.Finish();
+        Assert.Throws<ComputerUseRefusedException>(() => Input.Press(front, Control("Save")));
+        Assert.NotNull(_desktop.PressByName(Control("Save")));
+        Assert.Single(save.Done);
+    }
+
+    [Fact]
     public async Task OnGnomeWhatTheLayoutLacksIsNamedAndNotSent()
     {
         Start();

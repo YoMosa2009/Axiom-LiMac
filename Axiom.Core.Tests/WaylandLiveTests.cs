@@ -364,6 +364,15 @@ public class WaylandLiveTests(ITestOutputHelper output)
                 await Task.Delay(500);
                 Check("click/refused-with-the-reason", refused?.Contains("does not tell programs where windows are") == true, refused ?? "the click was not refused");
                 Check("click/nothing-pressed", State()?.pressed == 0 && !File.Exists(Path.Combine(Out!, "pressed.txt")), $"pressed {State()?.pressed} time(s)");
+
+                var named = new List<ScreenControl>();
+                string listed = string.Join("; ", ControlCatalog.NamedTargets(_desktop.Controls(front!), named).Select(target => $"{target.Role} '{target.Name}'"));
+                ScreenControl? button = named.FirstOrDefault(control => control.Name == "Press me");
+                Check("press/button-listed", button != null, listed);
+                input.Press(front!, button!);
+                await Task.Delay(800);
+                Check("press/presses-the-button", State()?.pressed == 1, $"pressed {State()?.pressed} time(s)");
+                Check("press/keyboard-stays", _desktop.FrontWindow()?.Title == Harness, $"front window '{_desktop.FrontWindow()?.Title}'");
             }
         });
 

@@ -286,8 +286,8 @@ internal sealed class ComputerUseAgent(IDesktop desktop, IComputerUseViews views
     private async Task<string> AnswerAsync(ComputerUseRequestContext context, string system, string payload, ComputerUseCapture capture,
         CancellationToken token, Func<string, bool> isValid, bool includeScreenshot = true)
     {
-        system = PlatformPrompt.Adapt(system, desktop.IsMac);
-        payload = PlatformPrompt.Adapt(payload, desktop.IsMac);
+        system = PlatformPrompt.Adapt(system, desktop.IsMac, desktop.PressesByName);
+        payload = PlatformPrompt.Adapt(payload, desktop.IsMac, desktop.PressesByName);
         string? picture = includeScreenshot ? $"data:{capture.MimeType};base64,{Convert.ToBase64String(capture.JpegBytes)}" : null;
 
         async Task<string> Ask(string prompt, string text)
