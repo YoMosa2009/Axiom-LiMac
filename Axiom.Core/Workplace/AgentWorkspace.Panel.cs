@@ -150,6 +150,12 @@ internal sealed partial class AgentWorkspace
     /// <summary>When the provider last reported the size, if that is what <see cref="ContextUsage"/> shows.</summary>
     public DateTime? MeasuredAt => _measuredAt;
 
+    /// <summary>Tools of the connected services, for the context figures. Set by the app, which has the connections.</summary>
+    public Func<int> ConnectorTools { get; set; } = () => 0;
+
+    /// <summary>How many tracker files this session keeps as its memory: 0 or 1.</summary>
+    public int MemoryFileCount => File.Exists(TrackerPath()) ? 1 : 0;
+
     /// <summary>How the model's context is used. The provider's own number where there is one, else an estimate.</summary>
     /// <param name="pending">The text in the message box.</param>
     public WorkplaceContextUsageResult ContextUsage(string pending)
@@ -164,7 +170,9 @@ internal sealed partial class AgentWorkspace
         // Asked at every key press, so the file is read only after it was written.
         if (_trackerPath.Length == 0 || _trackerTokens < 0)
             _trackerTokens = Tokens(WorkplaceTaskTrackerFileService.ReadTrackerForCompactionContext(TrackerPath(), 3500));
-        var estimate = new WorkplaceContextEstimate(messages, AgentToolSchemas.All().Count * 165, 0, _skills.Skills.Count(skill => skill.IsAttached) * 280, 1100, 0,
+        int connectorTools = ConnectorTools();
+        var estimate = new WorkplaceContextEstimate(messages, AgentToolSchemas.All().Count * 165, connectorTools * 220,
+            _skills.Skills.Count(skill => skill.IsAttached) * 280, 1100, connectorTools > 0 ? 420 : 0,
             _trackerTokens == 0 ? 0 : Math.Max(80, _trackerTokens), Tokens(pending));
         return WorkplaceContextUsage.Calculate(Math.Max(4096, ContextWindow), _measuredPrompt, _measuredReply, estimate,
             Math.Max(0, history - (_measuredHistory + _measuredReply)));

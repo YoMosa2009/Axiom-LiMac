@@ -33,6 +33,13 @@
     </DockPanel>
     <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="700" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
       <StackPanel>
+        <Border x:Name="Quote" IsVisible="False" Margin="10,10,10,0" Padding="10,6,6,6" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" AutomationProperties.Name="Attached context">
+          <DockPanel>
+            <Path Width="14" Height="12" Margin="0,0,8,0" Stretch="Uniform" Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.4" VerticalAlignment="Center" Data="M6,2 L2,6 L6,10 M2,6 L10,6 C13,6 14,8 14,11" />
+            <Button x:Name="RemoveQuoteButton" DockPanel.Dock="Right" Width="24" Height="22" Margin="6,0,0,0" Padding="0" FontSize="11" Content="✕" Theme="{StaticResource QuietButton}" ToolTip.Tip="Remove attached context" AutomationProperties.Name="Remove attached context" />
+            <TextBlock x:Name="QuoteText" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource DarkSecondaryBrush}" />
+          </DockPanel>
+        </Border>
         <WrapPanel x:Name="Tray" IsVisible="False" Margin="14,12,14,-4" />
         <Panel>
         <TextBox x:Name="Input" Theme="{StaticResource PlainTextBox}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="220" Padding="16,13,16,6" FontSize="14"

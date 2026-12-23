@@ -9,7 +9,8 @@ public sealed partial class WorkplacePage
 {
     private IReadOnlyList<WorkplaceCanvasFile> _canvasFiles = [];
     private WorkplaceCanvasFile? _canvasFile;
-    private WorkplaceChatMessage? _lastShownResult;
+    private WorkplaceChatMessage? _resultBeforeRun;
+    private bool _followingRun;
     private bool _pageRunAsked;
 
     internal ProjectCanvasPanel WorkplaceCanvas => Canvas;
@@ -82,19 +83,25 @@ public sealed partial class WorkplacePage
             StatusShown?.Invoke("That file is not there: " + name);
     }
 
-    /// <summary>When a run ends, the canvas has its last file ready; an open canvas shows it.</summary>
+    /// <summary>When a run ends, the canvas holds its last written file, open or not.</summary>
     private async Task FollowRunAsync()
     {
-        if (_workspace.IsRunning || _workspace.Cards.LastOrDefault(card => card.HasFileChanges) is not { } result || ReferenceEquals(result, _lastShownResult))
+        WorkplaceChatMessage? result = _workspace.Cards.LastOrDefault(card => card.HasFileChanges);
+        if (_workspace.IsRunning)
+        {
+            // What was there before the run.
+            if (!_followingRun)
+                (_followingRun, _resultBeforeRun) = (true, result);
             return;
-        bool first = _lastShownResult == null && !Canvas.IsOpen;
-        _lastShownResult = result;
-        if (!first && Canvas.IsOpen && (await _workspace.CanvasFilesAsync()) is { Count: > 0 } files
-            && files.LastOrDefault(file => result.FileChanges.Any(change => change.Path == file.Path)) is { } latest)
-            await ShowInCanvasAsync(latest);
+        }
+        if (!_followingRun)
+            return;
+        _followingRun = false;
+        if (result != null && !ReferenceEquals(result, _resultBeforeRun) && await _workspace.LatestWrittenFileAsync(result) is { } latest)
+            await ShowInCanvasAsync(latest, quiet: true, open: Canvas.IsOpen);
     }
 
-    private async Task<bool> ShowInCanvasAsync(WorkplaceCanvasFile file, bool quiet = false)
+    private async Task<bool> ShowInCanvasAsync(WorkplaceCanvasFile file, bool quiet = false, bool open = true)
     {
         (ArtifactRenderInfo? artifact, string? problem) = await Task.Run(() => AgentWorkspace.ReadCanvasFile(file));
         if (artifact == null)
@@ -107,7 +114,10 @@ public sealed partial class WorkplacePage
         int index = _canvasFiles.ToList().FindIndex(other => other.Path == file.Path);
         _canvasFile = index < 0 ? file : _canvasFiles[index];
         _pageRunAsked = false;
-        Canvas.Show(artifact);
+        if (open)
+            Canvas.Show(artifact);
+        else
+            Canvas.Load(artifact);
         Canvas.SetFiles(_canvasFiles.Select(other => other.Label).ToList(), index, AgentWorkspace.CanRun(file.Name), _canvasFile.Change is { BeforeText: not null, AfterText: not null });
         return true;
     }
@@ -116,7 +126,6 @@ public sealed partial class WorkplacePage
     {
         _canvasFiles = [];
         _canvasFile = null;
-        _lastShownResult = null;
         Canvas.Reset();
         Canvas.SetStatus("Files appear here as the agent writes them.");
     }

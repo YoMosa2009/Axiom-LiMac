@@ -67,6 +67,7 @@ internal sealed partial class AgentWorkspace
         var chat = Cards.Select(card => (card.Role, card.Content)).ToList();
         Failure = null;
         IsRunning = true;
+        ClearForNewRun();
         _stop = new CancellationTokenSource();
         SetTitleFrom(ComputerUseMention.StripMentions(text) is { Length: > 0 } goal ? goal : text);
         ReportActivity("Working");
