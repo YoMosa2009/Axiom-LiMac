@@ -133,7 +133,8 @@ public class WaylandLiveTests(ITestOutputHelper output)
 
     private static Process Helper(params string[] arguments)
     {
-        Process process = Start("python3", [Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!, .. arguments]);
+        // The messages between the window and the desktop, with times, are in its log: what arrived, and when.
+        Process process = Start("env", ["WAYLAND_DEBUG=client", "python3", Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!, .. arguments]);
         // The window's two streams are short; unread they would do no harm, but the reason it died would be lost.
         string log = Path.Combine(Out!, $"helper-{arguments[0]}.txt");
         DataReceivedEventHandler append = (_, line) => { if (line.Data != null) lock (Log) File.AppendAllText(log, line.Data + "\n"); };
