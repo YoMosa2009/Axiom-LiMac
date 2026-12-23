@@ -56,7 +56,7 @@ public sealed class ConnectorTests : IDisposable
         Assert.True(parts.Count > 1);
         Assert.All(parts, name => Assert.InRange(_secrets.Load(name)!.Length, 1, 2000));
         // Nothing on disk holds a token.
-        Assert.DoesNotContain(Directory.EnumerateFiles(AppDataPaths.Root, "*", SearchOption.AllDirectories),
+        Assert.DoesNotContain(Directory.EnumerateFiles(AppDataPaths.Root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }),
             file => ReadShared(file).Contains("made-up-access-", StringComparison.Ordinal));
 
         McpConnectorService again = NewService(out McpSecureStore secondStore);

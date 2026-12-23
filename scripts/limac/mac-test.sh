@@ -330,6 +330,8 @@ background off
 wait 308
 END
 echo "== Chat details"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/chat-details.txt"; watch_until "$DATA" "wait -> 308" 120; sleep 2; cat "$DATA/dev.log"
+head -c 6000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/details-logs"
+grep -q "wait -> 308" "$DATA/dev.log" || echo "FAIL the Chat details stopped half-way"
 
 WHERE=$TOP/project/details
 cat > "$TOP/work-details.txt" <<END
@@ -418,6 +420,7 @@ work list
 wait 309
 END
 echo "== Workplace details"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/work-details.txt"; watch_until "$DATA" "wait -> 309" 170; sleep 2; cat "$DATA/dev.log"
+grep -q "wait -> 309" "$DATA/dev.log" || echo "FAIL the Workplace details stopped half-way"
 
 DATA=$TOP/long; mkdir "$DATA"
 { echo "wait 2500"; echo "mode cpu"; echo "import $MODELS/tiny-test.gguf"
