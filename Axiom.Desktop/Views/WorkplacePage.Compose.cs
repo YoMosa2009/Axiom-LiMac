@@ -18,8 +18,7 @@ public sealed partial class WorkplacePage
     {
         RemoveQuoteButton.Click += (_, _) => AttachQuote(null);
         Input.PastingFromClipboard += OnPaste;
-        // The window takes this shortcut for Chat first, so it is taken here although it is marked as handled.
-        AddHandler(KeyDownEvent, OnQuoteShortcut, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, OnQuoteShortcut, RoutingStrategies.Tunnel);
     }
 
     // ── A quote from a reply, sent with the next message ───────────────────

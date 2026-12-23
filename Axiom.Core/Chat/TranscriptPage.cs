@@ -315,7 +315,7 @@ public static class TranscriptPage
             event.preventDefault(); const article = event.target.closest?.('article');
             const text = String(getSelection()).trim(), entry = (type, label, keys, id) => [label, keys, () => post(text ? { type: type + 'Text', text } : { type, id })];
             for (const [id, node] of nodes) if (node === article)
-              return openMenu([entry('copy', 'Copy', 'C', id), ...(node.parts ? [] : [entry('attach', 'Attach selection as context', '⇧L', id)])], event.clientX, event.clientY);
+              return openMenu([entry('copy', 'Copy', 'C', id), entry('attach', 'Attach selection as context', '⇧L', id)], event.clientX, event.clientY);
             closeMenu();
           });
           document.addEventListener('mousedown', event => { if (menu && !menu.contains(event.target)) closeMenu(); });

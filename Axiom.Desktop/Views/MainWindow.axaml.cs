@@ -299,7 +299,7 @@ public sealed partial class MainWindow : Window
             ShowSettings(false);
             e.Handled = true;
         }
-        else if (e.Key == Key.L && e.KeyModifiers == (command | KeyModifiers.Shift))
+        else if (!InWorkplace && e.Key == Key.L && e.KeyModifiers == (command | KeyModifiers.Shift))
         {
             _ = AttachSelectionAsync();
             e.Handled = true;
