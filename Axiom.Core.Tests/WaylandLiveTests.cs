@@ -530,9 +530,11 @@ public class WaylandLiveTests(ITestOutputHelper output)
             }
             catch (TimeoutException ex)
             {
+                string now = $"{ex.Message}; listed: {string.Join("; ", _desktop.Windows().Select(w => w.Title))}; in front '{_desktop.FrontWindow()?.Title}'";
                 await Screenshot($"03-{name}-missing.png");
+                await Python("tree", kit == "web" ? "chrom" : "harbour", Path.Combine(Out!, $"tree-{name}.txt"));
                 await Run("kill", program.Id.ToString());
-                throw new InvalidOperationException($"{ex.Message}; listed: {string.Join("; ", _desktop.Windows().Select(w => w.Title))}; in front '{_desktop.FrontWindow()?.Title}'; "
+                throw new InvalidOperationException(now + "; "
                     + (await Task.WhenAny(complained, Task.Delay(5000)) == complained ? await complained : "its messages did not end"));
             }
             if (program.HasExited)

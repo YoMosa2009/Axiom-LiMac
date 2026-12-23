@@ -5,6 +5,7 @@
                              GNOME: the portal's dialog, found and answered through its accessibility tree
   stop gnome|kde             ends the screen sharing with the desktop's own control, as its user would
   places FILE                GNOME: where the shell says its windows are
+  tree NAME FILE             what the programs with this in their name tell about themselves
   png RAW WIDTH HEIGHT FILE  a picture as Axiom got it (blue, green, red, alpha) as a PNG"""
 import json, os, sys, time
 
@@ -320,13 +321,32 @@ def places(target):
                     file.write(f"{'  ' * depth}{role} '{label}' {','.join(flags)} screen {area(node, Atspi.CoordType.SCREEN)} window {area(node, Atspi.CoordType.WINDOW)}\n")
 
 
+def tree(name, target):
+    """Everything a program tells about itself: what is showing, active and focused."""
+    Atspi = atspi()
+    desktop = Atspi.get_desktop(0)
+    kinds = [s for s in ("ACTIVE", "SHOWING", "VISIBLE", "FOCUSED", "FOCUSABLE", "EDITABLE")]
+    with open(target, "w", encoding="utf-8") as file:
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app is None or name.lower() not in (app.get_name() or "").lower():
+                continue
+            for node, depth in walk(app):
+                try:
+                    states = node.get_state_set()
+                    held = ",".join(kind.lower() for kind in kinds if states.contains(getattr(Atspi.StateType, kind)))
+                    file.write(f"{'  ' * depth}{node.get_role_name()} '{(node.get_name() or '')[:60]}' {held}\n")
+                except Exception as error:
+                    file.write(f"{'  ' * depth}gone: {error}\n")
+
+
 def png(raw, width, height, target):
     from PIL import Image
     Image.frombytes("RGBA", (int(width), int(height)), open(raw, "rb").read(), "raw", "BGRA").convert("RGB").save(target)
 
 
 what, args = sys.argv[1], sys.argv[2:]
-if what in ("window", "dialog", "stop", "shell", "places", "png"):
+if what in ("window", "dialog", "stop", "shell", "places", "tree", "png"):
     globals()[what](*args)
 else:
     raise SystemExit(__doc__)
