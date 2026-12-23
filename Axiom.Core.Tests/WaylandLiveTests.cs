@@ -515,8 +515,26 @@ public class WaylandLiveTests(ITestOutputHelper output)
         _ = program.StandardOutput.ReadToEndAsync();
         try
         {
-            await Until(() => program.HasExited || _desktop.FrontWindow()?.Title.StartsWith(title, StringComparison.Ordinal) == true, 30,
-                $"'{title}' did not come to the front; in front is '{_desktop.FrontWindow()?.Title}'");
+            DesktopWindow? listed = null;
+            bool InFront() => _desktop.FrontWindow()?.Title.StartsWith(title, StringComparison.Ordinal) == true;
+            try
+            {
+                await Until(() => program.HasExited || (listed = _desktop.Windows().FirstOrDefault(w => w.Title.StartsWith(title, StringComparison.Ordinal))) != null, 30, "it is not listed");
+                await Task.Delay(1000);
+                if (!program.HasExited && !InFront()) // A program that takes long to start may stay behind; Axiom then raises it.
+                {
+                    Line("INFO", name + "/raised", "it did not come to the front by itself");
+                    _desktop.Activate(listed!);
+                }
+                await Until(() => program.HasExited || InFront(), 10, "it does not come to the front");
+            }
+            catch (TimeoutException ex)
+            {
+                await Screenshot($"03-{name}-missing.png");
+                await Run("kill", program.Id.ToString());
+                throw new InvalidOperationException($"{ex.Message}; listed: {string.Join("; ", _desktop.Windows().Select(w => w.Title))}; in front '{_desktop.FrontWindow()?.Title}'; "
+                    + (await Task.WhenAny(complained, Task.Delay(5000)) == complained ? await complained : "its messages did not end"));
+            }
             if (program.HasExited)
                 throw new InvalidOperationException("the window's program ended: " + await complained);
             await Task.Delay(2000);
@@ -534,6 +552,8 @@ public class WaylandLiveTests(ITestOutputHelper output)
             await Task.Delay(1000);
             Check(name + "/clicked", File.Exists(notes) && File.ReadAllLines(notes).Length == 1 && State() == before,
                 $"clicked {x},{y} in a block of {count}; {where}; {refused ?? "sent"}; notes {(File.Exists(notes) ? File.ReadAllText(notes).Trim() : "none")}");
+            if (_plasma)
+                return; // KWin tells where every window is, so what shows of another one may be clicked, as on Windows.
             if (hisRight >= 0) // What shows of the first window lies under or beside this one.
                 await Refused(input, name + "/lower-refused", screen.X + (hisLeft < left ? hisLeft + 4 : hisRight - 4), screen.Y + (hisLeft < left ? hisTop + 4 : hisBottom - 4));
             else
