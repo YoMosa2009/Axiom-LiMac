@@ -486,7 +486,7 @@ public sealed partial class MainWindow : Window
 
     private ControlTheme Quiet => (ControlTheme)this.FindResource("QuietButton")!;
 
-    private async Task RenameAsync(ChatIndexEntry entry)
+    internal async Task RenameAsync(ChatIndexEntry entry)
     {
         if (await AskChatNameAsync(entry.Name) is { } name)
             _session.Chats.Rename(entry.Id, name);
@@ -573,6 +573,7 @@ public sealed partial class MainWindow : Window
     {
         _quote = ReplyContextAttachment.IsUsable(text) ? text!.Trim() : null;
         Quote.IsVisible = _quote != null;
+        ToolTip.SetIsOpen(Quote, false);
         if (_quote == null)
             return;
         QuoteText.Text = ReplyContextAttachment.Preview(_quote);

@@ -105,6 +105,17 @@ internal static class DevScript
             case "search":
                 window.FindControl<TextBox>("SearchBox")!.Text = argument;
                 return argument;
+            case "row": // list index what: rename | pin | menu, for a row of ChatList or WorkplaceList, counted from 0.
+                string[] ask = argument.Split(' ');
+                Button more = window.FindControl<StackPanel>(ask[0])!.GetVisualDescendants().OfType<Button>().Where(button => ToolTip.GetTip(button) as string == "More actions").ElementAt(int.Parse(ask[1]));
+                if (ask[2] == "menu")
+                    more.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                else if (ask[2] == "pin")
+                    window.Session.Chats.SetPinned(window.Session.Chats.List(DateTime.Now)[int.Parse(ask[1])].Entry.Id, true);
+                else
+                    _ = window.RenameAsync(window.Session.Chats.List(DateTime.Now)[int.Parse(ask[1])].Entry);
+                await Task.Delay(500);
+                return argument;
             case "found": // Opens the first message found for the text.
                 window.OpenFound((await window.Session.Chats.SearchAsync(argument, default)).First(result => result.MessageId != null));
                 return window.Session.Chats.Current.Name;
@@ -124,7 +135,8 @@ internal static class DevScript
                 return argument;
             case "meter":
                 return $"{window.FindControl<TextBlock>("ContextLabel")!.Text} | {window.FindControl<TextBlock>("SpeedTitle")!.Text} {window.FindControl<TextBlock>("SpeedValue")!.Text} | "
-                    + (window.FindControl<Border>("ContextNotice")!.IsVisible ? window.FindControl<TextBlock>("ContextNoticeText")!.Text : "no notice");
+                    + (window.FindControl<Border>("ContextNotice")!.IsVisible ? window.FindControl<TextBlock>("ContextNoticeText")!.Text : "no notice")
+                    + (window.FindControl<StackPanel>("CompactionMeter")!.IsVisible ? " | " + window.FindControl<TextBlock>("CompactionLabel")!.Text : string.Empty);
             case "health": // uptime percentage for every model in the menu
                 double uptime = double.Parse(argument, System.Globalization.CultureInfo.InvariantCulture);
                 window.Session.ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, uptime, uptime, uptime, false, "TestProvider"));
@@ -420,6 +432,15 @@ internal static class DevScript
                 page.FindControl<TextBox>("Input")!.Text = rest.Replace("\\n", "\n");
                 _ = page.SendAsync();
                 return "sent";
+            case "paste": // With the clipboard the test filled.
+                page.FindControl<TextBox>("Input")!.Paste();
+                await Task.Delay(1500);
+                return agent.Files.Count + " files, " + string.Join(" | ", agent.SystemLog.Select(entry => entry.Content));
+            case "quote":
+                page.AttachQuote(rest);
+                return page.FindControl<TextBlock>("QuoteText")!.Text;
+            case "question":
+                return agent.Question is { } asked ? $"page {asked.Page}: {asked.Current.Text}" : "none";
             case "compose":
                 return await ComposeAsync(page.FindControl<TextBox>("Input")!, rest);
             case "key":

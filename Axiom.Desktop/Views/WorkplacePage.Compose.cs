@@ -27,6 +27,7 @@ public sealed partial class WorkplacePage
     {
         _quote = ReplyContextAttachment.IsUsable(text) ? text!.Trim() : null;
         Quote.IsVisible = _quote != null;
+        ToolTip.SetIsOpen(Quote, false);
         if (_quote == null)
             return;
         QuoteText.Text = ReplyContextAttachment.Preview(_quote);
