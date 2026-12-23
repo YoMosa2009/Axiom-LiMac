@@ -338,6 +338,35 @@ def tree(name, target):
                     file.write(f"{'  ' * depth}{node.get_role_name()} '{(node.get_name() or '')[:60]}' {held}\n")
                 except Exception as error:
                     file.write(f"{'  ' * depth}gone: {error}\n")
+        wake(name, file)
+
+
+def wake(name, file):
+    """Which question makes a program show what is inside its windows: each is asked once, and the children counted after it."""
+    from gi.repository import Gio, GLib
+    flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+    session = Gio.bus_get_sync(Gio.BusType.SESSION)
+    address = session.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", None, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+    bus = Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+
+    def ask(node, face, method, values=None):
+        try:
+            return bus.call_sync(node[0], node[1], face, method, values, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
+        except Exception as error:
+            return f"error {str(error)[:160]}"
+
+    ACCESSIBLE = "org.a11y.atspi.Accessible"
+    for app in ask(("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root"), ACCESSIBLE, "GetChildren")[0]:
+        called = ask(app, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (ACCESSIBLE, "Name")))
+        if name.lower() not in str(called).lower():
+            continue
+        for frame in ask(app, ACCESSIBLE, "GetChildren")[0]:
+            file.write(f"window {frame}\n  children at first: {ask(frame, ACCESSIBLE, 'GetChildren')}\n")
+            for face, method, values in ((ACCESSIBLE, "GetRelationSet", None), (ACCESSIBLE, "GetAttributes", None), (ACCESSIBLE, "GetInterfaces", None),
+                                         ("org.a11y.atspi.Component", "GetExtents", GLib.Variant("(u)", (1,)))):
+                said = ask(frame, face, method, values)
+                time.sleep(1.5)
+                file.write(f"  after {method} ({str(said)[:100]}): {str(ask(frame, ACCESSIBLE, 'GetChildren'))[:300]}\n")
 
 
 def png(raw, width, height, target):
