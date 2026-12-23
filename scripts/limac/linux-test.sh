@@ -1,7 +1,7 @@
 #!/bin/sh
 # One part of the Linux desktop test, as root inside a throwaway container (.github/workflows/linux-test.yml). It installs
 # packages and makes a user, so never run it on a computer you keep.
-#   linux-test.sh tests|gnome|kde|x11|attack|computer-gnome|computer-kde OUTDIR
+#   linux-test.sh tests|gnome|kde|x11|attack|programs|computer-gnome|computer-kde OUTDIR
 # The repo holds .out/ (packages made with --dev-script) and .cache/tests-linux (the published tests).
 # Every check writes its own line to OUTDIR/report.txt and nothing stops the rest.
 PART=$1 OUT=$2
@@ -39,6 +39,7 @@ fedora)
       xorg-x11-server-Xvfb ImageMagick" ;;
     tests) LIST="$LIST nodejs nodejs-npm perl make gcc dotnet-sdk-10.0 chromium" ;; # What the agent's commands run.
     x11 | attack) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xdg-desktop-portal-gtk" ;;
+    programs) LIST="$LIST xorg-x11-server-Xvfb openbox ImageMagick xmodmap at-spi2-core gobject-introspection gtk3 gtk4 python3-pyqt6 firefox chromium" ;;
   esac
   # shellcheck disable=SC2086
   dnf_get $LIST ;;
@@ -58,6 +59,7 @@ fedora)
     tests) LIST="$LIST nodejs npm make gcc dotnet-sdk-10.0"
       [ "$ID" = debian ] && LIST="$LIST chromium" ;; # Ubuntu's is only a pointer to a snap.
     x11 | attack) LIST="$LIST xvfb openbox imagemagick xdg-desktop-portal-gtk" ;;
+    programs) LIST="$LIST xvfb openbox imagemagick at-spi2-core gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 firefox-esr chromium" ;;
   esac
   # shellcheck disable=SC2086
   apt_get $LIST ;;
@@ -100,6 +102,10 @@ if [ "$PART" = attack ]; then # The Canvas against a page that tries everything 
     esac
     echo "$V canvas/$ENGINE-${MODE%:}: $REST" >> "$OUT/report.txt"
   done
+  chmod -R a+rX "$OUT"; cat "$OUT/report.txt"; exit 0
+fi
+if [ "$PART" = programs ]; then # Computer Use with real programs.
+  runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" sh "$REPO/scripts/limac/programs-test.sh" "$OUT"
   chmod -R a+rX "$OUT"; cat "$OUT/report.txt"; exit 0
 fi
 runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \
