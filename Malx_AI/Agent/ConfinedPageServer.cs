@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Malx_AI.Agent;
@@ -19,7 +18,7 @@ internal sealed class ConfinedPageServer : IDisposable
     private readonly AgentScope _scope;
     private readonly string _root;
     private readonly string _token = "/" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)) + "/";
-    private readonly HttpListener _listener;
+    private readonly LoopbackServer _server = new();
     private readonly string _address;
 
     public ConfinedPageServer(AgentScope scope)
@@ -27,27 +26,7 @@ internal sealed class ConfinedPageServer : IDisposable
         // Attachments outside the folder are for reading by the file tools, not for a page to load.
         _scope = scope with { ReadableAttachments = [], ReadableInternal = [] };
         _root = AgentScope.RealPath(scope.RootPath).TrimEnd('/');
-        for (int attempt = 1; ; attempt++)
-        {
-            // HttpListener cannot choose a port itself, and a free one can be taken before it is used.
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            _address = $"http://127.0.0.1:{((IPEndPoint)probe.LocalEndpoint).Port}{_token}";
-            probe.Stop();
-            _listener = new HttpListener();
-            // Every path, not only the random one, which Answer checks: after a 404 of its own, HttpListener can give the next
-            // request on that connection an empty page (a page that asks for /favicon.ico would lose its next file).
-            _listener.Prefixes.Add(_address[..^_token.Length] + "/");
-            try
-            {
-                _listener.Start();
-                break;
-            }
-            catch (HttpListenerException) when (attempt < 5)
-            {
-                _listener.Close();
-            }
-        }
+        _address = $"http://127.0.0.1:{_server.Port}{_token}";
         _ = Task.Run(AcceptAsync);
     }
 
@@ -65,29 +44,23 @@ internal sealed class ConfinedPageServer : IDisposable
 
     private async Task AcceptAsync()
     {
-        while (true)
-        {
-            HttpListenerContext context;
-            try { context = await _listener.GetContextAsync().ConfigureAwait(false); }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException) { return; }
-            _ = Task.Run(() => Answer(context));
-        }
+        while (await _server.NextAsync(CancellationToken.None).ConfigureAwait(false) is { } request)
+            _ = Task.Run(() => AnswerAsync(request));
     }
 
-    private void Answer(HttpListenerContext context)
+    private async Task AnswerAsync(LoopbackRequest request)
     {
-        HttpListenerResponse response = context.Response;
         try
         {
-            string path = context.Request.Url!.AbsolutePath;
+            string path = request.Url.AbsolutePath;
             // A page opened as a file cannot fetch other files; one that only worked here would mislead the agent.
-            if (context.Request.HttpMethod != "GET" || context.Request.Headers["Sec-Fetch-Dest"] == "empty" || !path.StartsWith(_token, StringComparison.Ordinal))
+            if (request.Method != "GET" || request.Header("Sec-Fetch-Dest") == "empty" || !path.StartsWith(_token, StringComparison.Ordinal))
                 throw new UnauthorizedAccessException();
             string file = _root + "/" + Uri.UnescapeDataString(path[_token.Length..]);
             if (ConfinedFiles.Length(_scope, file) > 64_000_000)
                 throw new IOException("Too large for a page.");
             byte[] bytes = ConfinedFiles.ReadAllBytes(_scope, file);
-            response.ContentType = Path.GetExtension(file).ToLowerInvariant() switch
+            string type = Path.GetExtension(file).ToLowerInvariant() switch
             {
                 ".html" or ".htm" => "text/html; charset=utf-8",
                 ".js" or ".mjs" => "text/javascript; charset=utf-8",
@@ -109,21 +82,13 @@ internal sealed class ConfinedPageServer : IDisposable
                 ".webm" => "video/webm",
                 _ => "application/octet-stream",
             };
-            response.Headers["Cache-Control"] = "no-store"; // The agent edits the file and opens it again.
-            response.ContentLength64 = bytes.Length;
-            response.OutputStream.Write(bytes);
+            await request.AnswerAsync(200, type, bytes).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or HttpListenerException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            try { response.StatusCode = 404; }
-            catch (Exception late) when (late is InvalidOperationException or ObjectDisposedException) { }
-        }
-        finally
-        {
-            try { response.Close(); }
-            catch (Exception ex) when (ex is IOException or HttpListenerException or InvalidOperationException) { }
+            await request.AnswerAsync(404).ConfigureAwait(false);
         }
     }
 
-    public void Dispose() => _listener.Close();
+    public void Dispose() => _server.Dispose();
 }

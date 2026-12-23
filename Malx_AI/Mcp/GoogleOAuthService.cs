@@ -48,12 +48,9 @@ namespace Malx_AI.Mcp
             string state = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
                 .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-            using var listener = new HttpListener();
-            int port = PickFreePort();
+            using var server = new LoopbackServer();
             // Trailing slash is required — must match redirect_uri sent to Google exactly.
-            string redirectUri = $"http://127.0.0.1:{port}/oauth2/callback/";
-            listener.Prefixes.Add(redirectUri);
-            listener.Start();
+            string redirectUri = $"http://127.0.0.1:{server.Port}/oauth2/callback/";
 
             string scopeParam = string.Join(' ', scopes);
             string authUrl =
@@ -85,32 +82,26 @@ namespace Malx_AI.Mcp
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeoutCts.CancelAfter(TimeSpan.FromMinutes(5));
 
-            HttpListenerContext context;
+            LoopbackRequest request;
             try
             {
-                context = await listener.GetContextAsync().WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                request = (await server.NextAsync(new Uri(redirectUri).AbsolutePath, timeoutCts.Token).ConfigureAwait(false))!;
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
                 throw new TimeoutException("Google sign-in timed out. Click Connect again and complete login in the browser.");
             }
 
-            string? code = context.Request.QueryString["code"];
-            string? returnedState = context.Request.QueryString["state"];
-            string? error = context.Request.QueryString["error"];
+            string? code = request.Query("code");
+            string? returnedState = request.Query("state");
+            string? error = request.Query("error");
 
             bool success = string.IsNullOrWhiteSpace(error) && !string.IsNullOrWhiteSpace(code);
             string html = success
                 ? BuildSuccessHtml()
                 : BuildFailureHtml(error ?? "Missing authorization code.");
 
-            byte[] buffer = Encoding.UTF8.GetBytes(html);
-            context.Response.ContentType = "text/html; charset=utf-8";
-            context.Response.ContentLength64 = buffer.Length;
-            context.Response.StatusCode = success ? 200 : 400;
-            await context.Response.OutputStream.WriteAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false);
-            context.Response.OutputStream.Close();
-            listener.Stop();
+            await request.AnswerAsync(success ? 200 : 400, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(html)).ConfigureAwait(false);
 
             if (!string.IsNullOrWhiteSpace(error))
                 throw new InvalidOperationException("Google authorization failed: " + error);
@@ -303,15 +294,6 @@ namespace Malx_AI.Mcp
         private static string Base64Url(byte[] bytes)
         {
             return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        }
-
-        private static int PickFreePort()
-        {
-            var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            return port;
         }
 
         private static string Truncate(string text, int max)

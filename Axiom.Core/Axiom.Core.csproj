@@ -158,6 +158,7 @@
     <Compile Include="..\Malx_AI\Agent\AgentTool.cs" Link="Shared\Agent\AgentTool.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentShellHost.cs" Link="Shared\Agent\AgentShellHost.cs" />
     <Compile Include="..\Malx_AI\Agent\ConfinedFiles.cs" Link="Shared\Agent\ConfinedFiles.cs" />
+    <Compile Include="..\Malx_AI\LoopbackServer.cs" Link="Shared\LoopbackServer.cs" />
     <Compile Include="..\Malx_AI\Agent\ConfinedPageServer.cs" Link="Shared\Agent\ConfinedPageServer.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentPermissionPolicy.cs" Link="Shared\Agent\AgentPermissionPolicy.cs" />
     <Compile Include="..\Malx_AI\Agent\AgentToolCallParser.cs" Link="Shared\Agent\AgentToolCallParser.cs" />
