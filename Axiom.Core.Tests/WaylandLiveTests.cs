@@ -359,6 +359,15 @@ public class WaylandLiveTests(ITestOutputHelper output)
             }
             else
             {
+                // Step by step, with times to compare with the window's log: the first use of the pointer can set something off.
+                string Now() => DateTime.UtcNow.ToString("HH:mm:ss.fff");
+                string times = $"{Now()} asked: {_desktop.Refusal(pointer: true) ?? "allowed"}, {_desktop.RefusalAt(x, y) ?? "allowed there"}";
+                await Task.Delay(1500);
+                times += $"; {Now()} moved: {_desktop.MoveCursor(x, y)}, {Now()}";
+                await Task.Delay(1500);
+                await Screenshot("03-first-move.png");
+                await Python("shell", "tree", Path.Combine(Out!, "shell-tree-first-move.txt"));
+                Line("INFO", "click/times", times + $"; {Now()} clicking");
                 input.Click(x, y);
                 await Task.Delay(800);
                 Check("click/presses-the-button", State()?.pressed == 1, $"clicked {x},{y}; pressed {State()?.pressed} time(s)");
