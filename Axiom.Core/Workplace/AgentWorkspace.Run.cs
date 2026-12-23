@@ -488,7 +488,7 @@ internal sealed partial class AgentWorkspace
 
     private string DescribeFiles(string request)
     {
-        var index = AttachmentReferenceResolver.BuildIndex(Files.Select(file => (file.Document.Name, file.Document.IsImage, file.Document.IsImage ? "image" : "document")));
+        IReadOnlyList<AttachmentReferenceEntry> index = FileIndex();
         string resolution = AttachmentReferenceResolver.BuildResolutionBlock(request, index);
         return AgentRunText.DescribeAttachments(Files.Select(file => (file.Document.Name, file.Document.IsImage, file.Document.FilePath, file.Document.OriginalPath)))
             + "\n\n" + (string.IsNullOrEmpty(resolution) ? AttachmentReferenceResolver.BuildManifest(index) : AttachmentReferenceResolver.BuildManifest(index) + "\n\n" + resolution);

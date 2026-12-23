@@ -182,7 +182,7 @@ public sealed class WorkplacePanel : UserControl
             var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(2), Background = Brush.Parse(color), VerticalAlignment = VerticalAlignment.Center }, Words(name, 13, "NotebookTextBrush") } };
             _body.Children.Add(Row(label, new StackPanel { Orientation = Orientation.Horizontal, Children = { Muted(AgentWorkspace.FormatTokens(tokens)), share } }));
         }
-        foreach (string line in new[] { $"> MCP tools   {_workspace.ConnectorTools()}", $"> Memory files   {_workspace.MemoryFileCount} (.md)" })
+        foreach (string line in new[] { $"> MCP tools   {_workspace.ConnectorTools}", $"> Memory files   {_workspace.MemoryFileCount} (.md)" })
             _body.Children.Add(Words(line, 13, "DarkSecondaryBrush"));
         var compact = new Button { Content = "Compact session", Height = 32, Padding = new Thickness(12, 0), Theme = Look("SubtleButton"), IsEnabled = !_workspace.IsRunning };
         compact.Click += (_, _) => _ = _workspace.CompactNowAsync();
@@ -197,7 +197,7 @@ public sealed class WorkplacePanel : UserControl
         {
             Button open = Link(System.IO.Path.GetFileName(file), () => FileRequested?.Invoke(file));
             open.HorizontalAlignment = HorizontalAlignment.Left;
-            ToolTip.SetTip(open, file);
+            ToolTip.SetTip(open, file + "\nOpen in Project Canvas");
             _body.Children.Add(open);
         }
 

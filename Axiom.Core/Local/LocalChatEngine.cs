@@ -495,7 +495,7 @@ public sealed partial class LocalChatEngine
             || IsPythonCodingRequest(request.UserText)
             || response.ToString().Contains("```python", StringComparison.OrdinalIgnoreCase));
         if (runPython && !string.IsNullOrWhiteSpace(answer))
-            answer = StripThinkBlocksAndLeadingBlankLines(await LocalSandbox.AppendResultsAsync(answer, code => RunPythonAsync(code, request, python, token)));
+            answer = StripThinkBlocksAndLeadingBlankLines(await LocalSandbox.AppendResultsAsync(answer, request.Sandbox.IsEligible, code => RunPythonAsync(code, request, python, token)));
         return (parsed, answer);
     }
 

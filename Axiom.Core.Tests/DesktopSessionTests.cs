@@ -8,7 +8,7 @@ using Xunit;
 [Collection("computer use")]
 public class DesktopSessionTests
 {
-    private sealed class Run
+    internal sealed class Run
     {
         public FakeDesktop Desktop { get; init; } = new();
         public FakeViews Views { get; } = new();

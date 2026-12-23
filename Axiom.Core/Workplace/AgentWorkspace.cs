@@ -396,6 +396,22 @@ internal sealed partial class AgentWorkspace
         return problems;
     }
 
+    /// <summary>The number and kind of every file of the session, as the model and the user name them ("the 2nd spreadsheet").</summary>
+    public IReadOnlyList<AttachmentReferenceEntry> FileIndex() =>
+        AttachmentReferenceResolver.BuildIndex(Files.Select(file => (file.Document.Name, file.Document.IsImage, KindLabel(file.Document))));
+
+    private static string KindLabel(WorkplaceDocumentDto document) => document.IsImage ? "image" : Path.GetExtension(document.Name).ToLowerInvariant() switch
+    {
+        ".pdf" => "PDF document",
+        ".docx" or ".odt" or ".rtf" => "word-processing document",
+        ".xlsx" or ".ods" or ".csv" or ".tsv" => "spreadsheet",
+        ".pptx" or ".odp" => "presentation",
+        ".epub" => "e-book",
+        ".ipynb" => "Jupyter notebook",
+        ".md" or ".markdown" or ".txt" => "text document",
+        _ => "text/code file"
+    };
+
     public void RemoveFile(WorkplaceFile file)
     {
         if (!Files.Remove(file))

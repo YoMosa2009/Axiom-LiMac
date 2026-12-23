@@ -267,7 +267,7 @@ public sealed class LocalChatTests
         Assert.SkipWhen(PythonInterpreter.Find() == null, "No Python on this computer.");
         LocalChatEngine engine = await EngineAsync(reply: ["```python\nprint(20 + 3)\n```"]);
 
-        ChatMessage reply = await AskAsync(engine, [], "Show me some code");
+        ChatMessage reply = await AskAsync(engine, [], "How much energy is that in total?");
 
         Assert.Contains("Computed Result\n- 23", reply.Content);
         await engine.UnloadAsync();
@@ -293,14 +293,21 @@ public sealed class LocalChatTests
     {
         var ran = new List<string>();
         string answer = "```python\nprint(1)\n```\n```html\n<p>3 km</p>\n```\n```\nprint(2)\n```\n```json\n{}\n```\n```py\nprint(3)\n```";
-        string shown = await LocalSandbox.AppendResultsAsync(answer, code =>
+        Task<PythonCodeExecutionOutcome> Run(string code)
         {
             ran.Add(code);
             return Task.FromResult(new PythonCodeExecutionOutcome { Code = "print(9)", WasCorrected = true, ExecutionResult = "[[PYTHON RESULT]]\n9\n[[END PYTHON RESULT]]" });
-        });
+        }
+        string shown = await LocalSandbox.AppendResultsAsync(answer, showResults: true, Run);
         Assert.Equal(3, ran.Count);
         Assert.Contains("print(2)", ran);
         Assert.Contains("```html\n<p>3 km</p>\n```", shown);
         Assert.Contains("```json\n{}\n```", shown);
+        Assert.Contains("Computed Result", shown);
+
+        // Someone who asked for a program gets the repaired one, without a result under it.
+        string program = await LocalSandbox.AppendResultsAsync(answer, showResults: false, Run);
+        Assert.Contains("print(9)", program);
+        Assert.DoesNotContain("Computed Result", program);
     }
 }

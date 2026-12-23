@@ -3,6 +3,7 @@ using System.Text;
 using Axiom.Core.Platform;
 using Malx_AI;
 using Malx_AI.Agent;
+using Malx_AI.Mcp;
 
 namespace Axiom.Core.Workplace;
 
@@ -150,8 +151,11 @@ internal sealed partial class AgentWorkspace
     /// <summary>When the provider last reported the size, if that is what <see cref="ContextUsage"/> shows.</summary>
     public DateTime? MeasuredAt => _measuredAt;
 
-    /// <summary>Tools of the connected services, for the context figures. Set by the app, which has the connections.</summary>
-    public Func<int> ConnectorTools { get; set; } = () => 0;
+    /// <summary>The connected services. Set by the app; null until they are loaded.</summary>
+    public Func<McpConnectorService?> Connectors { get; set; } = () => null;
+
+    /// <summary>Tools of the connected services, for the context figures.</summary>
+    public int ConnectorTools => Connectors() is { } connectors && connectors.IsAnyConnected() ? connectors.GetActiveTools(null).Count : 0;
 
     /// <summary>How many tracker files this session keeps as its memory: 0 or 1.</summary>
     public int MemoryFileCount => File.Exists(TrackerPath()) ? 1 : 0;
@@ -170,7 +174,7 @@ internal sealed partial class AgentWorkspace
         // Asked at every key press, so the file is read only after it was written.
         if (_trackerPath.Length == 0 || _trackerTokens < 0)
             _trackerTokens = Tokens(WorkplaceTaskTrackerFileService.ReadTrackerForCompactionContext(TrackerPath(), 3500));
-        int connectorTools = ConnectorTools();
+        int connectorTools = ConnectorTools;
         var estimate = new WorkplaceContextEstimate(messages, AgentToolSchemas.All().Count * 165, connectorTools * 220,
             _skills.Skills.Count(skill => skill.IsAttached) * 280, 1100, connectorTools > 0 ? 420 : 0,
             _trackerTokens == 0 ? 0 : Math.Max(80, _trackerTokens), Tokens(pending));

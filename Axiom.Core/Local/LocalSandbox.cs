@@ -172,10 +172,10 @@ internal static class LocalSandbox
         string.IsNullOrWhiteSpace(preamble) ? code : preamble.TrimEnd() + "\n\n" + code;
 
     /// <summary>
-    /// Runs every code block of a reply and puts the result under it. <paramref name="execute"/> runs one block, with
-    /// its one repair.
+    /// Runs every code block of a reply, which repairs one that fails. <paramref name="execute"/> runs one block, with its
+    /// one repair. The result goes under the block when the question was a calculation, not when it asked for a program.
     /// </summary>
-    public static async Task<string> AppendResultsAsync(string answer, Func<string, Task<PythonCodeExecutionOutcome>> execute)
+    public static async Task<string> AppendResultsAsync(string answer, bool showResults, Func<string, Task<PythonCodeExecutionOutcome>> execute)
     {
         if (string.IsNullOrWhiteSpace(answer))
             return answer;
@@ -197,6 +197,8 @@ internal static class LocalSandbox
                 updated = updated.Remove(match.Index, match.Length).Insert(match.Index, codeBlock);
             }
 
+            if (!showResults)
+                continue;
             string result = outcome.ExecutionResult;
             string insertion = result.StartsWith("[[PYTHON TIMEOUT]]", StringComparison.OrdinalIgnoreCase)
                 ? "<div class=\"sandbox-timeout-block\"><div class=\"sandbox-timeout-label\">Sandbox Timeout</div><div class=\"sandbox-timeout-note\">The script took too long to execute.</div></div>"

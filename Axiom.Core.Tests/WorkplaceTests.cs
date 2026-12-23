@@ -293,6 +293,27 @@ public sealed class WorkplaceTests
     }
 
     [Fact]
+    public async Task AttachedFilesKeepTheirNumberAndKind()
+    {
+        string folder = TestSetup.NewFolder(), notes = Path.Combine(folder, "notes.md"), sums = Path.Combine(folder, "sums.csv"), code = Path.Combine(folder, "main.py");
+        File.WriteAllText(notes, "# Notes");
+        File.WriteAllText(sums, "a,b\n1,2");
+        File.WriteAllText(code, "print(1)");
+        using var server = new FakeChatServer(new Reply(["Read it."]), new Reply(["Read them."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        await workplace.AttachAsync([notes]);
+        await workplace.SendAsync("What does the file say?");
+
+        Assert.Empty(await workplace.AttachAsync([sums, code]));
+
+        // The sent file keeps number 1, so a new one is the 2nd, for the user and for the model.
+        Assert.Equal([(1, "notes.md", "text document"), (2, "sums.csv", "spreadsheet"), (3, "main.py", "text/code file")],
+            workplace.FileIndex().Select(entry => (entry.Number, entry.Name, entry.KindLabel)));
+        await workplace.SendAsync("Add up the 2nd attached file");
+        Assert.Contains("attachment 2: sums.csv (spreadsheet", Sent(server, server.Requests.Count - 1));
+    }
+
+    [Fact]
     public async Task AnEarlierRunCanBeUndoneAgainOnceTheLaterOneIsTakenBack()
     {
         string file = Path.Combine(_folder, "page.txt");

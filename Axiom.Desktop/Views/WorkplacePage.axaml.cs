@@ -99,7 +99,7 @@ public sealed partial class WorkplacePage : UserControl
         SetUpCanvas();
         SetUpCompose();
         _workspace.SaveCloudModel = id => session.Settings.Set(SettingsStore.SelectedModelSetting, id);
-        _workspace.ConnectorTools = () => session.Connectors?.IsAnyConnected() == true ? session.Connectors.GetActiveTools(null).Count : 0;
+        _workspace.Connectors = () => session.Connectors;
         _dictation = DictationButton.Attach(MicButton, Input, _workspace.ShowNotice);
         // Files that came with a message, and those of a session opened again; nothing happens when they did not change.
         _workspace.Changed += () => _ = _workspace.Knowledge.RefreshAsync();
@@ -465,13 +465,14 @@ public sealed partial class WorkplacePage : UserControl
     private void FillTray()
     {
         Tray.Children.Clear();
-        foreach (WorkplaceFile file in _workspace.Files.Where(file => file.IsPending))
+        IReadOnlyList<AttachmentReferenceEntry> index = _workspace.FileIndex();
+        foreach ((WorkplaceFile file, AttachmentReferenceEntry entry) in _workspace.Files.Zip(index).Where(pair => pair.First.IsPending))
         {
             WorkplaceDocumentDto document = file.Document;
             var item = new AttachmentPreviewItem
             {
-                Number = Tray.Children.Count + 1, Name = document.Name, KindLabel = document.Type, IsImage = document.IsImage,
-                SizeLabel = ChatDocumentContext.FormatAttachmentSize(document.FileSizeBytes), TotalCount = _workspace.Files.Count,
+                Number = entry.Number, Name = entry.Name, KindLabel = entry.KindLabel, IsImage = document.IsImage, PositionLabel = entry.PositionLabel,
+                SizeLabel = ChatDocumentContext.FormatAttachmentSize(document.FileSizeBytes), TotalCount = index.Count,
             };
             Tray.Children.Add(new AttachmentChip(item, new ChatDocumentAttachment { Name = document.Name, Kind = document.Type, Base64Data = document.Base64Data }, Look("QuietButton"), () => _workspace.RemoveFile(file)));
         }

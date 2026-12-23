@@ -70,6 +70,31 @@ public sealed class ConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task ComputerUseLearnsWhoOwnsTheUsersRepositoryFromTheConnectedGitHub()
+    {
+        McpConnectorService service = NewService(out McpSecureStore store);
+        await service.ConnectGitHubAsync(default, new ListProgress());
+        Assert.True(await store.Pending);
+        List<string> asked = [];
+        var agent = new Axiom.Core.ComputerUse.ComputerUseAgent(new FakeDesktop(), new FakeViews(), new FakeEncoder())
+        {
+            ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, 99, 99, 99, false, "TestProvider")),
+            Complete = (_, payload, _, _) => { asked.Add(payload); return Task.FromResult((payload.StartsWith("[COMPUTER USE GOAL]", StringComparison.Ordinal) ? DesktopSessionTests.Run.Done : "no plan", "")); },
+        };
+        using var server = new FakeChatServer();
+        var cloud = new OpenRouterChatService();
+        cloud.SetCustomEndpoint(server.Url, "test-key-not-real-123", "test-vision", contextWindowTokens: 32768);
+        var workplace = new Axiom.Core.Workplace.AgentWorkspace(cloud, new Axiom.Core.Local.LocalChatEngine(),
+            new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json"))) { ComputerUse = agent, Connectors = () => service };
+        workplace.StartNew(TestSetup.NewFolder());
+        workplace.UseModel(Axiom.Core.Workplace.WorkplaceBackend.Hybrid);
+
+        Assert.True(await workplace.SendAsync("@ComputerUse open my GitHub repository called garden"));
+
+        Assert.Contains(asked, payload => payload.Contains("https://github.com/made-up-user/garden", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ASignInWithTheWrongStateIsRefused()
     {
         _fake.State = "not-the-one";
@@ -275,6 +300,7 @@ public sealed class ConnectorTests : IDisposable
                 "/github.com/login/device/code" => new { device_code = "made-up-device", user_code = "WDJB-MJHT", verification_uri = "https://github.com/login/device", interval = 5, expires_in = 60 },
                 "/github.com/login/oauth/access_token" => new { access_token = "made-up-github-token" },
                 "/api.github.com/user" => new { login = "made-up-user" },
+                "/api.github.com/user/repos" => new[] { new { full_name = "made-up-user/garden", @private = false, default_branch = "main", html_url = "https://github.com/made-up-user/garden" } },
                 "/api.todoist.com/oauth/access_token" => new { access_token = "made-up-todoist-token" },
                 _ when path.EndsWith("/messages/send") => Count(),
                 _ => new { }

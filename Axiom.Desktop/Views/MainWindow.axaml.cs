@@ -977,6 +977,7 @@ public sealed partial class MainWindow : Window
         UpdateComposer();
         // Anonymous usage counts (mode and effort only, never content); off when diagnostics are off.
         DiagnosticsService.RecordFeature("Chat.Send", _session.UsingLocal ? "local"
+            : _session.Cloud.IsManagedEndpointModel(_session.Engine.ModelId) ? "axiom-cloud"
             : _session.Cloud.IsCustomEndpointModel(_session.Engine.ModelId) ? "hybrid" : "openrouter");
         DiagnosticsService.RecordFeature("Effort", EffortPreferenceStore.Current.ToString());
         // Every reply of this turn reports its speed here, a local one too.
