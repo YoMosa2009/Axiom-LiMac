@@ -612,4 +612,137 @@ public sealed class WorkplaceTests
         Assert.Contains("Axiom was closed", again.Goal.StatusReason);
         Assert.False(again.IsRunning);
     }
+
+    [Fact]
+    public async Task ASendClearsTheTargetsReadInTheUsersBrowser()
+    {
+        var desktop = new FakeDesktop();
+        desktop.Open.Add(FakeDesktop.Window(1, "firefox", "Shop - Mozilla Firefox", 100));
+        desktop.ControlsNow.AddRange(
+        [
+            new ScreenControl("Document", "Shop", new Area(0, 0, 800, 600)) { Id = "doc", Showing = true, Address = "https://example.com/" },
+            new ScreenControl("Button", "Next page", new Area(10, 10, 100, 20)) { Id = "next", InDocument = true, Enabled = true, Showing = true },
+        ]);
+        static Reply Browse(object arguments) => Call("browser_control", JsonSerializer.Serialize(arguments));
+        using var server = new FakeChatServer(
+            Browse(new { action = "open", url = "https://example.com", visible = "true" }),
+            Browse(new { action = "inspect" }),
+            new Reply(["Seen."]),
+            Browse(new { action = "click", target_id = "b1" }),
+            new Reply(["Done."]), new Reply(["Done."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        workplace.UseDesktop(desktop, new FakeEncoder());
+        workplace.OpenPage = url => AgentToolResult.Ok("Opened.");
+        await workplace.SendAsync("Open the shop where I can see it");
+        Assert.Contains("b1 [click] Next page", Sent(server, 2));
+
+        Task<bool> run = workplace.SendAsync("Now go to the next page");
+        await Until(() => run.IsCompleted || workplace.Approval != null);
+
+        Assert.Null(workplace.Approval); // the old target id is not offered for approval, let alone clicked
+        await run;
+        Assert.Contains("Inspect the browser first", Sent(server, server.Requests.Count - 1));
+        Assert.Empty(desktop.Sent);
+    }
+
+    [Fact]
+    public async Task TheCanvasTakesTheLastFileARunWrote()
+    {
+        using var server = new FakeChatServer(Write("one.md", "1"), Write("two.md", "2"), new Reply(["Done."]),
+            Write("one.md", "again"), new Reply(["Done."]), new Reply(["Done."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        await workplace.SendAsync("Write two notes");
+        Assert.Equal("two.md", (await workplace.LatestWrittenFileAsync(workplace.Cards[^1]))!.Name);
+
+        // Written first in the session, last in this run.
+        await workplace.SendAsync("Change the first note");
+        Assert.Equal("one.md", (await workplace.LatestWrittenFileAsync(workplace.Cards[^1]))!.Name);
+    }
+
+    [Fact]
+    public async Task ALocalModelWithAProjectorNextToItCanSeeInAgentRuns()
+    {
+        NativeBackendInit.Configure();
+        string models = TestSetup.NewFolder(), model = Path.Combine(models, "tiny.gguf");
+        TinyGguf.Write(model);
+        var local = new LocalChatEngine();
+        var workplace = new AgentWorkspace(new OpenRouterChatService(), local, new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json")));
+        workplace.StartNew(_folder);
+
+        Assert.Null(await workplace.ChooseLocalModelAsync(model));
+        Assert.Equal(WorkplaceBackend.Local, workplace.Backend);
+        Assert.False(workplace.SeesPictures);
+
+        string projector = Path.Combine(models, "mmproj-tiny.gguf");
+        TinyGguf.WriteProjector(projector);
+        Assert.True(workplace.SeesPictures);
+        Assert.Contains("vision projector (mmproj)", await workplace.ChooseLocalModelAsync(projector));
+        await local.UnloadAsync();
+    }
+
+    [Fact]
+    public async Task TheLogOfTheLastMessageIsClearedAtASend()
+    {
+        using var server = new FakeChatServer(new Reply(["Hello."]), new Reply(["Hello."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+        workplace.AddLog("warning", "an old warning");
+        Assert.Equal(1, workplace.UnreadLogEntries);
+
+        await workplace.SendAsync("Hello");
+
+        Assert.DoesNotContain(workplace.SystemLog, entry => entry.Content == "an old warning");
+        Assert.Equal(0, workplace.UnreadLogEntries);
+    }
+
+    [Fact]
+    public void ASingleChoiceGoesOnToTheNextQuestion()
+    {
+        Assert.True(AskUserRequest.TryParse(new Dictionary<string, string>
+        {
+            ["questions"] = """[{"question":"Colour?","options":["Red","Blue"]},{"question":"Sizes?","multiSelect":true,"options":["S","L"]},{"question":"Shape?","options":["Round","Square"]}]""",
+        }, out AskUserRequest? request, out string error), error);
+        var question = new WorkplaceQuestion(request!);
+
+        question.Choose("Red");
+        Assert.Equal(1, question.Page);
+        question.Choose("S"); // several may apply: the page stays
+        question.Choose("L");
+        Assert.Equal(1, question.Page);
+        question.GoTo(2);
+        question.Choose("Round");
+        question.Choose("Round"); // the last page stays, and a second pick keeps the choice
+        Assert.Equal(2, question.Page);
+        Assert.True(question.IsPicked("Round"));
+    }
+
+    [Fact]
+    public async Task ThePickedCloudModelIsSavedAndGivesWayWhenItsKeyIsGone()
+    {
+        using var server = new FakeChatServer(new Reply(["Hello."]), new Reply(["Hello."]));
+        var service = new OpenRouterChatService();
+        var workplace = new AgentWorkspace(service, new LocalChatEngine(), new AxiomCapabilityRegistry(Path.Combine(TestSetup.NewFolder(), "skills.json")))
+        {
+            ModelHealth = _ => Task.FromResult(new OpenRouterModelHealth(true, 99, 99, 99, false, "TestProvider")),
+        };
+        var saved = new List<string>();
+        workplace.SaveCloudModel = saved.Add;
+        workplace.StartNew(_folder);
+
+        Assert.Contains("needs an OpenRouter API key", workplace.ChooseCloudModel(OpenRouterChatService.DefaultModelId));
+        Assert.Empty(saved);
+
+        service.SetApiKey("sk-or-v1-" + new string('0', 64));
+        Assert.Null(workplace.ChooseCloudModel(OpenRouterChatService.DefaultModelId));
+        Assert.Equal([OpenRouterChatService.DefaultModelId], saved);
+
+        // The key is removed and a subscription is there instead.
+        service.SetApiKey(string.Empty);
+        service.SetManagedEndpoint(server.Url, "test-token-not-real-123");
+        Assert.True(await workplace.SendAsync("Hello"));
+
+        Assert.Equal(OpenRouterChatService.AxiomManagedModelId, workplace.CloudModelId);
+        Assert.NotEmpty(server.Requests);
+        Assert.Single(saved); // a fallback is not the user's choice
+    }
 }

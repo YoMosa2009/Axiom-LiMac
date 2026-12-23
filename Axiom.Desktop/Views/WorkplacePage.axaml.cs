@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Axiom.Core;
 using Axiom.Core.Speech;
 using Axiom.Core.Workplace;
 using Malx_AI;
@@ -62,6 +63,7 @@ public sealed partial class WorkplacePage : UserControl
             };
             _transcript.FileRequested += change => _ = OpenChangeAsync(change);
             _transcript.CopyRequested += text => _ = TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(text);
+            _transcript.AttachRequested += AttachQuote;
             _transcript.ShortcutPressed += key => ShortcutPressed?.Invoke(key);
             _transcript.UndoRequested += message => _ = _workspace.UndoAsync(message);
             _transcript.RewindRequested += (message, scope) => _ = RewindAsync(message, scope);
@@ -91,6 +93,9 @@ public sealed partial class WorkplacePage : UserControl
         Side.TabChanged += ShowPanelButtons;
         Side.FileRequested += file => _ = OpenInCanvasAsync(file);
         SetUpCanvas();
+        SetUpCompose();
+        _workspace.SaveCloudModel = id => session.Settings.Set(SettingsStore.SelectedModelSetting, id);
+        _workspace.ConnectorTools = () => session.Connectors?.IsAnyConnected() == true ? session.Connectors.GetActiveTools(null).Count : 0;
         _dictation = DictationButton.Attach(MicButton, Input, _workspace.ShowNotice);
         // Files that came with a message, and those of a session opened again; nothing happens when they did not change.
         _workspace.Changed += () => _ = _workspace.Knowledge.RefreshAsync();
@@ -375,8 +380,12 @@ public sealed partial class WorkplacePage : UserControl
 
     private void Pick(WorkplaceQuestion question, string label)
     {
-        question.Toggle(label);
+        int page = question.Page;
+        question.Choose(label);
         DrawQuestion(question);
+        // So the number keys reach the new page too.
+        if (question.Page != page)
+            (QuestionOptions.Children.FirstOrDefault() ?? (Control)QuestionWritten).Focus();
     }
 
     private void TurnQuestionPage(int step)
@@ -400,12 +409,13 @@ public sealed partial class WorkplacePage : UserControl
         if (e.KeyModifiers != KeyModifiers.None || _workspace.Question is not { } question)
             return;
         bool writing = QuestionWritten.IsFocused || !string.IsNullOrEmpty(Input.Text);
+        int digit = e.Key is >= Key.D1 and <= Key.D4 ? e.Key - Key.D1 : e.Key is >= Key.NumPad1 and <= Key.NumPad4 ? e.Key - Key.NumPad1 : -1;
         if (e.Key == Key.Escape)
             question.SkipAll();
         else if (e.Key is Key.Enter && QuestionWritten.IsFocused)
             NextQuestion();
-        else if (!writing && e.Key is >= Key.D1 and <= Key.D9 && e.Key - Key.D1 < question.Current.Options.Count)
-            Pick(question, question.Current.Options[e.Key - Key.D1].Label);
+        else if (!writing && digit >= 0 && digit < question.Current.Options.Count)
+            Pick(question, question.Current.Options[digit].Label);
         else
             return;
         e.Handled = true;
@@ -425,7 +435,16 @@ public sealed partial class WorkplacePage : UserControl
     {
         if (_dictation != null)
             await _dictation.StopQuietlyAsync(); // The words still being spoken are in the box after this.
-        text ??= Input.Text ?? string.Empty;
+        if (text == null)
+        {
+            text = Input.Text ?? string.Empty;
+            // The quote goes with a message, not with a goal command or the answer to a question.
+            if (_quote != null && _workspace.Question == null && !string.IsNullOrWhiteSpace(text) && !WorkplaceGoals.TryParseCommand(text.Trim(), out _))
+            {
+                text = ReplyContextAttachment.Compose(_quote, text);
+                AttachQuote(null);
+            }
+        }
         // Cleared first: a run takes minutes, and the next message is typed meanwhile.
         Input.Text = string.Empty;
         if (!await _workspace.SendAsync(text) && string.IsNullOrEmpty(Input.Text))
@@ -482,9 +501,13 @@ public sealed partial class WorkplacePage : UserControl
             return;
         if (await _workspace.RewindAsync(plan) is { } text)
         {
-            Input.Text = text;
+            // What was typed meanwhile is not replaced.
+            if (string.IsNullOrWhiteSpace(Input.Text))
+            {
+                Input.Text = text;
+                Input.CaretIndex = text.Length;
+            }
             Input.Focus();
-            Input.CaretIndex = text.Length;
         }
     }
 
@@ -516,11 +539,30 @@ public sealed partial class WorkplacePage : UserControl
         {
             bool hybrid = _session.Cloud.IsCustomEndpointModel(model.Id);
             bool selected = hybrid ? _workspace.Backend == WorkplaceBackend.Hybrid : _workspace.Backend == WorkplaceBackend.Cloud && _workspace.CloudModelId == model.Id;
-            return (model.Label, selected, (Action)(() => _workspace.UseModel(hybrid ? WorkplaceBackend.Hybrid : WorkplaceBackend.Cloud, hybrid ? null : model.Id)));
+            return (model.Label, selected, (Action)(() =>
+            {
+                if (hybrid)
+                    _workspace.UseModel(WorkplaceBackend.Hybrid);
+                else if (_workspace.ChooseCloudModel(model.Id) is { } problem)
+                    StatusShown?.Invoke(problem);
+            }));
         }).ToList();
         if (_session.Local.IsLoaded)
-            entries.Add((_session.Local.ModelName + " (on this computer)", _workspace.Backend == WorkplaceBackend.Local, () => _workspace.UseModel(WorkplaceBackend.Local)));
-        MainWindow.OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight, entries.ToArray());
+            entries.Add(("Local · " + _session.Local.ModelName, _workspace.Backend == WorkplaceBackend.Local, () => _workspace.UseModel(WorkplaceBackend.Local)));
+        entries.Add((_session.Local.IsLoaded ? "Choose another local model…" : "Choose a local model…", false, () => _ = PickLocalModelAsync()));
+        List<MenuItem> items = MainWindow.OpenMenu(ModelButton, PlacementMode.TopEdgeAlignedRight, entries.ToArray());
+        ToolTip.SetTip(items[^1], "Pick a .gguf file to run on this computer");
+    }
+
+    private async Task PickLocalModelAsync()
+    {
+        var picked = await Owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose a local model",
+            FileTypeFilter = [new FilePickerFileType("GGUF models") { Patterns = ["*.gguf", "*.GGUF"] }],
+        });
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path && await _workspace.ChooseLocalModelAsync(path) is { } problem)
+            StatusShown?.Invoke(problem);
     }
 
     private void OpenPlusMenu()

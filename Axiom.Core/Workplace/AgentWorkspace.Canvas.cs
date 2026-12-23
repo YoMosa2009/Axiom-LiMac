@@ -26,6 +26,13 @@ internal sealed partial class AgentWorkspace
         return files;
     }
 
+    /// <summary>The last file of a run's changes that the canvas can show, or null.</summary>
+    public async Task<WorkplaceCanvasFile?> LatestWrittenFileAsync(WorkplaceChatMessage result)
+    {
+        IReadOnlyList<WorkplaceCanvasFile> files = await CanvasFilesAsync();
+        return result.FileChanges.Reverse().Select(change => files.FirstOrDefault(file => file.Path == change.Path)).FirstOrDefault(file => file != null);
+    }
+
     /// <summary>The file a name in an answer means: a path, or the end of the path of a file of this session.</summary>
     public async Task<WorkplaceCanvasFile?> FindCanvasFileAsync(string name)
     {

@@ -90,6 +90,57 @@ internal sealed partial class AgentWorkspace
         Changed?.Invoke();
     }
 
+    /// <summary>Saves the cloud model picked here in the setting Chat reads too. Set by the app, which has the settings.</summary>
+    public Action<string>? SaveCloudModel { get; set; }
+
+    /// <summary>A cloud model of the model menu. Returns why it cannot be used, or null.</summary>
+    public string? ChooseCloudModel(string id)
+    {
+        if (IsRunning)
+            return null;
+        if (!_cloud.HasCredentialForModel(id))
+            return Refuse(_cloud.IsManagedEndpointModel(id) ? "That model needs an Axiom subscription. Sign in under Settings → Cloud AI."
+                : "That model needs an OpenRouter API key in Settings.");
+        UseModel(WorkplaceBackend.Cloud, id);
+        SaveCloudModel?.Invoke(CloudModelId);
+        AddLog("system", $"Workplace now uses {_cloud.ResolveModelLabel(CloudModelId)}.");
+        return null;
+    }
+
+    /// <summary>"Choose a local model…" of the model menu. Returns why the file cannot be used, or null.</summary>
+    public async Task<string?> ChooseLocalModelAsync(string path)
+    {
+        if (IsRunning)
+            return null;
+        if (LocalVisionSupport.IsMmprojFile(path))
+            return Refuse("That file is a vision projector (mmproj), not a model. Choose the main .gguf model file.");
+        try
+        {
+            await _local.LoadAsync(path);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _ = BackendLogService.LogErrorAsync("Workplace.ModelImport", ex);
+            return Refuse("ERROR: " + ex.Message);
+        }
+        UseModel(WorkplaceBackend.Local);
+        AddLog("system", $"Workplace now uses {_local.ModelName} on this computer.");
+        return null;
+    }
+
+    private string Refuse(string problem)
+    {
+        AddLog("error", problem);
+        return problem;
+    }
+
+    /// <summary>A cloud model whose key or subscription is gone gives way to one that can run.</summary>
+    private void UseUsableCloudModel()
+    {
+        if (Backend == WorkplaceBackend.Cloud && _cloud.HasValidCloudCredential && !_cloud.HasCredentialForModel(CloudModelId))
+            CloudModelId = _cloud.HasValidManagedEndpoint ? OpenRouterChatService.AxiomManagedModelId : OpenRouterChatService.DefaultModelId;
+    }
+
     /// <summary>Takes over the model selected in Chat, as long as none was chosen here or the chosen cloud model has no key any more while that one does.</summary>
     public void FollowModel(WorkplaceBackend backend, string cloudModelId)
     {
@@ -116,6 +167,7 @@ internal sealed partial class AgentWorkspace
     {
         WorkplaceBackend.Local when !_local.IsLoaded => "Choose a model first: pick a cloud, Hybrid Local or local model in the model menu.",
         WorkplaceBackend.Hybrid when !_cloud.HasValidCustomEndpoint => "Hybrid Local needs a custom endpoint configured in Settings.",
+        WorkplaceBackend.Cloud when !_cloud.HasValidCloudCredential => "Workplace cloud mode needs an Axiom subscription or a valid OpenRouter API key in Settings.",
         WorkplaceBackend.Cloud when !_cloud.HasCredentialForModel(CloudModelId) && _cloud.IsManagedEndpointModel(CloudModelId)
             => "That model needs an Axiom subscription. Sign in under Settings → Cloud AI.",
         WorkplaceBackend.Cloud when !_cloud.HasCredentialForModel(CloudModelId) => "Workplace cloud mode needs a valid OpenRouter API key in Settings.",

@@ -181,6 +181,13 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
 
     public void Show(ArtifactRenderInfo artifact)
     {
+        Load(artifact);
+        SetOpen(true);
+    }
+
+    /// <summary>Takes an artifact in without opening: a closed panel draws it when it is opened.</summary>
+    public void Load(ArtifactRenderInfo artifact)
+    {
         Artifact = artifact;
         _previewMode = true;
         _rendered = string.Empty;
@@ -188,7 +195,6 @@ public sealed class ProjectCanvasPanel : UserControl, ICanvasPane
         string title = ArtifactRenderService.ExtractArtifactTitle(artifact);
         SetStatus(string.IsNullOrWhiteSpace(title) ? artifact.DisplayTitle : title);
         _sourceButton.IsEnabled = _copy.IsEnabled = _save.IsEnabled = true;
-        SetOpen(true);
     }
 
     /// <summary>What the empty panel says; the Workplace is told what to do in other words.</summary>

@@ -50,6 +50,11 @@ internal sealed partial class AgentWorkspace
         }
         if (text.Length == 0 && pending.Count == 0)
             return false;
+        if (!IsRunning)
+        {
+            RecordRun();
+            UseUsableCloudModel();
+        }
         if (forModel == null && text.Length > 0 && ComputerUse != null)
         {
             if (IsRunning && ComputerUseMention.IsInvoked(text))
@@ -85,6 +90,7 @@ internal sealed partial class AgentWorkspace
 
         Failure = null;
         IsRunning = true;
+        ClearForNewRun();
         SetTitleFrom(title ?? text);
         ReportActivity("Working");
         pending.ForEach(file => file.IsPending = false);
@@ -112,6 +118,22 @@ internal sealed partial class AgentWorkspace
             }
         }
         return true;
+    }
+
+    /// <summary>Anonymous usage counts (mode only, never content); off when diagnostics are off.</summary>
+    private void RecordRun()
+    {
+        string backend = Backend == WorkplaceBackend.Local ? "local" : Backend == WorkplaceBackend.Hybrid ? "hybrid"
+            : _cloud.IsManagedEndpointModel(CloudModelId) ? "axiom-cloud" : "openrouter";
+        DiagnosticsService.RecordFeature("Workplace.Run", backend + " single");
+    }
+
+    /// <summary>What belongs to the last message only: its log entries and the targets read in the user's browser.</summary>
+    private void ClearForNewRun()
+    {
+        SystemLog.Clear();
+        UnreadLogEntries = 0;
+        _liveBrowser?.Reset();
     }
 
     public void Stop()
@@ -233,7 +255,7 @@ internal sealed partial class AgentWorkspace
         AgentTier tier = AgentPromptBuilder.TierFor(capability, usesCloud);
 
         string prompt = AgentPromptBuilder.Build(tier, scope, ApprovalMode, usesCloud, trackerFilePath: TrackerPath(), browserSummary: BrowserSummary(),
-            visionCapable: usesCloud && _cloud.SupportsImageInput(RequestModelId), modelName: ModelLabel == "Agent" ? null : ModelLabel);
+            visionCapable: SeesPictures, modelName: ModelLabel == "Agent" ? null : ModelLabel);
         _askSession = new AskUserSession(AskUserPolicy.Budget(EffortPolicy.Current, capableModel: tier == AgentTier.Full));
         prompt += "\n\n" + AskUserPolicy.Instructions(_askSession.Budget);
 
@@ -418,6 +440,10 @@ internal sealed partial class AgentWorkspace
                 ? "Agent Access reached its step limit. Open Axiom to review."
                 : "Agent Access run ended. Open Axiom to review the result.");
     }
+
+    /// <summary>Whether the agent is told that its model can look at pictures. A local one can with a projector next to it.</summary>
+    internal bool SeesPictures => UsesCloudService ? _cloud.SupportsImageInput(RequestModelId)
+        : LocalVisionSupport.FindBestProjectorNextToModel(_local.ModelPath).Length > 0;
 
     private static bool IsOff(string setting) => string.Equals(AgentSettings.Read(setting), "off", StringComparison.OrdinalIgnoreCase);
 

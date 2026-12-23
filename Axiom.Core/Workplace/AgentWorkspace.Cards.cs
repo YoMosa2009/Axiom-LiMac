@@ -440,13 +440,22 @@ internal sealed class WorkplaceQuestion
 
     public void Toggle(string label)
     {
-        bool picked = _picked[Page].Contains(label);
         if (!Current.MultiSelect)
+        {
             _picked[Page].Clear();
-        if (!picked)
             _picked[Page].Add(label);
-        else
-            _picked[Page].Remove(label);
+        }
+        else if (!_picked[Page].Remove(label))
+            _picked[Page].Add(label);
+    }
+
+    /// <summary>One choice answers a single-choice question: go straight on, except on the last page.</summary>
+    public void Choose(string label)
+    {
+        bool answered = !Current.MultiSelect;
+        Toggle(label);
+        if (answered && !IsLast)
+            GoTo(Page + 1);
     }
 
     public void GoTo(int page) => Page = Math.Clamp(page, 0, Request.Questions.Count - 1);
