@@ -111,5 +111,5 @@ if __name__ == "__main__":
     for (kind, value), places in sorted(found.items(), key=lambda item: (item[0][0], sorted(item[1])[0])):
         shown = sorted(places)
         print(f"{kind}, {len(value)} characters, starts with {value[:3]!r}: {'; '.join(shown[:4])}{f' and {len(shown) - 4} more' if len(shown) > 4 else ''}")
-    print(f"{checked} files, commits and names checked, {len(found)} different findings, {len(listed)} private words")
-    sys.exit(1 if found else 0)
+    print(f"{checked} files, commits and names checked, {len(found)} different findings; looked for {len(listed)} words of the private list" + ("" if listed else ": NO LIST at " + str(words)))
+    sys.exit(1 if found or not listed else 0)
