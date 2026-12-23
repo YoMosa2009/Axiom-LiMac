@@ -7,6 +7,11 @@ OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
 sw_vers; uname -m
+# app-intel, install-intel: the package for Intel Macs, run by an Apple chip's translator, Rosetta.
+RUNTIME=osx-arm64
+case $PART in *-intel) RUNTIME=osx-x64 PART=${PART%-intel}
+  arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license; arch -x86_64 uname -m ;;
+esac
 
 # Chrome alone, without Axiom: does the Mac survive what the agent's background browser starts?
 case $PART in chrome-*)
@@ -46,12 +51,12 @@ grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
 grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its end"; exit 1; }
 [ "$PART" = app ] || exit 0 ;;
 esac
-python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script osx-arm64 > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
-[ "$PART" = download ] || python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script osx-arm64 >> "$OUT/packages.txt" 2>&1
+python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script $RUNTIME > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
+[ "$PART" = download ] || python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
 cat "$OUT/packages.txt"
 
 TOP=$(mktemp -d); TOP=$(cd "$TOP" && pwd -P)
-for V in 1 2; do [ -e .out/Axiom-v1.18.0.$V-osx-arm64.tar.gz ] || continue; mkdir "$TOP/v$V"; tar xzf .out/Axiom-v1.18.0.$V-osx-arm64.tar.gz -C "$TOP/v$V"; done
+for V in 1 2; do [ -e .out/Axiom-v1.18.0.$V-$RUNTIME.tar.gz ] || continue; mkdir "$TOP/v$V"; tar xzf .out/Axiom-v1.18.0.$V-$RUNTIME.tar.gz -C "$TOP/v$V"; done
 { codesign --verify --deep --strict --verbose=2 "$TOP/v1/Axiom.app"; codesign -dvvv -r- "$TOP/v1/Axiom.app"; spctl -a -vv "$TOP/v1/Axiom.app"; } > "$OUT/signature.txt" 2>&1; cat "$OUT/signature.txt"
 
 python3 scripts/limac/fake_server.py 18080 > "$OUT/server.txt" 2>&1 &
@@ -279,8 +284,8 @@ update() { # NAME FAULTS
   if [ "$1" = broken ]; then
     cp -R "$TOP/v2/Axiom.app" "$WORK/"; (cd "$WORK" && cp /usr/bin/false Axiom.app/Contents/MacOS/Axiom
       sed -i '' 's/^# version .*/# version 1.18.0.3/' Axiom.app/Contents/Resources/AXIOM_UPDATE_MANIFEST.txt
-      codesign --force -s - Axiom.app; tar czf releases/Axiom-v1.18.0.3-osx-arm64.tar.gz Axiom.app)
-  else cp .out/Axiom-v1.18.0.2-osx-arm64* "$WORK/releases/"; fi
+      codesign --force -s - Axiom.app; tar czf releases/Axiom-v1.18.0.3-$RUNTIME.tar.gz Axiom.app)
+  else cp .out/Axiom-v1.18.0.2-$RUNTIME* "$WORK/releases/"; fi
   python3 scripts/limac/fake_releases.py $PORT "$WORK/releases" > "$OUT/$1-server.txt" 2>&1 &
   SERVER=$!; FEED=http://127.0.0.1:$PORT/releases
   printf 'version\nsaveserver http://127.0.0.1:18080/v1 test-model test-key-not-real-123\nwait 1500\nnext %s\nupdate\nversion\n' "$WORK/second" > "$WORK/first"
@@ -304,9 +309,9 @@ if [ "$PART" = download ]; then
 # Security, moved to Applications. Only the clicks are left out: the marks they leave on the app are set here. 0083 is a
 # fresh download, 0x40 is "Open Anyway", 0x100 is "moved in Finder", without which macOS runs it from a temporary place.
 echo "== downloaded copy"; WORK=$TOP/download; mkdir -p "$WORK/data" "$WORK/data2"; FEED=http://127.0.0.1:9/none
-cp .out/Axiom-v1.18.0.1-osx-arm64.tar.gz "$WORK/"
-xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$WORK/Axiom-v1.18.0.1-osx-arm64.tar.gz"
-open -g "$WORK/Axiom-v1.18.0.1-osx-arm64.tar.gz"
+cp .out/Axiom-v1.18.0.1-$RUNTIME.tar.gz "$WORK/"
+xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$WORK/Axiom-v1.18.0.1-$RUNTIME.tar.gz"
+open -g "$WORK/Axiom-v1.18.0.1-$RUNTIME.tar.gz"
 n=0; while [ $n -lt 40 ] && ! { [ -d "$WORK/Axiom.app" ] && ! pgrep -x "Archive Utility" > /dev/null; }; do sleep 1; n=$((n + 1)); [ $n = 20 ] && pkill -x "Archive Utility"; done
 ls "$WORK"; APP=/Applications/Axiom.app; mv "$WORK/Axiom.app" "$APP"; echo "mark: $(xattr -p com.apple.quarantine "$APP")"; codesign --verify --deep --strict "$APP" && echo "signature valid"
 mark() { find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "'"$1"';${Q#*;}" "$F"; done' _ {} +; }
