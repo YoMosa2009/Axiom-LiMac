@@ -421,6 +421,8 @@ public sealed class WaylandDesktop : IDesktop
         return (first.X + first.Width / 2, first.Y + first.Height / 2);
     }
 
+    private const int FirstMove = 400;
+
     public bool MoveCursor(int x, int y, bool buttonHeld = false)
     {
         if (Refusal(pointer: true) != null || Current is not { } live
@@ -429,6 +431,10 @@ public sealed class WaylandDesktop : IDesktop
         Area area = screen.Area;
         if (!Wait(() => live.Portal.MoveAsync(screen.Stream.Node, x - area.X, y - area.Y)))
             return false;
+        // On a computer without a mouse, programs learn only from the first movement that there is a pointer, and ask for
+        // it then. A click sent before they have it is lost.
+        if (live.Cursor == null)
+            Thread.Sleep(FirstMove);
         live.Cursor = (x, y);
         return true;
     }
