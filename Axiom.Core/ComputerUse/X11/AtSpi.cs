@@ -117,6 +117,24 @@ internal sealed class AtSpi : IDisposable
         return (words.Length > 0 ? words[0] : 0UL) | (words.Length > 1 ? (ulong)words[1] << 32 : 0);
     });
 
+    private async Task<string> TextAsync(Node node)
+    {
+        Task<string> UpTo(int end) => OnAsync(node, "org.a11y.atspi.Text", "GetText", static (Message m, object? _) => m.GetBodyReader().ReadString(), "ii",
+            (ref MessageWriter w) => { w.WriteInt32(0); w.WriteInt32(end); });
+
+        string text = await UpTo(-1).ConfigureAwait(false);
+        if (text.Length > 0)
+            return text;
+        // GTK 4 up to 4.18 does not take -1 for the end.
+        int length = await OrAsync(OnAsync(node, "org.freedesktop.DBus.Properties", "Get", static (Message m, object? _) => m.GetBodyReader().ReadVariantValue().GetInt32(), "ss",
+            (ref MessageWriter w) =>
+            {
+                w.WriteString("org.a11y.atspi.Text");
+                w.WriteString("CharacterCount");
+            }), 0).ConfigureAwait(false);
+        return length > 0 ? await UpTo(length).ConfigureAwait(false) : "";
+    }
+
     private Task<string> NameAsync(Node node) => OnAsync(node, "org.freedesktop.DBus.Properties", "Get",
         static (Message m, object? _) => m.GetBodyReader().ReadVariantValue().GetString(), "ss", (ref MessageWriter w) =>
         {
@@ -339,8 +357,7 @@ internal sealed class AtSpi : IDisposable
             string value = "", address = "";
             if (name == "Edit" && role != 40)
             {
-                value = await OrAsync(OnAsync(node, "org.a11y.atspi.Text", "GetText", static (Message m, object? _) => m.GetBodyReader().ReadString(), "ii",
-                    (ref MessageWriter w) => { w.WriteInt32(0); w.WriteInt32(-1); }), "").ConfigureAwait(false);
+                value = await OrAsync(TextAsync(node), "").ConfigureAwait(false);
             }
             if (name == "Document")
             {
@@ -458,8 +475,7 @@ internal sealed class AtSpi : IDisposable
                 // Browsers report the new text a moment later.
                 for (int attempt = 0; attempt < 10; attempt++)
                 {
-                    string now = await OnAsync(node, "org.a11y.atspi.Text", "GetText", static (Message m, object? _) => m.GetBodyReader().ReadString(), "ii",
-                        (ref MessageWriter w) => { w.WriteInt32(0); w.WriteInt32(-1); }).ConfigureAwait(false);
+                    string now = await TextAsync(node).ConfigureAwait(false);
                     if (now == value)
                         return true;
                     await Task.Delay(100).ConfigureAwait(false);

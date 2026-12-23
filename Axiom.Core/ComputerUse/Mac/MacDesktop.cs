@@ -388,11 +388,12 @@ public sealed unsafe class MacDesktop : IDesktop
         try
         {
             nint running = SendInt(objc_getClass("NSRunningApplication"), sel_registerName("runningApplicationWithProcessIdentifier:"), window.ProcessId);
-            if (running == 0)
-                return false;
-            Send(running, sel_registerName("unhide"));
-            // NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps
-            Send(running, sel_registerName("activateWithOptions:"), 3);
+            if (running != 0)
+            {
+                Send(running, sel_registerName("unhide"));
+                // NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps
+                Send(running, sel_registerName("activateWithOptions:"), 3);
+            }
         }
         finally
         {
