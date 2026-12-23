@@ -112,6 +112,28 @@ public sealed class PlatformTests
     [InlineData("--help", false)]
     public void OnlyWebAndMailLinksOpen(string url, bool allowed) => Assert.Equal(allowed, CommandLinkOpener.IsAllowed(url));
 
+    [Fact]
+    public async Task NoWayOfWritingAPathLeadsIntoASystemFolder()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "On Windows the protected folders are found by name anywhere in the path.");
+        string folder = TestSetup.NewFolder();
+        Directory.CreateSymbolicLink(Path.Combine(folder, "link"), "/etc");
+        string up = string.Concat(Enumerable.Repeat("../", 40));
+        var executor = new AgentToolExecutor(AgentScope.WholeComputer());
+        foreach (string path in new[] { "/etc/axiom-test", folder + "/" + up + "etc/axiom-test", up + "etc/axiom-test", folder + "/link/axiom-test" })
+            foreach (string tool in new[] { AgentToolNames.WriteFile, AgentToolNames.AppendFile, AgentToolNames.EditFile })
+            {
+                AgentToolResult result = await executor.ExecuteAsync(new AgentToolCall(tool, new Dictionary<string, string> { ["path"] = path, ["content"] = "x", ["old_string"] = "a", ["new_string"] = "b" }), default);
+                Assert.False(result.Succeeded);
+                Assert.Contains("protected system folders", result.Error ?? result.Output);
+            }
+        Assert.False(File.Exists("/etc/axiom-test"));
+
+        AgentToolResult allowed = await executor.ExecuteAsync(new AgentToolCall(AgentToolNames.WriteFile, new Dictionary<string, string> { ["path"] = Path.Combine(folder, "notes.txt"), ["content"] = "x" }), default);
+        Assert.True(allowed.Succeeded, allowed.Error);
+        Assert.True(File.Exists(Path.Combine(folder, "notes.txt")));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -16,7 +16,9 @@ public sealed partial class AppSession
         CloudToolReliability.UseStoragePath(Path.Combine(AppDataPaths.Root, "cloud_tool_reliability.json"));
         ModelHealth = id => Cloud.GetModelHealthAsync(id);
         Engine = new CloudChatEngine(Cloud) { Skills = AxiomCapabilityRegistry.Shared, Persona = PersonaMemoryService.Shared };
+        Engine.SystemPrompt = () => SystemPrompt;
         Local.Persona = PersonaMemoryService.Shared;
+        Local.Compaction = Engine.Compaction;
         string saved = settings.Get(SettingsStore.SelectedModelSetting);
         if (Models.Any(model => model.Id == saved))
             Engine.ModelId = saved;

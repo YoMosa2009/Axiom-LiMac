@@ -40,6 +40,9 @@ public sealed partial class LocalChatEngine
     public AxiomCapabilityRegistry? Skills { get; set; }
     public ICanvasPane? Canvas { get; set; }
     public Func<bool> WebSearchEnabled { get; set; } = () => false;
+    internal SmartContextCompactionEngine Compaction { get; set; } = new();
+    /// <summary>True while older turns are being summarised. Not raised on the UI thread.</summary>
+    public event Action<bool>? Compacting;
 
     public Func<LocalChatSettings> Settings { get; set; } = () => new LocalChatSettings(LocalModelDefaults.SystemPrompt, 0.7f, 0.05f);
 
@@ -271,8 +274,21 @@ public sealed partial class LocalChatEngine
         if (!IsLoaded)
             throw new InvalidOperationException("ERROR: No model loaded. Import a model first.");
 
-        ChatMessage[] all = messages.ToArray();
-        string userText = all.Last(message => message.Role == "user").Content;
+        ChatMessage question = messages.Last(message => message.Role == "user");
+        string userText = question.Content;
+        if (Compaction.ShouldCompact(ChatCompactor.EstimateTokens(messages), ContextTokens, ModelName))
+        {
+            try
+            {
+                await ChatCompactor.CompactAsync(messages, files.Count > 0, local: true, contents => SummarizeAsync(contents, token), Compacting, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+        // Compaction can add notes after the question; they belong to the earlier turns, so the question goes last.
+        ChatMessage[] all = messages.Where(message => message != question).Append(question).ToArray();
         LocalCanvas? canvas = null;
         if (Canvas is { } pane)
             UiThread.Invoke(() => canvas = new LocalCanvas(pane.Artifact, pane.PageSize));
@@ -426,31 +442,37 @@ public sealed partial class LocalChatEngine
                 string system = (CloudChatPrompts.BuildDefaultAssistantSystemPrompt() + "\n\n"
                     + BuildCloudCodingSystemInstruction("python code repair for an online python compiler") + block
                     + "\n\nReturn only a corrected Python code block.").Trim();
-                return CorrectAsync(system, correctionPrompt + block, token);
+                return AskAsideAsync(system, correctionPrompt + block, 200, 0.2f, token);
             },
             message => BackendLogService.LogEventAsync("MainWindow.PythonSandbox", message));
         ShowActivity(null);
         return outcome;
     }
 
-    /// <summary>A single question to the model on the side, for a script that failed.</summary>
-    private async Task<string> CorrectAsync(string systemPrompt, string userText, CancellationToken token)
+    // Gemma's own program answers one prompt at a time and slowly, so there the first words of each message are the summary.
+    private async Task<string> SummarizeAsync(List<string> contents, CancellationToken token) => _gemma4Path != null
+        ? string.Empty
+        : StripThinkBlocksAndLeadingBlankLines(await AskAsideAsync("You are a context compressor. Produce concise factual summaries.",
+            SmartContextCompactionEngine.BuildCompressionPrompt(contents), 256, 0.3f, token));
+
+    /// <summary>A single question to the model on the side, for a script that failed or for a summary of older turns.</summary>
+    private async Task<string> AskAsideAsync(string systemPrompt, string userText, int maxTokens, float temperature, CancellationToken token)
     {
         List<string> antiPrompts = ["<|im_end|>", "<|endoftext|>", "<|im_start|>", "<|eot_id|>", "<|start_header_id|>"];
         if (IsGemma4Model(ModelName))
             antiPrompts.AddRange([Gemma4Formatter.TurnClose, "<|/channel|>"]);
         InferenceParams parameters = IsQwen3Model(ModelName)
-            ? ModelInferenceProfiles.CreateQwen3InferenceParams(false, 200, antiPrompts)
+            ? ModelInferenceProfiles.CreateQwen3InferenceParams(false, maxTokens, antiPrompts)
             : new InferenceParams
             {
-                MaxTokens = 200,
+                MaxTokens = maxTokens,
                 AntiPrompts = antiPrompts,
-                SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0.2f, MinP = 0.05f, TopP = 1.0f, TopK = -1, RepeatPenalty = 1.05f }
+                SamplingPipeline = new DefaultSamplingPipeline { Temperature = temperature, MinP = 0.05f, TopP = 1.0f, TopK = -1, RepeatPenalty = 1.05f }
             };
         var request = new LocalRequest(ApplyThinkSwitch(systemPrompt, thinking: false), [], [], userText, userText, parameters, false, ContextTokens,
-            new LocalChatSettings(systemPrompt, 0.2f, 0.05f));
+            new LocalChatSettings(systemPrompt, temperature, 0.05f));
         var response = new StringBuilder();
-        await GenerateRawAsync(request, response, new ChatMessage("assistant", string.Empty), keep: false, gemmaTokens: 200, token);
+        await GenerateRawAsync(request, response, new ChatMessage("assistant", string.Empty), keep: false, gemmaTokens: maxTokens, token);
         return CleanOutputTokens(response.ToString()).Trim();
     }
 

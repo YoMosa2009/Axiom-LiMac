@@ -34,6 +34,20 @@ public sealed class CloudChatEngineTests
         Assert.Equal("user", RoleAt(server, 0, 1));
     }
 
+    [Theory]
+    [InlineData("Answer like a pirate.", "Answer like a pirate.")]
+    [InlineData(" ", "You are Axiom's on-device-first AI assistant")]
+    public async Task TheSystemPromptFromSettingsIsSent(string own, string expected)
+    {
+        using var server = new FakeChatServer(new Reply(["Arr"]));
+        CloudChatEngine engine = EngineFor(server, window: 131072);
+        engine.SystemPrompt = () => own;
+
+        await engine.SendAsync(new ObservableCollection<ChatMessage> { new("user", "Hi") }, [], default);
+
+        Assert.Contains(expected, server.Requests[0].GetProperty("messages")[0].GetProperty("content").ToString());
+    }
+
     [Fact]
     public async Task ContinuesAReplyThatHitTheLengthLimit()
     {

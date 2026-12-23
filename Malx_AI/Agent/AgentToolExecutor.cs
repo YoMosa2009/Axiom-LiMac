@@ -770,7 +770,7 @@ namespace Malx_AI.Agent
                 urlOrQuery,
                 string.IsNullOrWhiteSpace(destination) ? null : destination,
                 _scope.WorkingDirectory,
-                path => _scope.Allows(path),
+                path => _scope.Allows(path) && !IsProtectedTarget(path),
                 token,
                 // Off Windows a download is written like any other file the agent writes.
                 ConfinedFiles.Needed(_scope) ? path => ConfinedFiles.Write(_scope, path) : null).ConfigureAwait(false);
@@ -792,7 +792,7 @@ namespace Malx_AI.Agent
             string outputPath;
             if (!string.IsNullOrWhiteSpace(requestedSavePath))
             {
-                if (!TryResolve(requestedSavePath, out outputPath, out string resolveError))
+                if (!TryResolve(requestedSavePath, out outputPath, out string resolveError, forWrite: true))
                     return AgentToolResult.Fail(resolveError);
             }
             else
@@ -1002,7 +1002,7 @@ namespace Malx_AI.Agent
 
         private AgentToolResult WriteFile(AgentToolCall call)
         {
-            if (!TryResolve(call.Arg("path"), out string path, out string error))
+            if (!TryResolve(call.Arg("path"), out string path, out string error, forWrite: true))
                 return AgentToolResult.Fail(error);
 
             string? directory = Path.GetDirectoryName(path);
@@ -1024,7 +1024,7 @@ namespace Malx_AI.Agent
         /// </summary>
         private AgentToolResult AppendFile(AgentToolCall call)
         {
-            if (!TryResolve(call.Arg("path"), out string path, out string error))
+            if (!TryResolve(call.Arg("path"), out string path, out string error, forWrite: true))
                 return AgentToolResult.Fail(error);
 
             string? directory = Path.GetDirectoryName(path);
@@ -1042,7 +1042,7 @@ namespace Malx_AI.Agent
 
         private AgentToolResult EditFile(AgentToolCall call)
         {
-            if (!TryResolve(call.Arg("path"), out string path, out string error))
+            if (!TryResolve(call.Arg("path"), out string path, out string error, forWrite: true))
                 return AgentToolResult.Fail(error);
             if (!File.Exists(path))
                 return AgentToolResult.Fail($"No such file: {path}");
@@ -1203,7 +1203,7 @@ namespace Malx_AI.Agent
                 : $"Strict project scope violation: command references '{offendingPath}', which is outside '{_scope.RootPath}'.";
         }
 
-        private bool TryResolve(string requested, out string absolute, out string error, bool forRead = false)
+        private bool TryResolve(string requested, out string absolute, out string error, bool forRead = false, bool forWrite = false)
         {
             absolute = string.Empty;
             error = string.Empty;
@@ -1234,8 +1234,19 @@ namespace Malx_AI.Agent
                 return false;
             }
 
+            if (forWrite && IsProtectedTarget(absolute))
+            {
+                error = "Blocked: writing inside protected system folders is refused in both modes.";
+                return false;
+            }
+
             return true;
         }
+
+        // Linux and macOS: AgentPermissionPolicy sees the path as the model wrote it, so "../../etc" or a link would pass
+        // there. A project folder has its own wall and may itself lie below /usr.
+        private bool IsProtectedTarget(string absolute) =>
+            !OperatingSystem.IsWindows() && _scope.EntireComputer && AgentPermissionPolicy.IsProtectedPosixPath(AgentScope.RealPath(absolute));
 
         private static bool IsNoiseDirectory(string path)
         {

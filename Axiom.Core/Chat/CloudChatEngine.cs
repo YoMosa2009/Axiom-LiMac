@@ -180,10 +180,14 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
             userText, isCloudMode: true, files, messages, service.GetApproximateContextWindowTokens(ModelId)));
     }
 
+    /// <summary>"System Prompt" in Settings; empty for the built-in one.</summary>
+    public Func<string> SystemPrompt { get; set; } = () => string.Empty;
+
     internal string BuildSystemPrompt()
     {
         string label = service.ResolveModelLabel(ModelId);
-        string prompt = CloudChatPrompts.BuildDefaultAssistantSystemPrompt();
+        string own = SystemPrompt().Trim();
+        string prompt = own.Length > 0 ? own : CloudChatPrompts.BuildDefaultAssistantSystemPrompt();
         foreach (string block in new[]
         {
             EffortPolicy.BuildSystemInstruction(),

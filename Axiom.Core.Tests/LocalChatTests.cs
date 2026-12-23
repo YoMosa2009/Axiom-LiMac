@@ -213,6 +213,38 @@ public sealed class LocalChatTests
     }
 
     [Fact]
+    public async Task OldTurnsOfALongChatBecomeSummariesByTheLocalModel()
+    {
+        LocalChatEngine engine = await EngineAsync();
+        var status = new List<bool>();
+        engine.Compacting += status.Add;
+        var chat = new List<ChatMessage> { new("user", "Help me plan a garden. No tables, please.") };
+        for (int week = 0; week < 8; week++)
+        {
+            chat.Add(new ChatMessage("user", $"Tell me how the garden tomatoes are watered in week {week}, please, briefly."));
+            chat.Add(new ChatMessage("assistant", $"Garden tomatoes are watered every second morning in week {week}, at the roots."));
+        }
+        // Long turns count as important and stay, as on Windows; here they fill the context.
+        string soil = string.Join(' ', Enumerable.Repeat("compost loam drainage", engine.ContextTokens / 50));
+        for (int turn = 0; turn < 6; turn++)
+        {
+            chat.Add(new ChatMessage("user", "Explain the soil. " + soil));
+            chat.Add(new ChatMessage("assistant", "About soil. " + soil));
+        }
+
+        ChatMessage reply = await AskAsync(engine, chat, "Say hello");
+
+        Assert.Equal([true, false], status);
+        Assert.Equal("Help me plan a garden. No tables, please.", chat[0].Content);
+        // The tiny model answers everything with the same words, so these come from it and not from the stand-in summary.
+        Assert.Contains(chat, message => message.Role == "context-summary" && message.Content.EndsWith("] Hello from the tiny local model."));
+        Assert.Contains(chat, message => message.IsCompactionMarker && message.Content.StartsWith("── Context optimized at this point"));
+        Assert.DoesNotContain(chat, message => message.Content.Contains("in week 0"));
+        Assert.Equal("Hello from the tiny local model.", reply.Content.Trim());
+        await engine.UnloadAsync();
+    }
+
+    [Fact]
     public async Task AWebTurnSearchesFirstAndIsNotContinuedFrom()
     {
         LocalChatEngine engine = await EngineAsync();

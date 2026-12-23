@@ -78,6 +78,10 @@ namespace Malx_AI.Agent
         private static readonly string[] ProtectedPosixFolders =
             ["/bin/", "/boot/", "/etc/", "/sbin/", "/usr/", "/lib/", "/lib64/", "/system/", "/library/", "/private/etc/"];
 
+        /// <summary>Linux and macOS: a system folder or something in it. AgentToolExecutor asks again with every ".." and link resolved.</summary>
+        internal static bool IsProtectedPosixPath(string path) =>
+            ProtectedPosixFolders.Any(folder => (path + "/").StartsWith(folder, StringComparison.OrdinalIgnoreCase));
+
         /// <summary>
         /// Evaluates one call. <paramref name="sessionAllowList"/> holds the command prefixes the
         /// user chose to stop being asked about for this session.
@@ -166,7 +170,7 @@ namespace Malx_AI.Agent
                 }
             }
 
-            if (!OperatingSystem.IsWindows() && ProtectedPosixFolders.Any(f => path.StartsWith(f, StringComparison.OrdinalIgnoreCase)))
+            if (!OperatingSystem.IsWindows() && IsProtectedPosixPath(path))
                 return new AgentPermissionDecision(AgentPermission.Deny, "Blocked: writing inside protected system folders is refused in both modes.");
 
             return mode == AgentApprovalMode.Auto
