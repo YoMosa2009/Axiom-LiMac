@@ -31,6 +31,10 @@ internal sealed class FrontPlace
     private static bool WithShadow((int Width, int Height) size, Area area)
         => area.Width - size.Width is >= 0 and <= BothShadows && area.Height - size.Height is >= 0 and <= BothShadows;
 
+    /// <summary>Whether the shell surely draws no window that could be this one. False when its size is not known.</summary>
+    public static bool NotDrawn(AtSpi.TopLevel frame, IReadOnlyList<AtSpi.StagePart> stage)
+        => frame.Size is { Width: > 0, Height: > 0 } size && !stage.Any(part => part.Kind == AtSpi.StageKind.Window && (Same(size, part.Area) || WithShadow(size, part.Area)));
+
     /// <param name="mine">The window in front as its program describes it.</param>
     /// <param name="stage">Bottom to top.</param>
     public static FrontPlace? Find(DesktopWindow front, AtSpi.TopLevel mine, IReadOnlyList<AtSpi.TopLevel> frames, IReadOnlyList<AtSpi.StagePart> stage)

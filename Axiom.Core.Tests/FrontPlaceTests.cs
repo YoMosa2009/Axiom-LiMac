@@ -30,6 +30,9 @@ public class FrontPlaceTests
     [InlineData(Other, null, "no answer")]
     [InlineData(Other, null, "twin")] // Two windows of the size of the one on top.
     [InlineData(Other, null, "second window")] // Which of its windows has the keyboard is not known.
+    [InlineData(Other, "Page", "hidden bubble")] // Listed as showing, without a name, but not drawn.
+    [InlineData(Other, null, "drawn bubble")]
+    [InlineData(Other, null, "bubble without size")]
     [InlineData(Other, null, "not raised")] // A setting of GNOME: the window with the keyboard may lie below.
     [InlineData(Other, null, "shell")]
     public void AWindowThatDoesNotSayItIsActiveNeedsTwoOtherSigns(int keyboard, string? expected, string but = "")
@@ -40,6 +43,9 @@ public class FrontPlaceTests
         {
             case "unlisted": stage.Insert(3, Drawn(350, 250, 500, 300)); break;
             case "twin": frames.Add(Frame("Letter", 4_200_004, 600, 400)); break;
+            case "hidden bubble": frames.Add(Frame("", Other, 414, 88) with { Title = "" }); break;
+            case "drawn bubble": frames.Add(Frame("", Other, 414, 88) with { Title = "" }); stage.Insert(1, Drawn(900, 700, 414, 88)); break;
+            case "bubble without size": frames.Add(Frame("", Other, 0, 0) with { Title = "" }); break;
             case "second window": frames.Add(Frame("Page 2", Other, 800, 300)); break;
         }
         var windows = new AtSpiWindows(() => frames, (process, _) => process == keyboard || but == "both" && process == Editor || but == "shell" && process == Shell ? true

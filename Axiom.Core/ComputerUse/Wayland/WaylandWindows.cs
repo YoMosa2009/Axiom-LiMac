@@ -155,7 +155,8 @@ internal sealed class AtSpiWindows : IWaylandWindows
     /// <summary>
     /// The window in front on GNOME when none says that it is active. Chromium, and the programs made with it, says so only
     /// after the keyboard has left its window and come back. Two other signs have to agree then: the keyboard is inside this
-    /// program and no other one, and its only window is the topmost that the shell draws.
+    /// program and no other one, and its only window is the topmost that the shell draws. Chromium also lists bubbles that
+    /// it keeps ready but does not show: without a name, and with nothing of their size on the screen. Those do not count.
     /// </summary>
     private DesktopWindow? Silent(IEnumerable<(AtSpi.TopLevel Frame, DesktopWindow Window)> described, IReadOnlyList<AtSpi.TopLevel> frames)
     {
@@ -163,7 +164,7 @@ internal sealed class AtSpiWindows : IWaylandWindows
             return null;
         var showing = described.Where(found => found.Frame.Showing && !IsShell(found.Window)).ToList();
         var top = showing.Where(found => FrontPlace.Find(found.Window, found.Frame, frames, stage) is { OnTop: true }).ToList();
-        if (top.Count != 1 || showing.Count(found => found.Frame.ProcessId == top[0].Frame.ProcessId) != 1)
+        if (top.Count != 1 || showing.Count(found => found.Frame.ProcessId == top[0].Frame.ProcessId && (found.Frame.Title.Length > 0 || !FrontPlace.NotDrawn(found.Frame, stage))) != 1)
             return null;
         // Every program is asked: one that does not answer could be the one that has the keyboard.
         return showing.Select(found => found.Frame.ProcessId).Distinct().All(process => _focusInside(process, true) == (process == top[0].Frame.ProcessId))
