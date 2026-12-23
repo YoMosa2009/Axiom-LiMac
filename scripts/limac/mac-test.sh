@@ -2,7 +2,7 @@
 # Builds the Mac app and tries it on a Mac that belongs to nobody, such as GitHub's: tests, signature, chat with the fake
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
 # PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
-# app: the app itself; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy.
+# app: the app itself; details: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
@@ -52,7 +52,7 @@ grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its
 [ "$PART" = app ] || exit 0 ;;
 esac
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script $RUNTIME > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
-case $PART in download | cloud) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
+case $PART in download | cloud | details) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
 cat "$OUT/packages.txt"
 
 TOP=$(mktemp -d); TOP=$(cd "$TOP" && pwd -P)
@@ -249,6 +249,182 @@ wait 307
 END
 echo "== Computer Use"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/desktop.txt"; watch_until "$DATA" "wait -> 307" 100; sleep 2; cat "$DATA/dev.log"
 head -c 2000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/desktop-logs"; pkill -x TextEdit
+
+fi
+if [ "$PART" = details ]; then
+# The small things a user clicks: menus, search, branches, quotes, questions, goals, files and themes.
+FEED=http://127.0.0.1:9/none
+DATA=$TOP/details; mkdir "$DATA"
+cat > "$TOP/chat-details.txt" <<END
+wait 4000
+server http://127.0.0.1:18080/v1 test-model test-key-not-real-123
+wait 800
+send First question about boats
+idle
+wait 600
+status
+new
+send Second question about trains
+idle
+action regenerate 1
+wait 1500
+idle
+branch 0
+wait 500
+shot $OUT/1-branches.png
+new
+send Third question about planes
+idle
+row ChatList 1 pin
+row ChatList 0 menu
+shot $OUT/2-row-menu.png
+wait 200
+menu ModelButton
+wait 500
+shot $OUT/3-models.png
+row ChatList 0 rename
+wait 700
+shot $OUT/4-rename.png
+type - Trains and more trains
+answer Rename
+wait 500
+search trains
+wait 1500
+shot $OUT/5-search.png
+found trains
+search
+shortcut ShowShortcuts
+wait 900
+shot $OUT/6-shortcuts.png
+shortcut ShowShortcuts
+wait 500
+copy some copied words
+paste
+wait 800
+compose
+capability skills
+shot $OUT/7-skills.png
+capability plugins
+shot $OUT/8-plugins.png
+page persona
+wait 900
+shot $OUT/9-persona.png
+page chat
+theme light
+wait 700
+shot $OUT/10-light.png
+theme dark
+settings General
+background look
+background on
+wait 500
+shot $OUT/11-general.png
+settings close
+background hide
+wait 1500
+shot $OUT/12-hidden.png
+background back
+wait 1500
+background look
+background off
+wait 308
+END
+echo "== Chat details"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/chat-details.txt"; watch_until "$DATA" "wait -> 308" 120; sleep 2; cat "$DATA/dev.log"
+
+WHERE=$TOP/project/details
+cat > "$TOP/work-details.txt" <<END
+wait 2500
+page workplace
+wait 2500
+work folder $WHERE
+work send Make a page.\nCALL write_file {"path":"index.html","content":"<h1>Hello canvas</h1>"}\nCALL write_file {"path":"sum.py","content":"print(sum(range(5)))"}
+work until idle
+wait 1500
+work canvas state
+work canvas open index.html
+shot $OUT/20-canvas.png
+work canvas open sum.py
+work canvas run
+shot $OUT/21-run.png
+work canvas toggle
+work script [...document.querySelectorAll('article')].pop().dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, clientX:300, clientY:200})); document.querySelector('#menu').innerText
+wait 400
+shot $OUT/22-right-click.png
+work script document.querySelectorAll('#menu button')[1].click(); 'attach'
+wait 600
+shot $OUT/23-quote.png
+work send What does it mean?
+work until idle
+work cards
+copy some copied words
+work paste
+work input
+work compose
+work tap ModelButton
+wait 500
+shot $OUT/24-models.png
+work panel Context
+shot $OUT/25-context.png
+work panel Diff
+shot $OUT/26-diff.png
+work panel Diff
+work send Which look?\nCALL ask_user {"questions":[{"header":"Style","question":"Which look should the page have?","options":[{"label":"Dark"},{"label":"Light"}]},{"header":"Parts","question":"Which parts do you want?","multiSelect":true,"options":[{"label":"Header"},{"label":"Footer"}]}]}
+work until question
+wait 500
+work key D2
+work question
+work key NumPad1
+wait 300
+shot $OUT/27-question.png
+work tap QuestionNext
+work until idle
+work cards
+work mode ManualReview
+work new
+work send Change the page.\nCALL read_file {"path":"index.html"}\nCALL edit_file {"path":"index.html","old_string":"Hello canvas","new_string":"Hello again"}
+work until approval
+wait 500
+shot $OUT/28-approval.png
+work tap ApproveButton
+work until idle
+work script [...document.querySelectorAll('button')].filter(b => b.textContent.startsWith('Undo')).pop()?.click(); 'undo'
+wait 2500
+work cards
+work mode AutoReview
+work script document.querySelector('.message.user [data-action=rewind]').click(); 'menu'
+wait 500
+shot $OUT/29-rewind.png
+work script document.querySelector('#menu button').click(); 'rewind'
+wait 1500
+dialog
+answer Rewind
+wait 1500
+work input
+work compose
+work new
+work send /goal write a greeting file, done when hello.txt exists
+wait 1200
+shot $OUT/30-goal.png
+work until idle
+wait 6000
+work goal
+work tap GoalRemove
+work knowledge $WHERE/index.html $WHERE/sum.py
+wait 3000
+shot $OUT/31-knowledge.png
+work knowledge close
+work compact
+work list
+wait 309
+END
+echo "== Workplace details"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/work-details.txt"; watch_until "$DATA" "wait -> 309" 170; sleep 2; cat "$DATA/dev.log"
+
+DATA=$TOP/long; mkdir "$DATA"
+{ echo "wait 2500"; echo "mode cpu"; echo "import $MODELS/tiny-test.gguf"
+  for N in $(seq 1 50); do echo "send $N The harbour ferry carries passengers between island villages every morning, and the harbour ferry captain greets passengers from the island villages again in the evening."; echo idle; [ $((N % 5)) = 0 ] && echo meter; done
+  echo "script window.scrollTo(0, document.body.scrollHeight)"; echo "wait 500"; echo "shot $OUT/40-long-chat.png"; echo "wait 310"; } > "$TOP/long.txt"
+echo "== a long chat with a local model"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/long.txt"; watch_until "$DATA" "wait -> 310" 150; sleep 2; grep "meter\|import\|FAILED\|wait" "$DATA/dev.log"
+cp -r "$DATA/logs" "$OUT/long-logs"
 
 fi
 if [ "$PART" = cloud ]; then

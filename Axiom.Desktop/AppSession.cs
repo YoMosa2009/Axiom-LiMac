@@ -120,6 +120,15 @@ public sealed partial class AppSession
         ModelChanged?.Invoke();
         Task kept = KeepAsync(SettingsStore.OpenRouterKeyName, OpenRouterKey);
         bool works = OpenRouterKey.Length > 0 && await Cloud.TestConnectionAsync();
+        // As on Windows: the subscription steps in for a key that does not work, and a model the key cannot use is replaced.
+        string model = works ? Cloud.NormalizeSelectableModelId(Engine.ModelId)
+            : OpenRouterKey.Length > 0 && Cloud.HasValidManagedEndpoint && !Cloud.IsCustomEndpointModel(Engine.ModelId) ? OpenRouterChatService.AxiomManagedModelId
+            : Engine.ModelId;
+        if (model != Engine.ModelId)
+        {
+            Engine.ModelId = model;
+            ModelChanged?.Invoke();
+        }
         await kept;
         return works;
     }
@@ -131,7 +140,7 @@ public sealed partial class AppSession
         KeepServerFacts(known: false);
         ApplyCustomEndpoint(key.Trim());
         Task kept = KeepAsync(SettingsStore.CustomEndpointKeyName, ServerKey);
-        bool works = Cloud.HasValidCustomEndpoint && await Cloud.TestCustomEndpointConnectionAsync();
+        bool works = Cloud.HasValidCustomEndpoint && await WorksAsync();
         if (works)
             KeepServerFacts(known: true);
         if (works && !Cloud.HasValidCloudCredential)
@@ -143,6 +152,16 @@ public sealed partial class AppSession
         _ = Account.RefreshAsync();
         await kept;
         return works;
+
+        // A server that answers for a subscription needs no test message, which would cost some of it.
+        async Task<bool> WorksAsync()
+        {
+            // Signed in to Axiom Cloud, the answer would be about that account and not about this server.
+            if (Cloud.HasValidManagedEndpoint || await Cloud.ReadAxiomSubscriptionAsync() is null)
+                return await Cloud.TestCustomEndpointConnectionAsync();
+            await Cloud.RefreshCustomEndpointMetadataAsync();
+            return true;
+        }
     }
 
     /// <summary>
