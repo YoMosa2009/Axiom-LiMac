@@ -53,7 +53,7 @@
           <Button x:Name="NewChatButton" Classes="row" Theme="{StaticResource QuietButton}" Height="40" BorderThickness="1" BorderBrush="{DynamicResource NotebookBorderBrush}" ToolTip.Tip="Start a new chat">
             <StackPanel Orientation="Horizontal" Spacing="11"><Path Classes="icon" Stroke="{DynamicResource PrimaryAccentBrush}" Data="{StaticResource PlusIcon}" /><TextBlock x:Name="NewChatText" Text="New chat" /></StackPanel>
           </Button>
-          <Border Height="34" Margin="0,8,0,0" CornerRadius="8" Background="{DynamicResource SurfaceSunkenBrush}">
+          <Border x:Name="SearchPanel" Height="34" Margin="0,8,0,0" CornerRadius="8" Background="{DynamicResource SurfaceSunkenBrush}">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Path Classes="icon" Width="12" Height="12" Margin="11,0,6,0" Stroke="{DynamicResource MutedTextBrush}" Data="{StaticResource SearchIcon}" />
               <TextBox x:Name="SearchBox" Grid.Column="1" Theme="{StaticResource PlainTextBox}" Padding="2,0" FontSize="12" VerticalContentAlignment="Center" PlaceholderText="Search chats" AutomationProperties.Name="Search chats" />
@@ -113,7 +113,7 @@
         <Border x:Name="ContextNotice" DockPanel.Dock="Top" IsVisible="False" HorizontalAlignment="Left" Margin="28,4,28,4" Padding="10,6" CornerRadius="8" Background="{DynamicResource NotebookSurfaceBrush}" BorderThickness="1">
           <TextBlock x:Name="ContextNoticeText" FontSize="10" TextWrapping="Wrap" />
         </Border>
-        <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="720" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+        <Border x:Name="Composer" DockPanel.Dock="Bottom" MaxWidth="900" Margin="32,0,32,18" CornerRadius="14" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
           <StackPanel>
             <Border x:Name="Quote" IsVisible="False" Margin="10,10,10,0" Padding="10,6,6,6" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1" AutomationProperties.Name="Attached context">
               <DockPanel>
@@ -155,14 +155,14 @@
             </DockPanel>
           </StackPanel>
         </Border>
-        <TextBlock x:Name="ActivityLine" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="36,0,36,4" Padding="4,2" FontSize="11.5" Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
-        <Border x:Name="BranchBar" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,6" Padding="8" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
+        <TextBlock x:Name="ActivityLine" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="900" Margin="36,0,36,4" Padding="4,2" FontSize="11.5" Foreground="{DynamicResource DarkSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+        <Border x:Name="BranchBar" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="900" Margin="32,0,32,6" Padding="8" CornerRadius="10" Background="{DynamicResource NotebookBackgroundBrush}" BorderBrush="{DynamicResource NotebookBorderBrush}" BorderThickness="1">
           <DockPanel>
             <TextBlock Text="Branch:" FontSize="10" Foreground="{DynamicResource DarkSecondaryBrush}" VerticalAlignment="Center" />
             <ComboBox x:Name="BranchBox" Margin="8,0,0,0" MinWidth="220" HorizontalAlignment="Stretch" FontSize="12" AutomationProperties.Name="Branch" />
           </DockPanel>
         </Border>
-        <Border x:Name="CloudSuggestion" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,8" Padding="12,8" CornerRadius="10" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1">
+        <Border x:Name="CloudSuggestion" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="900" Margin="32,0,32,8" Padding="12,8" CornerRadius="10" Background="{DynamicResource NotebookSurfaceBrush}" BorderBrush="{DynamicResource PrimaryAccentBrush}" BorderThickness="1">
           <DockPanel>
             <Button x:Name="DismissSuggestionButton" DockPanel.Dock="Right" Width="26" Height="26" Padding="0" Margin="6,0,0,0" FontSize="11" Content="✕" Theme="{StaticResource QuietButton}" ToolTip.Tip="Dismiss" AutomationProperties.Name="Dismiss" />
             <Button x:Name="SuggestionButton" DockPanel.Dock="Right" Height="30" Padding="12,0" Theme="{StaticResource PremiumButton}" />
@@ -172,7 +172,7 @@
             </StackPanel>
           </DockPanel>
         </Border>
-        <Border x:Name="Notice" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="720" Margin="32,0,32,8" Padding="14,9" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
+        <Border x:Name="Notice" DockPanel.Dock="Bottom" IsVisible="False" MaxWidth="900" Margin="32,0,32,8" Padding="14,9" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
           <SelectableTextBlock x:Name="NoticeText" FontSize="12.5" TextWrapping="Wrap" />
         </Border>
         <Panel>
@@ -181,7 +181,7 @@
             <Rectangle Width="58" Height="58" Fill="{DynamicResource NotebookTextBrush}">
               <Rectangle.OpacityMask><ImageBrush Source="avares://Axiom/Assets/AxiomLogo.png" Stretch="Uniform" /></Rectangle.OpacityMask>
             </Rectangle>
-            <TextBlock Text="Ready when you are" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="What are we working on?" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
             <TextBlock x:Name="GreetingHint" Classes="muted" FontSize="12.5" HorizontalAlignment="Center" />
           </StackPanel>
         </Panel>
