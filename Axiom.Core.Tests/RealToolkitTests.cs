@@ -41,6 +41,11 @@ public class RealToolkitTests(ITestOutputHelper output)
             Assert.NotNull(window);
             var input = new DesktopInput(desktop);
             bool front = input.Activate(window.Id);
+            if (desktop is Axiom.Core.ComputerUse.Mac.MacDesktop mac)
+            {
+                using var accessibility = new Axiom.Core.ComputerUse.Mac.MacAccessibility(window.ProcessId);
+                output.WriteLine($"front process {mac.FrontProcess()}, the window's {window.ProcessId}, which says {accessibility.IsFront}");
+            }
             output.WriteLine($"front: {desktop.FrontWindow()}");
             Assert.True(front);
             ScreenControl Named(string role, string name) => Assert.Single(controls, c => c.Role == role && c.Name == name && c.Showing);

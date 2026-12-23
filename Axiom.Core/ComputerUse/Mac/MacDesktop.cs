@@ -118,7 +118,8 @@ public sealed unsafe class MacDesktop : IDesktop
         int process = FrontProcess();
         var all = All(onScreenOnly: true).Where(w => w.Alpha > 0).ToList();
         // A dialog of the system (password, permission) sits above the front application and takes the keyboard.
-        var above = all.Where(w => w.Layer > 0 && w.Window.Names.Any(name => name is "SecurityAgent" or "loginwindow" or "coreautha" or "UserNotificationCenter" or "universalAccessAuthWarn" or "Spotlight")).Select(w => w.Window).FirstOrDefault();
+        // Spotlight's icon in the menu bar is a window of its own, and always there.
+        var above = all.Where(w => w.Layer > 0 && w.Window.Bounds is { Width: > 60, Height: > 40 } && w.Window.Names.Any(name => name is "SecurityAgent" or "loginwindow" or "coreautha" or "UserNotificationCenter" or "universalAccessAuthWarn" or "Spotlight")).Select(w => w.Window).FirstOrDefault();
         return above ?? all.Where(w => w.Window.ProcessId == process && w.Layer == 0 && w.Window.Bounds is { Width: > 40, Height: > 40 }).Select(w => w.Window).FirstOrDefault()
             ?? (process > 0 ? new DesktopWindow(0, "", AppCatalog.Display(Path.GetFileName(ProgramPath(process))), process, default) { Names = [Path.GetFileName(ProgramPath(process))] } : null);
     }
@@ -171,7 +172,7 @@ public sealed unsafe class MacDesktop : IDesktop
     [DllImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
     private static extern int AXUIElementCopyElementAtPosition(nint application, float x, float y, out nint element);
 
-    private int FrontProcess()
+    internal int FrontProcess()
     {
         nint element = 0, application = 0;
         // NSWorkspace only updates on the main run loop, so ask accessibility first.
