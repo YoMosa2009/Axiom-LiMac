@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.version != '' && '["release"]' || startsWith(inputs.only, '[') && inputs.only || '["sandbox", "tests", "app", "install", "download"]') }}
+        part: ${{ fromJSON(inputs.version != '' && '["release"]' || startsWith(inputs.only, '[') && inputs.only || '["sandbox", "tests", "app", "cloud", "install", "download"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

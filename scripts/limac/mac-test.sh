@@ -2,7 +2,7 @@
 # Builds the Mac app and tries it on a Mac that belongs to nobody, such as GitHub's: tests, signature, chat with the fake
 # server, keychain, both kinds of update and going back from a broken one. Results go to the folder given.
 # PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
-# app: the app itself; install: the Canvas attack and updates; download: a downloaded copy.
+# app: the app itself; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 python3 -m pip install --quiet --break-system-packages pillow 2>&1 | tail -1
@@ -52,7 +52,7 @@ grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its
 [ "$PART" = app ] || exit 0 ;;
 esac
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script $RUNTIME > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
-[ "$PART" = download ] || python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
+case $PART in download | cloud) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
 cat "$OUT/packages.txt"
 
 TOP=$(mktemp -d); TOP=$(cd "$TOP" && pwd -P)
@@ -64,7 +64,7 @@ sums() { (cd "$1" && find . -type f -exec shasum -a 256 {} + | sort -k2; find . 
 
 # start APP DATA SCRIPT: as the Finder would, then waits until it has closed and takes the pictures it asks for.
 start() {
-  open -n --env "AXIOM_DATA_DIR=$2" --env "AXIOM_DEV_SCRIPT=$3" --env "AXIOM_UPDATE_FEED=$FEED" --stdout "$2/output" --stderr "$2/output" "$1"
+  open -n --env "AXIOM_DATA_DIR=$2" --env "AXIOM_DEV_SCRIPT=$3" --env "AXIOM_UPDATE_FEED=$FEED" --env "AXIOM_MANAGED_GATEWAY_URL=$GATEWAY" --stdout "$2/output" --stderr "$2/output" "$1"
 }
 watch_until() { # DATA TEXT SECONDS
   n=0
@@ -250,6 +250,54 @@ END
 echo "== Computer Use"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/desktop.txt"; watch_until "$DATA" "wait -> 307" 100; sleep 2; cat "$DATA/dev.log"
 head -c 2000 "$DATA/output"; cp -r "$DATA/logs" "$OUT/desktop-logs"; pkill -x TextEdit
 
+fi
+if [ "$PART" = cloud ]; then
+# Everything here goes to the fake server on this machine. No real account, trial or payment.
+DATA=$TOP/cloud; mkdir "$DATA"; FEED=http://127.0.0.1:9/none GATEWAY=http://127.0.0.1:18080/v1
+cat > "$TOP/cloud.txt" <<END
+wait 2500
+settings Cloud
+wait 700
+shot $OUT/1-signed-out.png
+fill Cloud EmailBox test@example.com
+tap Cloud SendCodeButton
+wait 1000
+show Cloud Message
+fill Cloud CodeBox 000000
+tap Cloud ConfirmButton
+wait 1000
+show Cloud Message
+fill Cloud CodeBox 123456
+tap Cloud ConfirmButton
+wait 1500
+show Cloud SubscriptionText
+shot $OUT/2-signed-in.png
+tap Cloud SubscribeButton
+wait 1000
+show Cloud Message
+tap Cloud TrialButton
+wait 1500
+show Cloud SubscriptionText
+shot $OUT/3-trial.png
+settings close
+send Hello from the trial
+idle
+last
+settings Usage
+wait 1000
+show Usage SessionPercent
+show Usage SessionReset
+show Usage WeekPercent
+show Usage Footer
+shot $OUT/4-usage.png
+settings close
+wait 309
+END
+printf 'wait 2500\nsettings Cloud\nwait 1000\nshow Cloud SubscriptionText\nshot %s\ntap Cloud SignOutButton\nwait 1000\nshow Cloud Message\nshot %s\nwait 310\n' "$OUT/5-after-restart.png" "$OUT/6-signed-out-again.png" > "$TOP/cloud2.txt"
+echo "== Axiom Cloud"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/cloud.txt"; watch_until "$DATA" "wait -> 309" 90; sleep 3; cat "$DATA/dev.log"
+echo "files holding the session: $(grep -rl ffffffffffffffffffffffffffffffff "$DATA" | tr '\n' ' ')"
+echo "== after a restart"; rm "$DATA/dev.log"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/cloud2.txt"; watch_until "$DATA" "wait -> 310" 45; cat "$DATA/dev.log"
+head -c 2000 "$DATA/output"; grep GATEWAY "$OUT/server.txt"
 fi
 if [ "$PART" = install ]; then
 # The Canvas attack test, as canvas-attack/run.sh does it on Linux: "full" must count nothing. The -lan runs aim at this
