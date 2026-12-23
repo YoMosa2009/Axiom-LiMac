@@ -106,6 +106,7 @@ internal static class DevScript
                 window.FindControl<TextBox>("SearchBox")!.Text = argument;
                 return argument;
             case "row": // list index what: rename | pin | menu, for a row of ChatList or WorkplaceList, counted from 0.
+                await Task.Delay(400); // a list that has just changed is not laid out yet
                 string[] ask = argument.Split(' ');
                 Button more = window.FindControl<StackPanel>(ask[0])!.GetVisualDescendants().OfType<Button>().Where(button => ToolTip.GetTip(button) as string == "More actions").ElementAt(int.Parse(ask[1]));
                 if (ask[2] == "menu")

@@ -61,7 +61,7 @@
             </Button>
             <Button x:Name="SendButton" Classes="square" Theme="{StaticResource AccentButton}" CornerRadius="15" Margin="6,0,0,0" ToolTip.Tip="Send" AutomationProperties.Name="Send"><Path Classes="icon" StrokeThickness="1.8" Data="{StaticResource SendIcon}" /></Button>
           </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="2">
+          <WrapPanel ItemSpacing="2" VerticalAlignment="Center">
             <Button x:Name="PlusButton" Classes="square" Theme="{StaticResource QuietButton}" ToolTip.Tip="Project, files and tools" AutomationProperties.Name="Project, files and tools"><Path Classes="icon" Data="{StaticResource PlusIcon}" /></Button>
             <Button x:Name="ProjectButton" Classes="tool" Theme="{StaticResource QuietButton}" ToolTip.Tip="Strict project folder scope (click to choose)" AutomationProperties.Name="Project folder">
               <StackPanel Orientation="Horizontal" Spacing="7">
@@ -69,7 +69,7 @@
                 <TextBlock x:Name="ProjectText" MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-          </StackPanel>
+          </WrapPanel>
         </DockPanel>
       </StackPanel>
     </Border>

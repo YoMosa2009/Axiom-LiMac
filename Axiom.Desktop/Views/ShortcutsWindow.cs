@@ -47,7 +47,14 @@ internal sealed class ShortcutsWindow : Window
             if (e.Key == Key.Escape || (e.KeyModifiers == command && KeyboardShortcutCatalog.Resolve(e.Key.ToString(), ctrl: true, shift: false, alt: false) == AppShortcutAction.ShowShortcuts))
                 Close();
         };
-        Deactivated += (_, _) => Close();
+        // macOS also reports a window that is being closed as deactivated; closing it a second time there ends the app.
+        bool closing = false;
+        Closing += (_, _) => closing = true;
+        Deactivated += (_, _) =>
+        {
+            if (!closing)
+                Close();
+        };
     }
 
     private Avalonia.Data.BindingBase Brush(string key) => this.GetResourceObservable(key).ToBinding();
