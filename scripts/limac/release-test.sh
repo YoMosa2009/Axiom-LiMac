@@ -12,9 +12,13 @@ fetch() { # VERSION: the package, checked against the SHA-256 that GitHub shows 
   SAYS=$(curl -sSfL "https://github.com/YoMosa2009/Axiom-LiMac/releases/expanded_assets/v$1" | grep -oE 'Axiom-v[^"/<]*\.(tar\.gz|axdelta)|sha256:[0-9a-f]{64}' | awk -v f="$FILE" '/^sha256/ { if (n == f) { print; exit } next } { n = $0 }')
   IS=sha256:$(shasum -a 256 "$FILE" | cut -d' ' -f1); echo "$FILE $IS"; [ "$SAYS" = "$IS" ] && echo "same as on the page" || { echo "DIFFERS from the page: $SAYS"; exit 1; }
 }
+# Signed out, GitHub answers 60 times an hour for one address, and these Macs share theirs with strangers. If nothing is left,
+# Axiom is started just after the hour is over; when that is too far away, this Mac cannot tell anything.
+limit() { curl -s https://api.github.com/rate_limit | python3 -c "import json,sys,time; r=json.load(sys.stdin)['rate']; print(r['remaining'], max(0, r['reset']-int(time.time())))"; }
+WAIT=0
 if [ -n "$NEXT" ]; then
-  LEFT=$(curl -s https://api.github.com/rate_limit | python3 -c "import json,sys; print(json.load(sys.stdin)['rate']['remaining'])"); echo "update checks left for this address: $LEFT"
-  [ "$LEFT" -ge 5 ] || { echo "INVALID: this Mac shares its address with others who used them up"; exit 1; }
+  set -- $(limit); echo "update checks left for this address: $1, new ones in $2 seconds"
+  if [ "$1" -lt 5 ]; then [ "$2" -lt 420 ] || { echo "INVALID: too long to wait"; exit 1; }; WAIT=$(($(date +%s) + $2 + 1)); fi
 fi
 sw_vers; uname -m; fetch "$V"
 xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$FILE"; open -g "$FILE"
@@ -23,6 +27,7 @@ mv Axiom.app "$APP"; echo "mark: $(xattr -p com.apple.quarantine "$APP")"; versi
 sums "$APP" > before
 # What "Open Anyway" and a move in the Finder leave behind.
 find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "01c3;${Q#*;}" "$F"; done' _ {} +
+while [ "$(date +%s)" -lt $WAIT ]; do sleep 1; done
 open "$APP" & sleep 25; screencapture -x "$OUT/1-started.png"; ps -axo pid,command | grep "[A]xiom.app/Contents/MacOS/Axiom" || echo "NOT RUNNING"
 if [ -n "$NEXT" ]; then
   pick() { osascript - "$1" "$2" "$3" <<'END'
