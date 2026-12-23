@@ -273,6 +273,74 @@ public sealed class WorkplaceTests
     }
 
     [Fact]
+    public async Task AnEarlierRunCanBeUndoneAgainOnceTheLaterOneIsTakenBack()
+    {
+        string file = Path.Combine(_folder, "page.txt");
+        File.WriteAllText(file, "one");
+        using var server = new FakeChatServer(Call("read_file", """{"path":"page.txt"}"""), Write("page.txt", "two"), new Reply(["First."]),
+            Call("read_file", """{"path":"page.txt"}"""), Write("page.txt", "three"), new Reply(["Second."]), new Reply(["Second."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        await workplace.SendAsync("Change page.txt to two");
+        WorkplaceChatMessage first = workplace.Cards.Last(card => card.Role == "agent");
+        Assert.True(first.CanUndoFileChanges);
+        await workplace.SendAsync("Now change page.txt to three");
+        WorkplaceChatMessage second = workplace.Cards.Last(card => card.Role == "agent");
+        Assert.Equal("three", File.ReadAllText(file).Trim());
+        // Taking the first run back now would throw the second one's work away.
+        Assert.False(first.CanUndoFileChanges);
+        Assert.True(second.CanUndoFileChanges);
+
+        await workplace.UndoAsync(second);
+        Assert.Equal("two", File.ReadAllText(file).Trim());
+        Assert.True(first.CanUndoFileChanges);
+
+        await workplace.UndoAsync(first);
+        Assert.Equal("one", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task AFileNamedInTheMessageCanBeReadButNotChanged()
+    {
+        string folder = TestSetup.NewFolder(), named = Path.Combine(folder, "facts.txt"), other = Path.Combine(folder, "other.txt");
+        File.WriteAllText(named, "The answer is SEVENTEEN.");
+        File.WriteAllText(other, "NOT-NAMED");
+        string Read(string path) => JsonSerializer.Serialize(new { path });
+        using var server = new FakeChatServer(Call("read_file", Read(named)), Call("read_file", Read(other)), Write(named, "changed"), new Reply(["Done."]), new Reply(["Done."]));
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        await workplace.SendAsync($"What does \"{named}\" say?");
+
+        Assert.Contains("SEVENTEEN", Sent(server, 1));
+        Assert.DoesNotContain("NOT-NAMED", Sent(server, 2));
+        Assert.Equal("The answer is SEVENTEEN.", File.ReadAllText(named));
+    }
+
+    [Fact]
+    public async Task ALongRunIsCompactedWithAVisibleLineAndCanReadOldResultsAgain()
+    {
+        const int files = 24;
+        var random = new Random(1);
+        for (int i = 0; i < files; i++)
+            File.WriteAllText(Path.Combine(_folder, $"part{i}.txt"), $"MARK-{i}-START\n" + string.Join('\n', Enumerable.Range(0, 160).Select(line => $"{line}: " + string.Concat(Enumerable.Range(0, 8).Select(_ => random.Next(100000, 999999) + " ")))));
+        FakeChatServer.Reply[] replies = [.. Enumerable.Range(0, files).Select(i => Call("read_file", JsonSerializer.Serialize(new { path = $"part{i}.txt" }))),
+            Call("recall_context", """{"query":"MARK-0-START"}"""), new Reply(["All read."]), new Reply(["All read."]), new Reply(["All read."])];
+        using var server = new FakeChatServer(replies);
+        AgentWorkspace workplace = WorkplaceFor(server);
+
+        await workplace.SendAsync("Read every part file and tell me when you are done");
+
+        List<WorkplaceChatMessage> lines = [.. workplace.Cards.Where(card => card.Role == "compaction")];
+        Assert.NotEmpty(lines);
+        Assert.All(lines, line => Assert.False(line.IsCompacting));
+        Assert.All(lines, line => Assert.StartsWith("Context compacted: ~", line.Content));
+        Assert.Contains("MARK-0-START", Sent(server, 1));
+        Assert.DoesNotContain("MARK-0-START", Sent(server, files)); // summarised away by now
+        Assert.Contains("MARK-0-START", Sent(server, files + 1)); // and read again
+        Assert.StartsWith("All read.", workplace.Cards[^1].Content);
+    }
+
+    [Fact]
     public async Task WithoutAModelNothingIsSentAndTheUserIsTold()
     {
         using var server = new FakeChatServer();
