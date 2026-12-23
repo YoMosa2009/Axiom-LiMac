@@ -389,6 +389,9 @@ public class WaylandLiveTests(ITestOutputHelper output)
         if (!_plasma)
             await Step("window-over-it", () => WindowOverIt(input, screen));
 
+        foreach (string kit in new[] { "gtk4", "gtk4-own", "qt6", "web" })
+            await Step("kit-" + kit, () => OtherKit(input, screen, kit));
+
         await Step("password", async () =>
         {
             if (front != null)
@@ -495,6 +498,92 @@ public class WaylandLiveTests(ITestOutputHelper output)
         }
         await Task.Delay(1500);
         Check("window-over-it/closed/front-window", _desktop.FrontWindow()?.ProcessId == _harnessProcess, $"{_desktop.FrontWindow()}");
+    }
+
+    // A window of another kit in front of the first: programs differ in what they tell about their size and their shadow.
+    private async Task OtherKit(DesktopInput input, Area screen, string kit)
+    {
+        if (kit == "web" && !new[] { "/usr/bin/chromium", "/usr/bin/chromium-browser" }.Any(File.Exists))
+        {
+            Line("INFO", "kit-web", "no Chromium in this system's packages");
+            return;
+        }
+        string name = "kit-" + kit, notes = Path.Combine(Out!, name + ".txt"), title = "Harbour " + kit;
+        string script = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("AXIOM_LIVE_HELPER")!)!, "toolkit-window.py");
+        using Process program = Start("python3", script, kit, notes);
+        Task<string> complained = program.StandardError.ReadToEndAsync();
+        _ = program.StandardOutput.ReadToEndAsync();
+        try
+        {
+            await Until(() => program.HasExited || _desktop.FrontWindow()?.Title.StartsWith(title, StringComparison.Ordinal) == true, 30,
+                $"'{title}' did not come to the front; in front is '{_desktop.FrontWindow()?.Title}'");
+            if (program.HasExited)
+                throw new InvalidOperationException("the window's program ended: " + await complained);
+            await Task.Delay(2000);
+            await Screenshot($"03-{name}.png");
+            Picture picture = _desktop.Grab(screen) ?? throw new InvalidOperationException("No picture.");
+            var (left, top, right, bottom) = Edges(picture, 0, 192, 0);
+            var (hisLeft, hisTop, hisRight, hisBottom) = Edges(picture, 255, 0, 255);
+            string where = $"button {left},{top} to {right},{bottom}; window {_desktop.FrontWindow()?.Bounds}";
+            // The first window's button is as green; the part of it that shows must not be taken for this one's.
+            var ((x, y), count) = Block(picture, 0, 192, 0);
+            Harnessed before = State()!;
+            string? refused = null;
+            try { input.Click(screen.X + x, screen.Y + y); }
+            catch (ComputerUseRefusedException ex) { refused = ex.Message; }
+            await Task.Delay(1000);
+            Check(name + "/clicked", File.Exists(notes) && File.ReadAllLines(notes).Length == 1 && State() == before,
+                $"clicked {x},{y} in a block of {count}; {where}; {refused ?? "sent"}; notes {(File.Exists(notes) ? File.ReadAllText(notes).Trim() : "none")}");
+            if (hisRight >= 0) // What shows of the first window lies under or beside this one.
+                await Refused(input, name + "/lower-refused", screen.X + (hisLeft < left ? hisLeft + 4 : hisRight - 4), screen.Y + (hisLeft < left ? hisTop + 4 : hisBottom - 4));
+            else
+                Line("INFO", name + "/lower-refused", "nothing of the first window's marker shows");
+        }
+        finally
+        {
+            if (!program.HasExited)
+                await Run("kill", program.Id.ToString());
+            await Task.Delay(1500);
+            if (!program.HasExited)
+                program.Kill(true);
+        }
+        await Until(() => _desktop.FrontWindow()?.ProcessId == _harnessProcess, 10, "the first window did not come back to the front");
+    }
+
+    /// <summary>The middle of the largest connected area of a colour.</summary>
+    private static ((int X, int Y) Middle, int Count) Block(Picture picture, int red, int green, int blue)
+    {
+        int width = picture.Width, height = picture.Height;
+        var open = new bool[width * height];
+        for (int at = 0; at < open.Length; at++)
+            open[at] = Math.Abs(picture.Bgra[at * 4] - blue) <= 8 && Math.Abs(picture.Bgra[at * 4 + 1] - green) <= 8 && Math.Abs(picture.Bgra[at * 4 + 2] - red) <= 8;
+        ((int, int) Middle, int Count) best = ((0, 0), 0);
+        var next = new Stack<int>();
+        for (int start = 0; start < open.Length; start++)
+        {
+            if (!open[start])
+                continue;
+            (int count, int left, int right, int top, int bottom) = (0, width, 0, height, 0);
+            open[start] = false;
+            next.Push(start);
+            while (next.TryPop(out int at))
+            {
+                (int x, int y) = (at % width, at / width);
+                count++;
+                (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x), Math.Min(top, y), Math.Max(bottom, y));
+                foreach (int near in new[] { x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width })
+                {
+                    if (near >= 0 && near < open.Length && open[near])
+                    {
+                        open[near] = false;
+                        next.Push(near);
+                    }
+                }
+            }
+            if (count > best.Count)
+                best = (((left + right) / 2, (top + bottom) / 2), count);
+        }
+        return best;
     }
 
     private static (int Left, int Top, int Right, int Bottom) Edges(Picture picture, int red, int green, int blue)

@@ -32,7 +32,7 @@ fedora)
     libxkbcommon libwayland-client libwayland-cursor libwayland-egl webkit2gtk4.1 wpewebkit wpebackend-fdo libwpe glib2 dconf
     xorg-x11-server-Xwayland xdpyinfo wl-clipboard xclip xorg-x11-xauth xprop xrdb libnotify pipewire pipewire-pulseaudio wireplumber
     pulseaudio-utils pulseaudio-libs alsa-lib espeak-ng gnome-keyring libsecret xdg-desktop-portal bubblewrap google-noto-sans-fonts"
-  case $PART in computer-*) LIST="$LIST gtk3 at-spi2-core pipewire-utils gobject-introspection" ;; esac # The last: cairo's typelib, for Gtk 3.
+  case $PART in computer-*) LIST="$LIST gtk3 gtk4 python3-pyqt6 qt6-qtwayland chromium at-spi2-core pipewire-utils gobject-introspection" ;; esac # The last: cairo's typelib, for Gtk 3.
   case $DESKTOP in
     gnome) LIST="$LIST gnome-shell mutter nautilus python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet pam-kwallet qca-qt6-ossl xdg-desktop-portal-kde kscreen
@@ -50,7 +50,8 @@ fedora)
     libwpewebkit-2.0-1 libwpe-1.0-1 libwpebackend-fdo-1.0-1 libglib2.0-bin dconf-gsettings-backend dconf-service xwayland
     wl-clipboard xclip xauth x11-utils x11-xserver-utils libnotify-bin pipewire pipewire-pulse wireplumber pulseaudio-utils
     libpulse0 libasound2t64 espeak-ng gnome-keyring libsecret-tools xdg-desktop-portal bubblewrap fonts-noto-core"
-  case $PART in computer-*) LIST="$LIST gir1.2-gtk-3.0 gir1.2-atspi-2.0 at-spi2-core pipewire-bin" ;; esac
+  case $PART in computer-*) LIST="$LIST gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 qt6-wayland gir1.2-atspi-2.0 at-spi2-core pipewire-bin"
+    [ "$ID" = debian ] && LIST="$LIST chromium" ;; esac
   case $DESKTOP in
     gnome) LIST="$LIST gnome-shell gjs nautilus mutter-common python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
       [ "$ID" = ubuntu ] && LIST="$LIST gnome-shell-extension-appindicator" ;; # Ubuntu's own desktop has it on.
