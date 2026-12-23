@@ -12,6 +12,10 @@ fetch() { # VERSION: the package, checked against the SHA-256 that GitHub shows 
   SAYS=$(curl -sSfL "https://github.com/YoMosa2009/Axiom-LiMac/releases/expanded_assets/v$1" | grep -oE 'Axiom-v[^"/<]*\.(tar\.gz|axdelta)|sha256:[0-9a-f]{64}' | awk -v f="$FILE" '/^sha256/ { if (n == f) { print; exit } next } { n = $0 }')
   IS=sha256:$(shasum -a 256 "$FILE" | cut -d' ' -f1); echo "$FILE $IS"; [ "$SAYS" = "$IS" ] && echo "same as on the page" || { echo "DIFFERS from the page: $SAYS"; exit 1; }
 }
+if [ -n "$NEXT" ]; then
+  LEFT=$(curl -s https://api.github.com/rate_limit | python3 -c "import json,sys; print(json.load(sys.stdin)['rate']['remaining'])"); echo "update checks left for this address: $LEFT"
+  [ "$LEFT" -ge 5 ] || { echo "INVALID: this Mac shares its address with others who used them up"; exit 1; }
+fi
 sw_vers; uname -m; fetch "$V"
 xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$FILE"; open -g "$FILE"
 n=0; while [ $n -lt 90 ] && ! { [ -d Axiom.app ] && ! pgrep -x "Archive Utility" > /dev/null; }; do sleep 1; n=$((n + 1)); [ $n = 60 ] && pkill -x "Archive Utility"; done
@@ -21,33 +25,54 @@ sums "$APP" > before
 find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /dev/null) && xattr -w com.apple.quarantine "01c3;${Q#*;}" "$F"; done' _ {} +
 open "$APP" & sleep 25; screencapture -x "$OUT/1-started.png"; ps -axo pid,command | grep "[A]xiom.app/Contents/MacOS/Axiom" || echo "NOT RUNNING"
 if [ -n "$NEXT" ]; then
-  pick() { osascript - "$1" <<'END'
-on run {act}
-  tell application "System Events" to tell process "Axiom"
-    set found to ""
-    repeat with w in windows
-      repeat with e in (entire contents of w)
+  pick() { osascript - "$1" "$2" "$3" <<'END'
+property seen : ""
+on walk(e, act, depth)
+  tell application "System Events"
+    try
+      if role of e is "AXButton" then
+        set t to ""
         try
-          if role of e is "AXButton" then
-            set t to (name of e) & "|" & (description of e)
-            set found to found & t & linefeed
-            if act is not "" and t contains act then
-              perform action "AXPress" of e
-              return "pressed " & t
-            end if
-          end if
+          set t to t & (name of e)
         end try
-      end repeat
-    end repeat
-    return found
+        try
+          set t to t & "|" & (description of e)
+        end try
+        set seen to seen & t & linefeed
+        if act is not "" and t contains act then
+          perform action "AXPress" of e
+          return true
+        end if
+      end if
+    end try
+    set children to {}
+    try
+      set children to UI elements of e
+    end try
   end tell
+  if depth < 25 then
+    repeat with c in children
+      if walk(c, act, depth + 1) then return true
+    end repeat
+  end if
+  return false
+end walk
+on run {act, x, y}
+  tell application "System Events" to set all to windows of process "Axiom"
+  repeat with w in all
+    if walk(w, act, 0) then return "pressed " & act
+  end repeat
+  if act is not "" then
+    tell application "System Events" to click at {x as integer, y as integer}
+    return "not found among the buttons, clicked where it is: " & x & "," & y
+  end if
+  return seen
 end run
 END
   }
-  curl -s https://api.github.com/rate_limit | python3 -c "import json,sys; print('update checks left for this address:', json.load(sys.stdin)['rate']['remaining'])"
-  pick "Skip for now"; sleep 3; screencapture -x "$OUT/1-offered.png" # the guide of a first start
+  pick "Skip for now" 787 668; sleep 3; screencapture -x "$OUT/1-offered.png" # the guide of a first start
   pick "" > "$OUT/buttons.txt" 2>&1; head -40 "$OUT/buttons.txt"
-  pick "Update" ; sleep 5; screencapture -x "$OUT/2-updating.png"
+  pick "Update now" 803 127; sleep 5; screencapture -x "$OUT/2-updating.png"
   n=0; while [ $n -lt 150 ] && ! version | grep -q " $NEXT\$"; do sleep 1; n=$((n + 1)); [ $n = 40 ] && screencapture -x "$OUT/3-later.png"; done
   echo "after $n seconds:"; version; sleep 25; screencapture -x "$OUT/4-updated.png"; ps -axo pid,command | grep "[A]xiom.app/Contents/MacOS/Axiom" || echo "NOT RUNNING"
   fetch "$NEXT"; mkdir next; tar xzf "$FILE" -C next; sums next/Axiom.app > wanted; sums "$APP" > now
