@@ -25,17 +25,19 @@ if [ -n "$NEXT" ]; then
 on run {act}
   tell application "System Events" to tell process "Axiom"
     set found to ""
-    repeat with e in (entire contents of window 1)
-      try
-        if role of e is "AXButton" then
-          set t to (name of e) & "|" & (description of e)
-          set found to found & t & linefeed
-          if act is not "" and t contains act then
-            perform action "AXPress" of e
-            return "pressed " & t
+    repeat with w in windows
+      repeat with e in (entire contents of w)
+        try
+          if role of e is "AXButton" then
+            set t to (name of e) & "|" & (description of e)
+            set found to found & t & linefeed
+            if act is not "" and t contains act then
+              perform action "AXPress" of e
+              return "pressed " & t
+            end if
           end if
-        end if
-      end try
+        end try
+      end repeat
     end repeat
     return found
   end tell
@@ -43,6 +45,7 @@ end run
 END
   }
   curl -s https://api.github.com/rate_limit | python3 -c "import json,sys; print('update checks left for this address:', json.load(sys.stdin)['rate']['remaining'])"
+  pick "Skip for now"; sleep 3; screencapture -x "$OUT/1-offered.png" # the guide of a first start
   pick "" > "$OUT/buttons.txt" 2>&1; head -40 "$OUT/buttons.txt"
   pick "Update" ; sleep 5; screencapture -x "$OUT/2-updating.png"
   n=0; while [ $n -lt 150 ] && ! version | grep -q " $NEXT\$"; do sleep 1; n=$((n + 1)); [ $n = 40 ] && screencapture -x "$OUT/3-later.png"; done
