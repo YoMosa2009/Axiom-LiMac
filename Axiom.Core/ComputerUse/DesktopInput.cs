@@ -167,10 +167,12 @@ internal sealed class DesktopInput(IDesktop desktop)
             return;
         DesktopWindow target = Keyboard();
         Allow(desktop.TypingRefusal(text));
-        int typed = 0;
+        int typed = 0, ready = 0;
         foreach (System.Text.Rune rune in text.EnumerateRunes())
         {
             token.ThrowIfCancellationRequested();
+            if (typed >= ready)
+                ready = typed + desktop.PrepareTyping(text[typed..]);
             // A window that takes the keyboard while typing runs (a password prompt, a terminal) gets nothing.
             if (desktop.FrontWindow() is not { } now || now.Id != target.Id || now.ProcessId != target.ProcessId)
                 throw new ComputerUseRefusedException($"Another window took the keyboard, so typing stopped after {typed} of {text.Length} character(s).");

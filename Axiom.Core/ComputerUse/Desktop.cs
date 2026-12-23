@@ -105,6 +105,12 @@ public interface IDesktop : IScreenAndInput
     bool Invoke(ScreenControl control);
     bool SetValue(ScreenControl control, string value);
 
+    /// <summary>Gets ready to type this text; says how much of it can be typed before the next call.</summary>
+    int PrepareTyping(string text) => text.Length;
+
+    /// <summary>Gives this control the keyboard, in the window it is in.</summary>
+    bool FocusOn(ScreenControl control) => false;
+
     /// <summary>
     /// True when windows have no known place (GNOME on Wayland). A click then goes to a named control through the
     /// accessibility service instead of to a point on the screen.

@@ -7,9 +7,9 @@ public class LiveBrowserSessionTests
     private static ScreenControl Control(string role, string name, string id, bool inPage = true)
         => new(role, name, new Area(10, 10, 100, 20)) { Id = id, InDocument = inPage, Editable = role == "Edit", Enabled = true, Showing = true };
 
-    private static FakeDesktop Page()
+    private static FakeDesktop Page(bool onlyTyping = false)
     {
-        var desktop = new FakeDesktop();
+        var desktop = new FakeDesktop { OnlyTyping = onlyTyping };
         desktop.Open.Add(FakeDesktop.Window(1, "firefox", "Shop - Mozilla Firefox", 100));
         desktop.ControlsNow.AddRange(
         [
@@ -148,6 +148,56 @@ public class LiveBrowserSessionTests
         await session.ActAsync("click", "b1", "", Says(true), token); // Needs a new look first.
 
         Assert.Equal(["set Search=shoes"], desktop.Sent);
+    }
+
+    [Fact]
+    public async Task ABrowserThatLetsNobodySetAFieldGetsTheTextTypedIntoIt()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        FakeDesktop desktop = Page(onlyTyping: true);
+        int field = desktop.ControlsNow.FindIndex(control => control.Id == "search");
+        desktop.TakesFocus = control =>
+        {
+            Assert.Equal("search", control.Id);
+            desktop.ControlsNow[field] = desktop.ControlsNow[field] with { Focused = true };
+            return true;
+        };
+        desktop.Typed = () => desktop.ControlsNow[field] = desktop.ControlsNow[field] with { Value = string.Concat(desktop.Sent.Where(s => s.StartsWith("char ")).Select(s => s[5..])) };
+        var session = new LiveBrowserSession(desktop);
+        await session.InspectAsync(token);
+        Assert.True((await session.ActAsync("fill", "b2", "shø", Says(true), token)).Succeeded);
+        Assert.Equal("shø", desktop.ControlsNow[field].Value);
+    }
+
+    [Theory]
+    [InlineData(false)] // It says that it cannot have the keyboard.
+    [InlineData(true)]  // It says yes, but the keyboard stays elsewhere, such as in the address bar.
+    public async Task NothingIsTypedUnlessThatFieldHasTheKeyboard(bool saysYes)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        FakeDesktop desktop = Page(onlyTyping: true);
+        desktop.TakesFocus = _ => saysYes;
+        var session = new LiveBrowserSession(desktop);
+        await session.InspectAsync(token);
+        Assert.Contains("nothing was typed", (await session.ActAsync("fill", "b2", "shoes", Says(true), token)).ToObservation());
+        Assert.Empty(desktop.Sent);
+    }
+
+    [Fact]
+    public async Task ABrowserThatShowsNothingMustBeOpenedAgain()
+    {
+        FakeDesktop desktop = Page();
+        desktop.ControlsNow.Clear();
+        Assert.Contains("open it again", await Look(desktop));
+    }
+
+    [Fact]
+    public async Task ALongTextIsPreparedInPortions()
+    {
+        var desktop = new FakeDesktop { Portion = 2 };
+        desktop.Open.Add(FakeDesktop.Editor);
+        await new DesktopInput(desktop).TypeAsync("abcde", TestContext.Current.CancellationToken);
+        Assert.Equal(["prepare abcde", "char a", "char b", "prepare cde", "char c", "char d", "prepare e", "char e"], desktop.Sent);
     }
 
     [Fact]

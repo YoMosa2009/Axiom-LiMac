@@ -14,6 +14,7 @@ internal sealed class LiveBrowserSession(IDesktop desktop)
     private sealed record Snapshot(nint Window, string DocumentId, string Title, string Address, string Loaded, IReadOnlyList<Target> Targets);
     private const string NoPage = "No accessible web page is visible. Open the requested page in your browser, then inspect it.";
     private const string SignIn = "This is a sign-in page, which Axiom neither reads nor uses in your browser. Sign in yourself, then inspect again.";
+    private const string Unreadable = "The browser does not show its page to other programs. Ask the user to close all windows of the browser and open it again, then inspect it.";
     private Snapshot? _snapshot;
 
     private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
@@ -69,10 +70,10 @@ internal sealed class LiveBrowserSession(IDesktop desktop)
             return AgentToolResult.Fail("The user declined this browser action.");
 
         _snapshot = null;
-        return await Task.Run(() => Apply(snapshot, target, action, text, token), token);
+        return await Task.Run(() => ApplyAsync(snapshot, target, action, text, token), token);
     }
 
-    private AgentToolResult Apply(Snapshot snapshot, Target target, string action, string text, CancellationToken token)
+    private async Task<AgentToolResult> ApplyAsync(Snapshot snapshot, Target target, string action, string text, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         (Snapshot? current, string? refused) = Capture();
@@ -91,11 +92,49 @@ internal sealed class LiveBrowserSession(IDesktop desktop)
             return AgentToolResult.Ok("Browser click invoked. Inspect the resulting page to verify the outcome.");
         if (action == "fill" && !live.Control.Password)
         {
-            return desktop.SetValue(live.Control, text)
+            string? why = desktop.SetValue(live.Control, text) ? null : await TypeIntoAsync(snapshot, live.Control, text, token);
+            return why == null
                 ? AgentToolResult.Ok("Browser field value verified. The form was not submitted.")
-                : AgentToolResult.Fail("The browser did not report the requested field value.");
+                : AgentToolResult.Fail("The browser did not report the requested field value." + why);
         }
         return AgentToolResult.Fail("This browser control does not support the requested action.");
+    }
+
+    /// <summary>
+    /// Chromium on Linux lets no program set a field's text, so it is typed: only while the browser is in front and that
+    /// very field says it has the keyboard, with every check that Computer Use makes. Null when the field then holds the text.
+    /// </summary>
+    private async Task<string?> TypeIntoAsync(Snapshot page, ScreenControl field, string text, CancellationToken token)
+    {
+        ScreenControl? Now() => Capture().Page is { } now && now.Window == page.Window && now.DocumentId == page.DocumentId
+            ? now.Targets.FirstOrDefault(target => target.Kind == "field" && target.Control.Id == field.Id)?.Control : null;
+
+        async Task<bool> BecomesAsync(Func<ScreenControl, bool> wanted)
+        {
+            // A slow computer's browser takes a second or more to say what changed.
+            for (long end = Environment.TickCount64 + 5000; Environment.TickCount64 < end; await Task.Delay(100, token).ConfigureAwait(false))
+            {
+                if (Now() is { } now && wanted(now))
+                    return true;
+            }
+            return false;
+        }
+
+        var input = new DesktopInput(desktop);
+        if (desktop.IsMac)
+            return "";
+        if (!input.Activate(page.Window))
+            return " Its window could not be brought to the front, so nothing was typed.";
+        if (!desktop.FocusOn(field) || !await BecomesAsync(now => now.Focused).ConfigureAwait(false) || desktop.FrontWindow()?.Id != page.Window)
+            return " The field did not take the keyboard, so nothing was typed.";
+        try
+        {
+            input.Press("Ctrl+A");
+            await input.TypeAsync(text, token).ConfigureAwait(false);
+        }
+        catch (ComputerUseRefusedException ex) { return " " + ex.Message; }
+        return await BecomesAsync(now => now.Value == text).ConfigureAwait(false) ? null
+            : Now() is { } last ? $" It was typed, and the field now holds {last.Value.Length} character(s) instead of {text.Length}." : " It was typed, and the field is gone.";
     }
 
     /// <summary>The page as it is now, or why it is not to be touched (both null: there is no page).</summary>
@@ -116,6 +155,8 @@ internal sealed class LiveBrowserSession(IDesktop desktop)
             return (null, SignIn);
 
         IReadOnlyList<ScreenControl> controls = desktop.Controls(window);
+        if (controls.Count == 0 && !desktop.IsMac)
+            return (null, Unreadable);
         // Anywhere in the window: the browser's own sign-in box lies outside the page.
         if (controls.Any(c => c.Password && c.Showing))
             return (null, SignIn);

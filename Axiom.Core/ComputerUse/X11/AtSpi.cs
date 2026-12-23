@@ -47,6 +47,7 @@ internal sealed class AtSpi : IDisposable
         using (var sessionBus = new DBusConnection(session))
         {
             await sessionBus.ConnectAsync().AsTask().WaitAsync(CallLimit).ConfigureAwait(false);
+            await AccessibilitySwitch.OnAsync(sessionBus, session).ConfigureAwait(false);
             address = await CallAsync(sessionBus, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", null, null,
                 static (Message m, object? _) => m.GetBodyReader().ReadString()).ConfigureAwait(false);
         }
@@ -88,7 +89,24 @@ internal sealed class AtSpi : IDisposable
         return nodes;
     }
 
-    private Task<List<Node>> ChildrenAsync(Node node) => OnAsync(node, Accessible, "GetChildren", ReadNodes);
+    private async Task<List<Node>> ChildrenAsync(Node node)
+    {
+        List<Node> children = await OnAsync(node, Accessible, "GetChildren", ReadNodes).ConfigureAwait(false);
+        if (!children.Any(IsNull))
+            return children;
+        // Chromium builds its tree only for a program that asks for more than names, as screen readers do. Until then it
+        // answers with empty places.
+        await OrAsync(OnAsync(node, Accessible, "GetRelationSet", static (Message m, object? _) => true), false).ConfigureAwait(false);
+        for (int attempt = 0; attempt < 5 && children.Any(IsNull); attempt++)
+        {
+            await Task.Delay(100).ConfigureAwait(false);
+            children = await OnAsync(node, Accessible, "GetChildren", ReadNodes).ConfigureAwait(false);
+        }
+        children.RemoveAll(IsNull);
+        return children;
+    }
+
+    private static bool IsNull(Node node) => node.Path.EndsWith("/null", StringComparison.Ordinal);
 
     private Task<uint> RoleAsync(Node node) => OnAsync(node, Accessible, "GetRole", static (Message m, object? _) => m.GetBodyReader().ReadUInt32());
 
@@ -356,6 +374,31 @@ internal sealed class AtSpi : IDisposable
     private static readonly HashSet<string> PressActions = new(StringComparer.OrdinalIgnoreCase)
         { "click", "press", "activate", "toggle", "jump", "select", "switch", "check", "uncheck", "open" };
 
+    private static List<string> ReadActions(Message m, object? _)
+    {
+        Reader reader = m.GetBodyReader();
+        var names = new List<string>();
+        ArrayEnd end = reader.ReadArrayStart(DBusType.Struct);
+        while (reader.HasNext(end))
+        {
+            reader.AlignStruct();
+            names.Add(reader.ReadString());
+            reader.ReadString(); // What it does.
+            reader.ReadString(); // Its keys.
+        }
+        return names;
+    }
+
+    private Task<bool> GrabFocusAsync(Node node) => OnAsync(node, "org.a11y.atspi.Component", "GrabFocus", static (Message m, object? _) => m.GetBodyReader().ReadBool());
+
+    public bool FocusOn(ScreenControl control)
+    {
+        if (control.Handle is not Node node || _bus == null)
+            return false;
+        try { return Wait(() => GrabFocusAsync(node)); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+    }
+
     /// <summary>
     /// Presses this control, or gives a text field the keyboard, as a click on it would. Name, kind and state are read
     /// again just before: a program may have put another control in its place. Returns null when done, otherwise why not.
@@ -375,21 +418,18 @@ internal sealed class AtSpi : IDisposable
                 if (!Has(25) || !(Has(8) || Has(24)) || RoleName(await RoleAsync(node).ConfigureAwait(false)) != control.Role
                     || await NameAsync(node).ConfigureAwait(false) != control.Name)
                     return Changed;
-                for (int action = 0; action < 4 && control.Role != "Edit"; action++)
+                List<string> actions = control.Role == "Edit" ? [] : await OrAsync(OnAsync(node, "org.a11y.atspi.Action", "GetActions", ReadActions), []).ConfigureAwait(false);
+                int index = actions.FindIndex(PressActions.Contains);
+                // Chromium names none of its actions; the first is what a click does.
+                if (index < 0 && actions.Count > 0 && actions.All(name => name.Length == 0))
+                    index = 0;
+                if (index >= 0)
                 {
-                    int index = action;
-                    string name = await OrAsync(OnAsync(node, "org.a11y.atspi.Action", "GetName", static (Message m, object? _) => m.GetBodyReader().ReadString(), "i",
-                        (ref MessageWriter w) => w.WriteInt32(index)), "").ConfigureAwait(false);
-                    if (name.Length == 0)
-                        break;
-                    if (!PressActions.Contains(name))
-                        continue;
                     sent = true;
                     return await OnAsync(node, "org.a11y.atspi.Action", "DoAction", static (Message m, object? _) => m.GetBodyReader().ReadBool(), "i",
                         (ref MessageWriter w) => w.WriteInt32(index)).ConfigureAwait(false) ? null : "The program refused to press that control. Use the keyboard.";
                 }
-                if (control.Role is "Edit" or "ComboBox" && await OnAsync(node, "org.a11y.atspi.Component", "GrabFocus",
-                        static (Message m, object? _) => m.GetBodyReader().ReadBool()).ConfigureAwait(false))
+                if (control.Role is "Edit" or "ComboBox" && await GrabFocusAsync(node).ConfigureAwait(false))
                     return null;
                 return "That control cannot be pressed through the accessibility service. Use the keyboard (Tab, arrows, Enter, shortcuts).";
             });

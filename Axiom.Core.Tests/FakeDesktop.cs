@@ -45,7 +45,14 @@ internal sealed class FakeDesktop : IDesktop
     public bool PressesByName { get; init; }
     public string? PressByName(ScreenControl control) { Sent.Add("press " + control.Name); return null; }
     public string? Refusal(bool pointer) => pointer && PressesByName ? "No positions here." : null;
-    public bool SetValue(ScreenControl control, string value) { Sent.Add($"set {control.Name}={value}"); return true; }
+    /// <summary>Like Chromium's fields on Linux: no program can set their text.</summary>
+    public bool OnlyTyping { get; init; }
+    public bool SetValue(ScreenControl control, string value) { if (OnlyTyping) return false; Sent.Add($"set {control.Name}={value}"); return true; }
+    public Func<ScreenControl, bool>? TakesFocus { get; set; }
+    public bool FocusOn(ScreenControl control) => TakesFocus?.Invoke(control) == true;
+    /// <summary>How much of a text can be typed before the next call.</summary>
+    public int? Portion { get; init; }
+    public int PrepareTyping(string text) { if (Portion is not { } part) return text.Length; Sent.Add("prepare " + text); return Math.Min(part, text.Length); }
     public IReadOnlyList<InstalledApp> Apps() => Installed;
     public bool Launch(InstalledApp app) { Sent.Add("launch " + app.Name); Open.Insert(0, Window(30, app.Command[0], app.Name, 700)); return true; }
     public void Hide(nint ownWindow) { }

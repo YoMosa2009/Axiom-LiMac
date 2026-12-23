@@ -18,6 +18,7 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
     private readonly Dictionary<string, nint> _atoms = [];
     private readonly Dictionary<string, (byte Code, bool Shift)> _held = [];
     private AtSpi? _atSpi;
+    private bool _closed;
 
     private X11Desktop(nint display)
     {
@@ -56,8 +57,14 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
     public void Dispose()
     {
         _atSpi?.Dispose();
+        ReturnKeys(true);
+        _return?.Dispose();
         lock (_gate)
-            X.XCloseDisplay(_display);
+        {
+            if (!_closed)
+                X.XCloseDisplay(_display);
+            _closed = true;
+        }
     }
 
     // ── Properties ─────────────────────────────────────────────────────
@@ -522,9 +529,11 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
         }
     }
 
+    private static nint Symbol(int rune) => rune switch { '\n' or '\r' => 0xff0d, '\t' => 0xff09, < 0x100 => rune, _ => 0x01000000 | rune };
+
     public bool TypeCharacter(int rune)
     {
-        nint symbol = rune switch { '\n' => 0xff0d, '\t' => 0xff09, < 0x100 => rune, _ => 0x01000000 | rune };
+        nint symbol = Symbol(rune);
         lock (_gate)
         {
             // The key table is read for the first layout, so that one is selected while typing.
@@ -537,26 +546,18 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
             {
                 var map = Mapping();
                 if (Find(map, symbol) is { } at)
-                    return Press(at.Code, at.Shift);
-                // Not on the keyboard: put it on an unused key for one press, as xdotool does.
-                for (int i = map.Symbols.Length / map.PerKeycode - 1; i >= 0; i--)
                 {
-                    if (map.Symbols.AsSpan(i * map.PerKeycode, map.PerKeycode).IndexOfAnyExcept((nint)0) >= 0)
-                        continue;
-                    int code = map.First + i;
-                    nint* both = stackalloc nint[] { symbol, symbol };
-                    X.XChangeKeyboardMapping(_display, code, 2, both, 1);
-                    X.XSync(_display, 0);
-                    Thread.Sleep(30);
-                    bool sent = Press((byte)code, false);
-                    X.XSync(_display, 0);
-                    Thread.Sleep(30);
-                    nint* none = stackalloc nint[] { 0, 0 };
-                    X.XChangeKeyboardMapping(_display, code, 2, none, 1);
-                    X.XSync(_display, 0);
-                    return sent;
+                    int again = _borrowed.FindIndex(key => key.Code == at.Code);
+                    if (again >= 0)
+                        Borrow(at.Code, symbol, again);
+                    return Press(at.Code, at.Shift);
                 }
-                return false;
+                if (SpareKey(map) is not { } code)
+                    return false;
+                SetKey(code, symbol);
+                Thread.Sleep(30);
+                Borrow(code, symbol, _borrowed.FindIndex(key => key.Code == code));
+                return Press(code, false);
             }
             finally
             {
@@ -564,6 +565,120 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
                     X.XkbLockGroup(_display, CoreKeyboard, group);
                 X.XFlush(_display);
             }
+        }
+    }
+
+    // Characters that are not on the keyboard are put on its unused keys, as xdotool does. A program looks a key up when it
+    // gets to it, and a busy one gets there late: a key keeps its character until nothing was typed for a while. Chromium
+    // also takes a moment to learn a changed keyboard and drops what comes before that, so all changes for a text come
+    // first, with one wait.
+    private static readonly TimeSpan BorrowFor = TimeSpan.FromSeconds(5);
+    private readonly List<(byte Code, nint Symbol, long At)> _borrowed = [];
+    private Timer? _return;
+
+    private void Borrow(byte code, nint symbol, int before)
+    {
+        if (before >= 0)
+            _borrowed.RemoveAt(before);
+        _borrowed.Add((code, symbol, Environment.TickCount64));
+        if (_return == null)
+        {
+            _return = new Timer(_ => ReturnKeys(false));
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => ReturnKeys(true);
+        }
+        _return.Change(BorrowFor, Timeout.InfiniteTimeSpan);
+    }
+
+    public int PrepareTyping(string text)
+    {
+        lock (_gate)
+        {
+            var map = Mapping();
+            var free = new List<byte>();
+            for (int i = map.Symbols.Length / map.PerKeycode - 1; i >= 0; i--)
+            {
+                if (map.Symbols.AsSpan(i * map.PerKeycode, map.PerKeycode).IndexOfAnyExcept((nint)0) < 0)
+                    free.Add((byte)(map.First + i));
+            }
+            var missing = new List<nint>();
+            var inUse = new HashSet<byte>(); // Borrowed for an earlier text and needed again.
+            int length = 0;
+            foreach (System.Text.Rune rune in text.EnumerateRunes())
+            {
+                nint symbol = Symbol(rune.Value);
+                if (Find(map, symbol) is { } at)
+                {
+                    if (_borrowed.Any(key => key.Code == at.Code) && !inUse.Contains(at.Code))
+                    {
+                        if (missing.Count >= free.Count + _borrowed.Count - inUse.Count)
+                            break;
+                        inUse.Add(at.Code);
+                    }
+                }
+                else if (!missing.Contains(symbol))
+                {
+                    if (missing.Count >= free.Count + _borrowed.Count - inUse.Count)
+                        break;
+                    missing.Add(symbol);
+                }
+                length += rune.Utf16SequenceLength;
+            }
+            if (missing.Count > free.Count)
+            {
+                List<(byte Code, nint Symbol, long At)> oldest = _borrowed.Where(key => !inUse.Contains(key.Code)).Take(missing.Count - free.Count).ToList();
+                Thread.Sleep((int)Math.Clamp(oldest[^1].At + 1000 - Environment.TickCount64, 0, 1000));
+                free.AddRange(oldest.Select(key => key.Code));
+            }
+            for (int i = 0; i < missing.Count; i++)
+            {
+                SetKey(free[i], missing[i]);
+                Borrow(free[i], missing[i], _borrowed.FindIndex(key => key.Code == free[i]));
+            }
+            if (missing.Count > 0)
+                Thread.Sleep(400);
+            // No key is free at all: the character itself says that it cannot be typed.
+            return length == 0 ? text.Length : length;
+        }
+    }
+
+    private byte? SpareKey((int First, int PerKeycode, nint[] Symbols) map)
+    {
+        for (int i = map.Symbols.Length / map.PerKeycode - 1; i >= 0; i--)
+        {
+            if (map.Symbols.AsSpan(i * map.PerKeycode, map.PerKeycode).IndexOfAnyExcept((nint)0) < 0)
+                return (byte)(map.First + i);
+        }
+        if (_borrowed.Count == 0)
+            return null;
+        // All in use: the one that was pressed longest ago, once the program had its time.
+        Thread.Sleep((int)Math.Clamp(_borrowed[0].At + 1000 - Environment.TickCount64, 0, 1000));
+        return _borrowed[0].Code;
+    }
+
+    private void SetKey(byte code, nint symbol)
+    {
+        nint* both = stackalloc nint[] { symbol, symbol };
+        X.XChangeKeyboardMapping(_display, code, 2, both, 1);
+        X.XSync(_display, 0);
+    }
+
+    private void ReturnKeys(bool ending)
+    {
+        lock (_gate)
+        {
+            // Something was typed while this waited for its turn.
+            if (_closed || !ending && _borrowed.Count > 0 && Environment.TickCount64 - _borrowed[^1].At < BorrowFor.TotalMilliseconds - 200)
+                return;
+            if (_borrowed.Count == 0)
+                return;
+            var map = Mapping();
+            foreach ((byte code, nint symbol, _) in _borrowed)
+            {
+                // Another keyboard layout chosen meanwhile may use this key itself.
+                if (map.Symbols[(code - map.First) * map.PerKeycode] == symbol)
+                    SetKey(code, 0);
+            }
+            _borrowed.Clear();
         }
     }
 
@@ -615,6 +730,7 @@ public sealed unsafe class X11Desktop : IDesktop, IDisposable
     public IReadOnlyList<ScreenControl> Controls(DesktopWindow window) => Accessibility.Controls(window);
     public FocusKind Focus(DesktopWindow window) => Accessibility.Focus(window);
     public bool Invoke(ScreenControl control) => Accessibility.Invoke(control);
+    public bool FocusOn(ScreenControl control) => Accessibility.FocusOn(control);
     public bool SetValue(ScreenControl control, string value) => Accessibility.SetValue(control, value);
     public IReadOnlyList<InstalledApp> Apps() => DesktopEntries.Read(DesktopEntries.Folders());
     public bool Launch(InstalledApp app) => DesktopEntries.Launch(app);

@@ -33,6 +33,8 @@ public sealed class App : Application
             // A connector sign-in may still be on its way into the key store.
             desktop.Exit += (_, _) => session.ConnectorStore.Pending.Wait(TimeSpan.FromSeconds(15));
             desktop.Exit += (_, _) => session.CloseBrowser();
+            _ = Axiom.Core.ComputerUse.X11.AccessibilitySwitch.AtStart(AppDataPaths.Root);
+            desktop.Exit += (_, _) => Axiom.Core.ComputerUse.X11.AccessibilitySwitch.AtExit();
             desktop.MainWindow = new MainWindow(session);
 #if DEV_SCRIPT
             DevScript.Start((MainWindow)desktop.MainWindow, desktop);

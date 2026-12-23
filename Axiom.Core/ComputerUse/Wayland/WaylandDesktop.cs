@@ -289,6 +289,7 @@ public sealed class WaylandDesktop : IDesktop
     public FocusKind Focus(DesktopWindow window) => Current?.AtSpi.Focus(window) ?? FocusKind.Unknown;
     public bool Invoke(ScreenControl control) => Current?.AtSpi.Invoke(control) == true;
     public bool SetValue(ScreenControl control, string value) => Current?.AtSpi.SetValue(control, value) == true;
+    public bool FocusOn(ScreenControl control) => Current?.AtSpi.FocusOn(control) == true;
     public bool PressesByName => Current is { Windows.Positions: false };
     public string? PressByName(ScreenControl control)
     {

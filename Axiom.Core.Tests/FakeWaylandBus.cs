@@ -269,6 +269,8 @@ internal sealed class FakeAccessibility : IDisposable
         public ulong States { get; set; } = states;
         public List<Node> Children { get; } = [];
         public string[] Actions { get; set; } = [];
+        /// <summary>Like Chromium's: answers with an empty place for each child until somebody asks for the relations.</summary>
+        public bool Asleep { get; set; }
         /// <summary>What was done to it: the name of an action, or "focus".</summary>
         public List<string> Done { get; } = [];
     }
@@ -281,11 +283,31 @@ internal sealed class FakeAccessibility : IDisposable
     private readonly List<(string Name, Node App, int Process)> _apps = [];
     private readonly List<Node> _nodes = [];
 
+    /// <summary>The desktop's "a program reads the screen's controls".</summary>
+    public bool SwitchedOn { get; set; }
+
     public FakeAccessibility(PrivateBus bus)
     {
         _bus = bus.Connect("org.a11y.Bus", new Handler("/org/a11y", context =>
         {
-            if (context.Request.PathAsString == "/org/a11y/bus")
+            if (context.Request.PathAsString == "/org/a11y/bus" && context.Request.MemberAsString == "Get")
+            {
+                Reader asked = context.Request.GetBodyReader();
+                asked.ReadString();
+                if (asked.ReadString() == "IsEnabled")
+                    Handler.Reply(context, "v", (ref MessageWriter w) => w.WriteVariantBool(SwitchedOn));
+                else
+                    context.ReplyUnknownMethodError();
+            }
+            else if (context.Request.PathAsString == "/org/a11y/bus" && context.Request.MemberAsString == "Set")
+            {
+                Reader given = context.Request.GetBodyReader();
+                given.ReadString();
+                given.ReadString();
+                SwitchedOn = given.ReadVariantValue().GetBool();
+                Handler.Reply(context);
+            }
+            else if (context.Request.PathAsString == "/org/a11y/bus")
                 Handler.Reply(context, "s", (ref MessageWriter w) => w.WriteString(bus.Address));
             else
                 Handle(context);
@@ -363,7 +385,7 @@ internal sealed class FakeAccessibility : IDisposable
                         }
                         w.WriteStructureStart();
                         w.WriteString(name);
-                        w.WriteObjectPath(Base + index);
+                        w.WriteObjectPath(node.Asleep ? "/org/a11y/atspi/null" : Base + index);
                     }
                     w.WriteArrayEnd(array);
                 });
@@ -371,14 +393,29 @@ internal sealed class FakeAccessibility : IDisposable
             case "GetState":
                 Handler.Reply(context, "au", (ref MessageWriter w) => w.WriteArray(new[] { (uint)node.States, (uint)(node.States >> 32) }));
                 break;
+            case "GetRelationSet":
+                node.Asleep = false;
+                Handler.Reply(context, "a(ua(so))", (ref MessageWriter w) => w.WriteArrayEnd(w.WriteArrayStart(DBusType.Struct)));
+                break;
             case "GetRole":
                 Handler.Reply(context, "u", (ref MessageWriter w) => w.WriteUInt32(node.Role));
                 break;
             case "Get":
                 Handler.Reply(context, "v", (ref MessageWriter w) => w.WriteVariantString(node.Name));
                 break;
-            case "GetName" when context.Request.GetBodyReader().ReadInt32() is var at && at < node.Actions.Length:
-                Handler.Reply(context, "s", (ref MessageWriter w) => w.WriteString(node.Actions[at]));
+            case "GetActions":
+                Handler.Reply(context, "a(sss)", (ref MessageWriter w) =>
+                {
+                    ArrayStart array = w.WriteArrayStart(DBusType.Struct);
+                    foreach (string action in node.Actions)
+                    {
+                        w.WriteStructureStart();
+                        w.WriteString(action);
+                        w.WriteString("");
+                        w.WriteString("");
+                    }
+                    w.WriteArrayEnd(array);
+                });
                 break;
             case "DoAction":
                 node.Done.Add(node.Actions[context.Request.GetBodyReader().ReadInt32()]);

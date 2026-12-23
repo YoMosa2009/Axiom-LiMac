@@ -389,6 +389,23 @@ public class WaylandTests : IDisposable
         Assert.Equal(sent, _portal.Sent.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABrowserThatHidesItsControlsIsAskedForThem(bool wasOn)
+    {
+        Start();
+        _accessibility.SwitchedOn = wasOn;
+        (FakeAccessibility.Node window, FakeAccessibility.Node field) = _accessibility.Add("chromium", Editor, "Notes", active: true);
+        (field.Name, window.Asleep) = ("City", true);
+        Assert.Null(await Prepare());
+
+        Assert.Equal(["City"], _desktop.Controls(_desktop.FrontWindow()!).Select(control => control.Name));
+        Assert.True(_accessibility.SwitchedOn);
+        AccessibilitySwitch.AtExit();
+        Assert.Equal(wasOn, _accessibility.SwitchedOn); // Somebody else's setting stays.
+    }
+
     [Fact]
     public async Task OnGnomeAControlIsPressedByNameAndOnlyThatOne()
     {
@@ -399,13 +416,14 @@ public class WaylandTests : IDisposable
         var save = new FakeAccessibility.Node("Save", 43, Usable) { Actions = ["menu.popup", "click"] };
         var odd = new FakeAccessibility.Node("Odd", 43, Usable) { Actions = ["clipboard.paste"] };
         var grey = new FakeAccessibility.Node("Grey", 43, FakeAccessibility.Showing) { Actions = ["click"] };
-        window.Children.AddRange([save, odd, grey]);
+        var nameless = new FakeAccessibility.Node("Nameless", 43, Usable) { Actions = ["", ""] }; // Chromium's.
+        window.Children.AddRange([save, odd, grey, nameless]);
         Assert.Null(await Prepare());
 
         Assert.True(_desktop.PressesByName);
         DesktopWindow front = _desktop.FrontWindow()!;
         IReadOnlyList<ScreenControl> controls = _desktop.Controls(front);
-        Assert.Equal(["Odd", "Save", "Text"], ControlCatalog.NamedTargets(controls).Select(target => target.Name).Order());
+        Assert.Equal(["Nameless", "Odd", "Save", "Text"], ControlCatalog.NamedTargets(controls).Select(target => target.Name).Order());
         ScreenControl Control(string name) => controls.First(control => control.Name == name);
         string Refused(string name) => Assert.Throws<ComputerUseRefusedException>(() => Input.Press(front, Control(name))).Message;
 
@@ -413,6 +431,8 @@ public class WaylandTests : IDisposable
         Input.Press(front, Control("Text"));
         Assert.Equal(["click"], save.Done);
         Assert.Equal(["focus"], field.Done);
+        Input.Press(front, Control("Nameless"));
+        Assert.Equal([""], nameless.Done);
         Assert.Contains("cannot be pressed", Refused("Odd"));
         Assert.Contains("changed or is gone", Refused("Grey"));
         save.Name = "Delete everything"; // The program put another button in the same place.
