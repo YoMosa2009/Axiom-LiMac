@@ -221,6 +221,21 @@ public sealed class WaylandDesktop : IDesktop
         }
     }
 
+    private static async Task CloseOverviewAsync(DBusConnection bus)
+    {
+        if (await OverviewOpenAsync(bus).ConfigureAwait(false) != true)
+            return;
+        try
+        {
+            await DBusCalls.CallAsync(bus, "org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties", "Set", "ssv",
+                (ref MessageWriter w) => { w.WriteString("org.gnome.Shell"); w.WriteString("OverviewActive"); w.WriteVariantBool(false); }).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is DBusExceptionBase or TimeoutException) { return; }
+        for (int i = 0; i < 20 && await OverviewOpenAsync(bus).ConfigureAwait(false) == true; i++)
+            await Task.Delay(100).ConfigureAwait(false);
+        await Task.Delay(300).ConfigureAwait(false); // The windows glide back to their places.
+    }
+
     // With the settings GNOME comes with, the window that gets the keyboard is also the top one. "Focus follows the mouse"
     // breaks that. Unknown counts as broken.
     private static async Task<bool> FocusRaisesAsync(DBusConnection bus)
@@ -429,12 +444,18 @@ public sealed class WaylandDesktop : IDesktop
             || live.Screens.FirstOrDefault(screen => screen.Area.Contains(x, y)) is not { } screen)
             return false;
         Area area = screen.Area;
+        bool first = live.Cursor == null;
+        bool overviewClosed = first && !live.Windows.Positions && Task.Run(() => OverviewOpenAsync(live.Bus)).GetAwaiter().GetResult() == false;
         if (!Wait(() => live.Portal.MoveAsync(screen.Stream.Node, x - area.X, y - area.Y)))
             return false;
         // On a computer without a mouse, programs learn only from the first movement that there is a pointer, and ask for
         // it then. A click sent before they have it is lost.
-        if (live.Cursor == null)
+        if (first)
             Thread.Sleep(FirstMove);
+        // Such a computer has its pointer in the top left corner, where the first movement sets off GNOME's "hot corner":
+        // the overview opens. What this movement opened is closed again; the checks before a click see it if that fails.
+        if (overviewClosed)
+            Task.Run(() => CloseOverviewAsync(live.Bus)).GetAwaiter().GetResult();
         live.Cursor = (x, y);
         return true;
     }

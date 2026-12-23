@@ -32,6 +32,7 @@ internal sealed class DesktopInput(IDesktop desktop)
         AllowAt(x, y);
         desktop.MoveCursor(x, y);
         Thread.Sleep(40);
+        AllowAt(x, y); // The movement itself can open something there.
         for (int i = 0; i < times; i++)
         {
             if (i > 0)
@@ -86,6 +87,7 @@ internal sealed class DesktopInput(IDesktop desktop)
         desktop.MoveCursor(path[0].X, path[0].Y);
         onStep?.Invoke(path[0].X, path[0].Y);
         await Task.Delay(90, token).ConfigureAwait(false);
+        AllowAt(path[0].X, path[0].Y);
         if (!desktop.Button(MouseButton.Left, true))
             return false;
         bool sent = true;

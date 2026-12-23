@@ -89,6 +89,9 @@ internal sealed class FakePortal : IDisposable
     /// <summary>What the user answers: 0 accept, 1 decline; null leaves the dialog open.</summary>
     public uint? Answer { get; set; } = 0;
     public string? Token { get; set; }
+    /// <summary>GNOME's focus-mode; null for a portal without settings.</summary>
+    public string? FocusMode { get; set; }
+    public Action? Moved { get; set; }
     public (uint Node, int X, int Y, int Width, int Height)[] Streams { get; set; } = [(42, 0, 0, 800, 600)];
 
     public FakePortal(PrivateBus bus)
@@ -164,8 +167,11 @@ internal sealed class FakePortal : IDisposable
                     Handler.Reply(context, "h", (ref MessageWriter w) => w.WriteHandle(handle));
                     break;
                 }
-            case "ReadOne": // The Settings portal, which this one does not have.
-                context.ReplyUnknownMethodError();
+            case "ReadOne": // The Settings portal.
+                if (FocusMode is { } mode && reader.ReadString() == "org.gnome.desktop.wm.preferences")
+                    Handler.Reply(context, "v", (ref MessageWriter w) => w.WriteVariantString(mode));
+                else
+                    context.ReplyUnknownMethodError();
                 break;
             case "Close":
                 Note(request.InterfaceAsString!.EndsWith("Request", StringComparison.Ordinal) ? "Request.Close" : "Session.Close");
@@ -182,6 +188,8 @@ internal sealed class FakePortal : IDisposable
                         "NotifyPointerAxisDiscrete" => $"{reader.ReadUInt32()} {reader.ReadInt32()}",
                         _ => $"{reader.ReadInt32()} {reader.ReadUInt32()}",
                     });
+                    if (member == "NotifyPointerMotionAbsolute")
+                        Moved?.Invoke();
                     Handler.Reply(context);
                     break;
                 }
@@ -269,6 +277,7 @@ internal sealed class FakeAccessibility : IDisposable
         public ulong States { get; set; } = states;
         public List<Node> Children { get; } = [];
         public string[] Actions { get; set; } = [];
+        public Area Place { get; set; }
         /// <summary>Like Chromium's: answers with an empty place for each child until somebody asks for the relations.</summary>
         public bool Asleep { get; set; }
         /// <summary>What was done to it: the name of an action, or "focus".</summary>
@@ -417,6 +426,14 @@ internal sealed class FakeAccessibility : IDisposable
                     w.WriteArrayEnd(array);
                 });
                 break;
+            case "GetExtents":
+                Handler.Reply(context, "(iiii)", (ref MessageWriter w) =>
+                {
+                    w.WriteStructureStart();
+                    foreach (int number in new[] { node.Place.X, node.Place.Y, node.Place.Width, node.Place.Height })
+                        w.WriteInt32(number);
+                });
+                break;
             case "DoAction":
                 node.Done.Add(node.Actions[context.Request.GetBodyReader().ReadInt32()]);
                 Handler.Reply(context, "b", (ref MessageWriter w) => w.WriteBool(true));
@@ -439,10 +456,24 @@ internal sealed class FakeGnomeShell : IDisposable
 {
     private readonly DBusConnection _bus;
     public bool OverviewActive { get; set; }
+    /// <summary>The overview does not close when asked to.</summary>
+    public bool Stuck { get; set; }
 
     public FakeGnomeShell(PrivateBus bus)
         => _bus = bus.Connect("org.gnome.Shell", new Handler("/org/gnome/Shell", context
-            => Handler.Reply(context, "v", (ref MessageWriter w) => w.WriteVariantBool(OverviewActive))));
+            =>
+        {
+            if (context.Request.MemberAsString == "Set")
+            {
+                Reader given = context.Request.GetBodyReader();
+                given.ReadString();
+                given.ReadString();
+                OverviewActive = given.ReadVariantValue().GetBool() || Stuck;
+                Handler.Reply(context);
+            }
+            else
+                Handler.Reply(context, "v", (ref MessageWriter w) => w.WriteVariantBool(OverviewActive));
+        }));
 
     public void Dispose() => _bus.Dispose();
 }

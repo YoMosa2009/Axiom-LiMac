@@ -523,6 +523,88 @@ public class WaylandTests : IDisposable
         Assert.Equal(2, _portal.Sent.Count);
     }
 
+    // The parts of the shell's tree as GNOME 48 to 50 have them.
+    private FakeGnomeShell Stage(params (string Name, Area Place)[] windows)
+    {
+        var shell = new FakeGnomeShell(_bus!);
+        _fakes.Add(shell);
+        (FakeAccessibility.Node stage, _) = _accessibility.Add("gnome-shell", Shell, "Main stage", active: false);
+        static FakeAccessibility.Node Part(string name, Area place, params FakeAccessibility.Node[] inside)
+        {
+            var node = new FakeAccessibility.Node(name, 39, FakeAccessibility.Showing) { Place = place };
+            node.Children.AddRange(inside);
+            return node;
+        }
+        var screen = new Area(0, 0, 800, 600);
+        stage.Children.Clear();
+        stage.Children.Add(Part("", screen,
+            Part("Window group", screen, [Part("", screen), .. windows.Select(window => Part(window.Name, window.Place))]),
+            new FakeAccessibility.Node("Overview", 39) { Place = new Area(int.MinValue, int.MinValue, 0, 0) },
+            Part("", new Area(0, 0, 800, 32)),
+            Part("Top window group", default)));
+        return shell;
+    }
+
+    [Fact]
+    public async Task OnGnomeAClickGoesOnlyIntoTheWindowInFront()
+    {
+        Start();
+        _portal.FocusMode = "click";
+        _accessibility.Add("gedit", Editor, "Notes", active: true).Window.Place = new Area(0, 0, 400, 300);
+        _accessibility.Add("files", Terminal, "Home", active: false).Window.Place = new Area(0, 0, 500, 400);
+        FakeGnomeShell shell = Stage(("Wayland window", new Area(50, 50, 500, 400)), ("Wayland window", new Area(200, 200, 400, 300)));
+        Assert.Null(await Prepare());
+        Assert.Null(_desktop.Refusal(pointer: true));
+
+        Input.Click(400, 350);
+        Assert.Equal(["NotifyPointerMotionAbsolute 42 400 350", "NotifyPointerMotionAbsolute 42 400 350", "NotifyPointerButton 272 1", "NotifyPointerButton 272 0"], _portal.Sent);
+        foreach ((int x, int y) in new[] { (100, 100), (400, 10), (700, 550), (210, 210) }) // The other window, the bar, the desktop, the shadow over the other window.
+            Assert.Contains("only the window in front", Assert.Throws<ComputerUseRefusedException>(() => Input.Click(x, y)).Message);
+        Assert.Equal(4, _portal.Sent.Count);
+
+        shell.OverviewActive = true;
+        await Task.Delay(300);
+        Assert.Throws<ComputerUseRefusedException>(() => Input.Click(400, 350));
+        Assert.Equal(4, _portal.Sent.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOverviewOpenedByTheFirstMovementIsClosedOrStopsTheClick(bool stuck)
+    {
+        Start();
+        _portal.FocusMode = "click";
+        _accessibility.Add("gedit", Editor, "Notes", active: true).Window.Place = new Area(0, 0, 400, 300);
+        FakeGnomeShell shell = Stage(("Wayland window", new Area(200, 200, 400, 300)));
+        shell.Stuck = stuck;
+        Assert.Null(await Prepare());
+        _portal.Moved = () => { _portal.Moved = null; shell.OverviewActive = true; };
+
+        if (stuck)
+            Assert.Throws<ComputerUseRefusedException>(() => Input.Click(400, 350));
+        else
+            Input.Click(400, 350);
+        Assert.Equal(stuck, shell.OverviewActive);
+        Assert.Equal(stuck ? 0 : 2, _portal.Sent.Count(call => call.StartsWith("NotifyPointerButton", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("sloppy")]
+    public async Task WhereTheWindowWithTheKeyboardMayLieBelowAnotherNothingIsClicked(string? focusMode)
+    {
+        Start();
+        _portal.FocusMode = focusMode;
+        _accessibility.Add("gedit", Editor, "Notes", active: true).Window.Place = new Area(0, 0, 400, 300);
+        Stage(("Wayland window", new Area(200, 200, 400, 300)));
+        Assert.Null(await Prepare());
+
+        Assert.Contains("target_id", _desktop.Refusal(pointer: true));
+        Assert.Throws<ComputerUseRefusedException>(() => Input.Click(400, 350));
+        Assert.Empty(_portal.Sent);
+    }
+
     [Fact]
     public async Task ALateEndOfAnEarlierSessionDoesNotEndTheNextOne()
     {
