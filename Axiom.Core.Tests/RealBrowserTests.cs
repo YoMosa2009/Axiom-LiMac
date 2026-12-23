@@ -100,7 +100,7 @@ public class RealBrowserTests(ITestOutputHelper output)
                 Assert.True(File.Exists(Path.Combine(folder, "accessibility-used")));
                 return;
             }
-            await Look("Add note");
+            await Look("Browser page: Harbour notes");
             Assert.Contains("Harbour notes", seen.ToObservation());
             int unused = UnusedKeys();
             AgentToolResult filled = await live.ActAsync("fill", Id("City"), Text, Yes, token);
