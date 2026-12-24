@@ -243,6 +243,18 @@ public sealed class AgentBrowserTests
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 
+    [Fact]
+    public void OnlyAPictureThatIsCompleteCountsWhenTheBrowserEndedBadly()
+    {
+        byte[] whole = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+        string png = Path.Combine(_folder, "p.png");
+        Assert.False(AgentPageCapture.IsWhole(png));
+        File.WriteAllBytes(png, whole);
+        Assert.True(AgentPageCapture.IsWhole(png));
+        File.WriteAllBytes(png, whole[..^6]);
+        Assert.False(AgentPageCapture.IsWhole(png));
+    }
+
     // ── Windows of other programs ───────────────────────────────────────
 
     private static Task<AgentScreenshot> Capture(IDesktop desktop, string window) =>

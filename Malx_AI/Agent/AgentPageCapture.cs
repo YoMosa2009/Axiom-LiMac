@@ -50,6 +50,15 @@ namespace Malx_AI.Agent
             }
         }
 
+        /// <summary>Whether the file is a PNG up to its closing block, so nothing of the picture is missing.</summary>
+        internal static bool IsWhole(string png)
+        {
+            if (!File.Exists(png)) return false;
+            byte[] bytes = File.ReadAllBytes(png);
+            return bytes.Length > 45 && bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })
+                && bytes.AsSpan(bytes.Length - 8, 4).SequenceEqual("IEND"u8);
+        }
+
         private static async Task<AgentScreenshot> CaptureOnceAsync(Uri uri, CancellationToken token)
         {
             DetectedBrowserInfo? browser = BrowserControlService.GetInstalledBrowserCandidates()
@@ -72,7 +81,9 @@ namespace Malx_AI.Agent
                 start.ArgumentList.Add(arg);
 
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(25));
+            // A Mac that had just started needed more than 25 seconds for a plain page.
+            int seconds = OperatingSystem.IsWindows() ? 25 : 60;
+            deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
             using var process = new Process { StartInfo = start };
             bool started = false;
             try
@@ -84,7 +95,8 @@ namespace Malx_AI.Agent
                 Task<string> stderr = process.StandardError.ReadToEndAsync(deadline.Token);
                 await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
                 await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
-                if (process.ExitCode != 0 || !File.Exists(png))
+                // On a busy computer Chrome can finish the picture and then be ended by its own watchdog while it closes.
+                if (process.ExitCode != 0 && !IsWhole(png) || !File.Exists(png))
                     throw new InvalidOperationException(
                         $"The background browser could not render the page (exit code {process.ExitCode}). "
                         // A live Hybrid run on 2026-12-17 spent seven minutes and 20 steps working round
@@ -106,7 +118,7 @@ namespace Malx_AI.Agent
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                throw new TimeoutException("Background page capture exceeded 25 seconds and was stopped. No desktop windows were changed.");
+                throw new TimeoutException($"Background page capture exceeded {seconds} seconds and was stopped. No desktop windows were changed.");
             }
             finally
             {
