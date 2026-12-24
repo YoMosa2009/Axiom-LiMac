@@ -17,8 +17,8 @@ public sealed class PackagedSignInCheck(ITestOutputHelper output)
     private static readonly string? Folder = Environment.GetEnvironmentVariable("AXIOM_PACKAGE_DIR");
 
     [Theory]
-    [InlineData("ConnectGoogleAccountAsync", "https://accounts.google.com/o/oauth2/v2/auth")]
-    [InlineData("ConnectTodoistAsync", "https://app.todoist.com/oauth/authorize")]
+    [InlineData("ConnectGoogleAccountAsync", "")] // Not built in: these want the user's own app ID and say so.
+    [InlineData("ConnectTodoistAsync", "")]
     [InlineData("ConnectGitHubAsync", "https://github.com/login/device")]
     public async Task EachSignInOpensItsPage(string connect, string page)
     {
@@ -49,6 +49,16 @@ public sealed class PackagedSignInCheck(ITestOutputHelper output)
         catch (Exception ex)
         {
             failure = $"{ex.GetType().Name}: {ex.Message}";
+        }
+        if (page.Length == 0)
+        {
+            Assert.Equal(string.Empty, opened);
+            Assert.Matches("not (set up|configured)", failure);
+            // The compiler leaves these methods out when the build brings no value for them.
+            foreach (string value in new[] { "GoogleClientId", "GoogleClientSecret", "GitHubClientSecret", "TodoistClientId", "TodoistClientSecret" })
+                Assert.Null(core.GetType("Malx_AI.Mcp.McpOAuthBuiltIns", true)!.GetMethod("TryGet" + value, Any));
+            output.WriteLine(connect + " opens nothing and says that it is not set up; no value for it is in the package");
+            return;
         }
         Assert.True(opened.Length > 0, "No page was opened. " + failure);
 

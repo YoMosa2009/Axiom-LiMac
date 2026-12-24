@@ -11,6 +11,12 @@ on:
       only:
         required: false
         type: string
+      version:
+        required: false
+        type: string
+      next:
+        required: false
+        type: string
   workflow_dispatch:
     inputs:
       ref:
@@ -19,6 +25,14 @@ on:
         type: string
       only:
         description: Only the parts whose name holds one of these words (for example "kde fedora"); empty for all
+        required: false
+        type: string
+      version:
+        description: For the parts named package, the published test build to install
+        required: false
+        type: string
+      next:
+        description: And the published test build it should then update itself to
         required: false
         type: string
 permissions:
@@ -38,6 +52,7 @@ jobs:
       - id: matrix
         env:
           ONLY: ${{ inputs.only }}
+          VERSION: ${{ inputs.version }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os
@@ -45,6 +60,8 @@ jobs:
           parts = [("tests", s) for s in systems] + [("gnome", s) for s in systems]
           parts += [("kde", s) for s in ("ubuntu2604", "fedora45", "debian13")] + [("x11", "ubuntu2404"), ("attack", "ubuntu2404"), ("attack", "fedora45"), ("programs", "fedora45"), ("programs", "debian13")]
           parts += [(f"computer-{d}", s) for d in ("gnome", "kde") for s in ("ubuntu2604", "fedora45", "debian13")]
+          if os.environ["VERSION"]:  # A published package needs nothing that is built here.
+              parts = [("package-gnome", s) for s in ("ubuntu2604", "fedora45", "debian13")]
           words = os.environ["ONLY"].split()
           include = [{"name": f"{part}-{system}", "part": part, "image": systems[system]} for part, system in parts]
           include = [entry for entry in include if not words or any(word in entry["name"] for word in words)]
@@ -53,9 +70,11 @@ jobs:
           print(f"parts={len(include)}")
           PY
       - uses: actions/setup-dotnet@v4
+        if: inputs.version == ''
         with:
           dotnet-version: 10.0.x
       - name: Packages and tests
+        if: inputs.version == ''
         env:
           DOTNET_CLI_TELEMETRY_OPTOUT: "1"
           AVALONIA_TELEMETRY_OPTOUT: "1"
@@ -64,12 +83,14 @@ jobs:
           python3 -m pip install --quiet --break-system-packages pillow
           python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script linux-x64
           python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script linux-x64
+          python3 scripts/limac/package.py --version 1.19.0 --dev-script linux-x64 # A finished version, for the move from a test copy.
           dotnet publish Axiom.Core.Tests -r linux-x64 --self-contained -o .cache/tests-linux -v q
           mkdir -p "$RUNNER_TEMP/app/.out" "$RUNNER_TEMP/next/.out"
           cp .out/Axiom-v1.18.0.1-linux-x64* "$RUNNER_TEMP/app/.out/"
-          cp .out/Axiom-v1.18.0.2-linux-x64* "$RUNNER_TEMP/next/.out/"
+          cp .out/Axiom-v1.18.0.2-linux-x64* .out/Axiom-v1.19.0-linux-x64* "$RUNNER_TEMP/next/.out/"
           tar czf "$RUNNER_TEMP/app/tests.tar.gz" .cache/tests-linux
       - uses: actions/upload-artifact@v4
+        if: inputs.version == ''
         with:
           name: linux-app
           path: ${{ runner.temp }}/app
@@ -77,6 +98,7 @@ jobs:
           compression-level: 0
           retention-days: 3
       - uses: actions/upload-artifact@v4
+        if: inputs.version == ''
         with:
           name: linux-app-next
           path: ${{ runner.temp }}/next
@@ -98,6 +120,7 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
+        if: inputs.version == ''
         with:
           name: linux-app
           path: .
@@ -110,8 +133,10 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           IMAGE: ${{ matrix.image }}
+          VERSION: ${{ inputs.version }}
+          NEXT: ${{ inputs.next }}
         run: |
-          tar xzf tests.tar.gz
+          [ -n "$VERSION" ] || tar xzf tests.tar.gz
           mkdir -p "$RUNNER_TEMP/results"; chmod 777 "$RUNNER_TEMP/results"
           # WebKit's and Axiom's own sandboxes need what a container normally forbids.
           # The computer is an Ubuntu with its own limit on sandboxes, which the other systems do not have (see the host part).
@@ -124,7 +149,7 @@ jobs:
           fi
           timeout -k 30 21m docker run --rm --name axiom-test --shm-size=8g --cap-add SYS_NICE \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined $DRI \
-            -v "$PWD:/repo" -v "$RUNNER_TEMP/results:/results" "$IMAGE" sh /repo/scripts/limac/linux-test.sh "$PART" /results ||
+            -e VERSION -e NEXT -v "$PWD:/repo" -v "$RUNNER_TEMP/results:/results" "$IMAGE" sh /repo/scripts/limac/linux-test.sh "$PART" /results ||
             { echo "FAIL harness: the container ended with $?" | tee -a "$RUNNER_TEMP/results/report.txt"; docker rm -f axiom-test || true; }
       - name: Report
         if: always()
@@ -143,7 +168,7 @@ jobs:
           retention-days: 3
   host: # Not in a container: Ubuntu's own limit on sandboxes only shows on a real system.
     needs: build
-    if: inputs.only == '' || contains(inputs.only, 'host')
+    if: inputs.version == '' && (inputs.only == '' || contains(inputs.only, 'host'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

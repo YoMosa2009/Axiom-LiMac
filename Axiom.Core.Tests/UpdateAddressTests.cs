@@ -63,6 +63,53 @@ public sealed class UpdateAddressTests
         }
     }
 
+    /// <summary>A test copy moves over to the final version by itself, and never back, to an old one or to one without a package for it.</summary>
+    [Theory]
+    [InlineData("1.18.0.12", "1.19.0", true, "1.19.0")]
+    [InlineData(null, "1.19.0", true, "1.19.0")]
+    [InlineData("1.18.0.12", "1.18.0", true, "1.18.0.12")]
+    [InlineData("1.18.0.12", "1.19.0", false, "1.18.0.12")]
+    [InlineData("1.20.0.1", "1.19.0", true, "1.20.0.1")]
+    [InlineData("1.18.0.12", null, true, "1.18.0.12")]
+    [InlineData(null, "1.18.0", true, null)]
+    public async Task ATestCopyMovesOverToTheFinalVersion(string? test, string? final, bool forThisSystem, string? offered)
+    {
+        static object Release(string version, bool prerelease, string runtime) => new
+        {
+            tag_name = "v" + version, prerelease, draft = false, body = "", html_url = "https://example.com",
+            assets = new[] { new { name = $"Axiom-v{version}-{runtime}.tar.gz", browser_download_url = "https://example.com/a", size = 5, digest = "sha256:" + new string('a', 64) } },
+        };
+        var (listener, address) = FakeChatServer.Listen();
+        using var _ = listener;
+        Task serve = Task.Run(async () =>
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                HttpListenerContext context = await listener.GetContextAsync();
+                bool tests = context.Request.Url!.AbsolutePath == "/tests";
+                string? version = tests ? test : final;
+                if (version == null)
+                    context.Response.StatusCode = 503;
+                else
+                    context.Response.OutputStream.Write(JsonSerializer.SerializeToUtf8Bytes(tests
+                        ? new[] { Release(version, true, "linux-x64") } : Release(version, false, forThisSystem ? "linux-x64" : "win-x64")));
+                context.Response.Close();
+            }
+        }, TestContext.Current.CancellationToken);
+        UpdateSource before = UpdateCheckService.Source;
+        try
+        {
+            var updates = new UpdateController(PortInstall.Find(TestSetup.NewFolder(), "linux-x64", new Version(1, 18, 0, 11)), address + "tests", true, () => Task.CompletedTask, address + "final");
+            await updates.CheckAsync();
+            await serve;
+            if (offered == null)
+                Assert.False(updates.IsBannerOpen);
+            else
+                Assert.Equal($"Axiom v{offered} is available", updates.Title);
+        }
+        finally { UpdateCheckService.Source = before; }
+    }
+
     /// <summary>By hand only: the real page under its old name, as an installed Windows copy asks for it. Reads, installs nothing.</summary>
     [Fact]
     public async Task TheOldNameOfTheRealPageStillWorks()

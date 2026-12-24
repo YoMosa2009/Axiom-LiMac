@@ -52,13 +52,16 @@ namespace Malx_AI
         public static string GetCurrentVersionText()
             => UpdateReleaseParser.FormatVersion(GetCurrentVersion());
 
-        public static async Task<UpdateCheckResult?> CheckForUpdateAsync(CancellationToken token = default)
+        public static Task<UpdateCheckResult?> CheckForUpdateAsync(CancellationToken token = default)
+            => CheckForUpdateAsync(Source, token);
+
+        internal static async Task<UpdateCheckResult?> CheckForUpdateAsync(UpdateSource source, CancellationToken token)
         {
             try
             {
                 using var checkCts = CancellationTokenSource.CreateLinkedTokenSource(token);
                 checkCts.CancelAfter(TimeSpan.FromSeconds(15));
-                using HttpResponseMessage response = await Http.GetAsync(Source.Url, checkCts.Token).ConfigureAwait(false);
+                using HttpResponseMessage response = await Http.GetAsync(source.Url, checkCts.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     await BackendLogService.LogEventAsync(
@@ -68,7 +71,7 @@ namespace Malx_AI
                 }
 
                 string json = await response.Content.ReadAsStringAsync(checkCts.Token).ConfigureAwait(false);
-                return Source.Parse(json, GetCurrentVersion());
+                return source.Parse(json, UpdateReleaseParser.NormalizeVersion(source.Installed));
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {

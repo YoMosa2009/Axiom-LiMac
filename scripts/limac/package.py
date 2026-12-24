@@ -3,7 +3,8 @@
 --from needs the payload of that version, which its own run left in .out/payload. --test makes a copy that looks for its
 updates among the development repo's builds. --gateway-file names a text file, outside git, that holds the public address
 of the Axiom Cloud server and nothing else; without it the package has no Axiom Cloud sign-in. --connectors-file names a
-JSON file, outside git, with the app names that Google, GitHub and Todoist know Axiom by, as in the Windows release. The Mac app is a plain folder in Apple's bundle layout and is signed here
+JSON file, outside git, with the name that GitHub knows Axiom by, as in the Windows release. Google and Todoist are not
+built in: they would need a secret in every copy. The Mac app is a plain folder in Apple's bundle layout and is signed here
 too, so no Mac is needed to make it."""
 import argparse, hashlib, io, json, os, re, shutil, struct, subprocess, tarfile, urllib.request, zipfile
 from contextlib import contextmanager
@@ -115,8 +116,9 @@ def gateway_address(path):
     return address
 
 
-# Never GitHub's secret: its sign-in by device code does not need one (see Generate-McpOAuthBuiltIns.ps1).
-CONNECTORS = ("GoogleClientId", "GoogleClientSecret", "GitHubClientId", "TodoistClientId", "TodoistClientSecret")
+# Only GitHub's app ID, and never its secret: the sign-in by device code does not need one (see Generate-McpOAuthBuiltIns.ps1).
+CONNECTORS = ("GitHubClientId",)
+NOT_BUILT_IN = ("GoogleClientId", "GoogleClientSecret", "GitHubClientSecret", "TodoistClientId", "TodoistClientSecret")
 
 
 def connector_values(path):
@@ -129,9 +131,6 @@ def connector_values(path):
     for key, value in values.items():
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._-]{10,200}", value):
             raise SystemExit(f"{key} in the connectors file does not look right")
-    for service in ("Google", "Todoist"):
-        if (service + "ClientId" in values) != (service + "ClientSecret" in values):
-            raise SystemExit(f"{service} needs both its values or none")
     return values
 
 
@@ -142,6 +141,10 @@ def check_built_in(payload, address, connectors):
     for key, value in connectors.items():
         if value.encode("utf-16-le") not in core:
             raise SystemExit(f"the package does not hold {key}")
+    # The compiler drops the method that would give a value when the build brings none, so its name shows that there is one.
+    held = [key for key in (*NOT_BUILT_IN, *(key for key in CONNECTORS if key not in connectors)) if b"TryGet" + key.encode() in core]
+    if held or re.search(rb"(?s)G\0O\0C\0S\0P\0X\0-\0|\d\0-\0(?:[a-z0-9]\0){20,}\.\0a\0p\0p\0s\0\.\0g\0o\0o\0g\0l\0e\0u\0s\0e\0r", core):
+        raise SystemExit("the package holds a sign-in value that must not be in it: " + (", ".join(held) or "one of Google's"))
     print("  Axiom Cloud:", "address built in" if address else "not in this package", flush=True)
     print("  Sign-in built in for:", ", ".join(key[:-8] for key in connectors if key.endswith("ClientId")) or "no connector", flush=True)
 
@@ -150,7 +153,7 @@ def check_clean(payload):
     """Every copy starts as an empty app: no data, no logs, no switches for tests and no address of a test server."""
     names = [name for name in files_of(payload) if re.search(r"(?i)\.(pdb|db|db-wal|db-shm|sqlite3?|log|bak|tmp|kvstate)$|(^|/)(chat_\d+|chats_index|branches_\d+|keys|workplace_[a-z_]+|agent_settings)\.json$", name)]
     # .NET keeps the texts of a program as UTF-16 and the names of its types as plain letters.
-    marks = {"a switch for tests": ["AXIOM_DEV_", "AXIOM_UPDATE_FEED", "AXIOM_FEEDBACK_ENDPOINT"], "the address of a test server": ["127.0.0.1:18080", "localhost:18080"]}
+    marks = {"a switch for tests": ["AXIOM_DEV_", "AXIOM_UPDATE_FEED", "AXIOM_FINAL_FEED", "AXIOM_FEEDBACK_ENDPOINT"], "the address of a test server": ["127.0.0.1:18080", "localhost:18080"]}
     for file in (path for path in payload.rglob("Axiom*.dll")):
         data = file.read_bytes()
         names += [f"{file.name} holds {what}" for what, texts in marks.items() if any(text.encode("utf-16-le") in data for text in texts)]

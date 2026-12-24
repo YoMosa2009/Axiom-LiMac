@@ -7,14 +7,19 @@ internal sealed class UpdateController
 {
     private readonly PortInstall _install;
     private readonly Func<Task> _closeApp;
+    private readonly UpdateSource? _finalReleases;
     private UpdateCheckResult? _update;
 
     /// <param name="closeApp">Saves the user's work and closes Axiom, once the new version is ready to take its place.</param>
-    public UpdateController(PortInstall install, string feed, bool testBuilds, Func<Task> closeApp)
+    /// <param name="finalFeed">For a test copy: Axiom's own releases, so that it moves over to the final version by itself.
+    /// That version is not a test copy any more and looks only there.</param>
+    public UpdateController(PortInstall install, string feed, bool testBuilds, Func<Task> closeApp, string? finalFeed = null)
     {
         _install = install;
         _closeApp = closeApp;
         UpdateCheckService.Source = new(feed, (json, installed) => PortRelease.Parse(json, installed, install.Runtime, testBuilds), install.Version);
+        if (finalFeed != null)
+            _finalReleases = new(finalFeed, (json, installed) => PortRelease.Parse(json, installed, install.Runtime, testBuilds: false), install.Version);
     }
 
     public event Action? Changed;
@@ -39,6 +44,8 @@ internal sealed class UpdateController
         IsChecking = true;
         Show(() => Status = "Checking GitHub for updates…");
         UpdateCheckResult? result = await UpdateCheckService.CheckForUpdateAsync();
+        if (_finalReleases != null)
+            result = Newest(result, await UpdateCheckService.CheckForUpdateAsync(_finalReleases, default));
         IsChecking = false;
         if (result == null)
             Show(() => Status = "Could not reach GitHub. Axiom will check again next launch.");
@@ -47,6 +54,13 @@ internal sealed class UpdateController
         else
             Offer(result);
     }
+
+    /// <summary>
+    /// The final version wins once it is newer than this copy and not older than the newest test build. A final release
+    /// without a package for this system does not count, and neither does an answer that never came.
+    /// </summary>
+    internal static UpdateCheckResult? Newest(UpdateCheckResult? test, UpdateCheckResult? final) =>
+        final is { IsNewerVersionAvailable: true, HasPackageAsset: true } && (test is not { IsNewerVersionAvailable: true } || final.LatestVersion >= test.LatestVersion) ? final : test;
 
     private void Offer(UpdateCheckResult update) => Show(() =>
     {

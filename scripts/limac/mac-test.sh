@@ -4,6 +4,7 @@
 # computer: Computer Use with a window of its own, Chrome and Safari;
 # PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
 # app: the app itself; details and more: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy;
+# handover: a test copy that moves over to a finished version by itself;
 # signin: which pages the connectors of the published test build VERSION open, without signing in;
 # dmg: the disk image, made here, or with VERSION from that published test build, whose image is then left in the results.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
@@ -113,7 +114,8 @@ grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its
 case $PART in app | details) ;; *) exit 0 ;; esac ;;
 esac
 python3 scripts/limac/package.py --version 1.18.0.1 --test --dev-script $RUNTIME > "$OUT/packages.txt" 2>&1 || { tail -30 "$OUT/packages.txt"; exit 1; }
-case $PART in download | cloud | details | more) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
+case $PART in download | cloud | details | more | handover) false ;; esac && python3 scripts/limac/package.py --version 1.18.0.2 --from 1.18.0.1 --test --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1
+[ "$PART" != handover ] || python3 scripts/limac/package.py --version 1.19.0 --dev-script $RUNTIME >> "$OUT/packages.txt" 2>&1 # without --test: a finished version
 cat "$OUT/packages.txt"
 
 TOP=$(mktemp -d); TOP=$(cd "$TOP" && pwd -P)
@@ -125,7 +127,7 @@ sums() { (cd "$1" && find . -type f -exec shasum -a 256 {} + | sort -k2; find . 
 
 # start APP DATA SCRIPT: as the Finder would, then waits until it has closed and takes the pictures it asks for.
 start() {
-  open -n --env "AXIOM_DATA_DIR=$2" --env "AXIOM_DEV_SCRIPT=$3" --env "AXIOM_UPDATE_FEED=$FEED" --env "AXIOM_MANAGED_GATEWAY_URL=$GATEWAY" --stdout "$2/output" --stderr "$2/output" "$1"
+  open -n --env "AXIOM_DATA_DIR=$2" --env "AXIOM_DEV_SCRIPT=$3" --env "AXIOM_UPDATE_FEED=$FEED" ${FINAL:+--env "AXIOM_FINAL_FEED=$FINAL"} --env "AXIOM_MANAGED_GATEWAY_URL=$GATEWAY" --stdout "$2/output" --stderr "$2/output" "$1"
 }
 watch_until() { # DATA TEXT SECONDS
   n=0
@@ -660,6 +662,30 @@ echo "files holding the session: $(grep -rl ffffffffffffffffffffffffffffffff "$D
 echo "== after a restart"; rm "$DATA/dev.log"; start "$TOP/v1/Axiom.app" "$DATA" "$TOP/cloud2.txt"; watch_until "$DATA" "wait -> 310" 45; cat "$DATA/dev.log"
 head -c 2000 "$DATA/output"; grep GATEWAY "$OUT/server.txt"
 fi
+update() { # NAME FAULTS
+  PORT=$((PORT + 1)); echo "== update: $1"; WORK=$TOP/$1; mkdir -p "$WORK/apps" "$WORK/data" "$WORK/releases"
+  cp -R "$TOP/v1/Axiom.app" "$WORK/apps/"; echo "$2" > "$WORK/releases/faults"
+  if [ "$1" = broken ]; then
+    cp -R "$TOP/v2/Axiom.app" "$WORK/"; (cd "$WORK" && cp /usr/bin/false Axiom.app/Contents/MacOS/Axiom
+      sed -i '' 's/^# version .*/# version 1.18.0.3/' Axiom.app/Contents/Resources/AXIOM_UPDATE_MANIFEST.txt
+      codesign --force -s - Axiom.app; tar czf releases/Axiom-v1.18.0.3-$RUNTIME.tar.gz Axiom.app)
+  elif [ "$1" = final ]; then mkdir "$WORK/releases/final"; cp .out/Axiom-v1.19.0-$RUNTIME* "$WORK/releases/final/"
+  else cp .out/Axiom-v1.18.0.2-$RUNTIME* "$WORK/releases/"; fi
+  python3 scripts/limac/fake_releases.py $PORT "$WORK/releases" > "$OUT/$1-server.txt" 2>&1 &
+  SERVER=$!; FEED=http://127.0.0.1:$PORT/releases FINAL=; [ "$1" != final ] || FINAL=http://127.0.0.1:$PORT/final
+  printf 'version\nsaveserver http://127.0.0.1:18080/v1 test-model test-key-not-real-123\nwait 1500\nnext %s\nupdate\nversion\n' "$WORK/second" > "$WORK/first"
+  printf 'version\nedition\nwait 1500\nstatus\nhaskey\nwait 17000\n' > "$WORK/second"
+  start "$WORK/apps/Axiom.app" "$WORK/data" "$WORK/first"; watch_until "$WORK/data" "haskey ->" "$3"; sleep 1
+  screencapture -x "$OUT/update-$1.png"; watch_until "$WORK/data" "wait -> 17000" 30
+  cat "$WORK/data/dev.log" "$WORK/data/Updates/swap/log"; sleep 2; kill $SERVER
+  sums "$WORK/apps/Axiom.app" > "$WORK/now"
+  for V in 1 2; do [ -d "$TOP/v$V" ] || continue; sums "$TOP/v$V/Axiom.app" > "$WORK/v$V"; cmp -s "$WORK/v$V" "$WORK/now" && echo "exactly version 1.18.0.$V"; done
+  if [ "$1" = final ]; then mkdir "$WORK/last"; tar xzf .out/Axiom-v1.19.0-$RUNTIME.tar.gz -C "$WORK/last"; sums "$WORK/last/Axiom.app" | cmp -s - "$WORK/now" && echo "PASS exactly version 1.19.0" || echo "FAIL not version 1.19.0"; fi
+  codesign --verify --deep --strict "$WORK/apps/Axiom.app" && echo "signature valid"
+  ls -A "$WORK/apps"; echo "attributes: $(xattr -lr "$WORK/apps/Axiom.app" | cut -d: -f2 | sort | uniq -c | tr '\n' ' ')"
+  cp -r "$WORK/data/logs" "$OUT/$1-logs"
+}
+if [ "$PART" = handover ]; then PORT=18200; update final "" 90; fi
 if [ "$PART" = install ]; then
 # The Canvas attack test, as canvas-attack/run.sh does it on Linux: "full" must count nothing. The -lan runs aim at this
 # machine's own network address, because macOS may treat 127.0.0.1 apart from every other address, and at names that are
@@ -687,27 +713,6 @@ for RUNMODE in none page guard full none-lan full-lan; do
 done
 
 PORT=18100
-update() { # NAME FAULTS
-  PORT=$((PORT + 1)); echo "== update: $1"; WORK=$TOP/$1; mkdir -p "$WORK/apps" "$WORK/data" "$WORK/releases"
-  cp -R "$TOP/v1/Axiom.app" "$WORK/apps/"; echo "$2" > "$WORK/releases/faults"
-  if [ "$1" = broken ]; then
-    cp -R "$TOP/v2/Axiom.app" "$WORK/"; (cd "$WORK" && cp /usr/bin/false Axiom.app/Contents/MacOS/Axiom
-      sed -i '' 's/^# version .*/# version 1.18.0.3/' Axiom.app/Contents/Resources/AXIOM_UPDATE_MANIFEST.txt
-      codesign --force -s - Axiom.app; tar czf releases/Axiom-v1.18.0.3-$RUNTIME.tar.gz Axiom.app)
-  else cp .out/Axiom-v1.18.0.2-$RUNTIME* "$WORK/releases/"; fi
-  python3 scripts/limac/fake_releases.py $PORT "$WORK/releases" > "$OUT/$1-server.txt" 2>&1 &
-  SERVER=$!; FEED=http://127.0.0.1:$PORT/releases
-  printf 'version\nsaveserver http://127.0.0.1:18080/v1 test-model test-key-not-real-123\nwait 1500\nnext %s\nupdate\nversion\n' "$WORK/second" > "$WORK/first"
-  printf 'version\nwait 1500\nstatus\nhaskey\nwait 17000\n' > "$WORK/second"
-  start "$WORK/apps/Axiom.app" "$WORK/data" "$WORK/first"; watch_until "$WORK/data" "haskey ->" "$3"; sleep 1
-  screencapture -x "$OUT/update-$1.png"; watch_until "$WORK/data" "wait -> 17000" 30
-  cat "$WORK/data/dev.log" "$WORK/data/Updates/swap/log"; sleep 2; kill $SERVER
-  sums "$WORK/apps/Axiom.app" > "$WORK/now"
-  for V in 1 2; do sums "$TOP/v$V/Axiom.app" > "$WORK/v$V"; cmp -s "$WORK/v$V" "$WORK/now" && echo "exactly version 1.18.0.$V"; done
-  codesign --verify --deep --strict "$WORK/apps/Axiom.app" && echo "signature valid"
-  ls -A "$WORK/apps"; echo "attributes: $(xattr -lr "$WORK/apps/Axiom.app" | cut -d: -f2 | sort | uniq -c | tr '\n' ' ')"
-  cp -r "$WORK/data/logs" "$OUT/$1-logs"
-}
 update delta "" 75
 update full nodelta 75
 update broken "" 150

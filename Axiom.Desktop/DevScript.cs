@@ -274,6 +274,8 @@ internal static class DevScript
                 return argument;
             case "version":
                 return window.AppUpdates.VersionText;
+            case "edition": // Which releases this copy follows from now on.
+                return Updates.IsTestCopy ? "test copy" : "finished version";
             case "update": // Waits for the offer, takes it, and waits for the end: closing, or a message.
                 await UntilAsync(() => window.AppUpdates.IsBannerOpen, 15);
                 Say($"offer: {window.AppUpdates.Title} | {window.AppUpdates.Detail.ReplaceLineEndings(" / ")} | {window.AppUpdates.Action}");

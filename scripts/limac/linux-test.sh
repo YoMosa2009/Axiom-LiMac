@@ -1,11 +1,12 @@
 #!/bin/sh
 # One part of the Linux desktop test, as root inside a throwaway container (.github/workflows/linux-test.yml). It installs
 # packages and makes a user, so never run it on a computer you keep.
-#   linux-test.sh tests|gnome|kde|x11|attack|programs|computer-gnome|computer-kde OUTDIR
+#   linux-test.sh tests|gnome|kde|x11|attack|programs|computer-gnome|computer-kde|package-gnome OUTDIR
+# package-gnome uses a published package, VERSION and then NEXT, as a person does.
 # The repo holds .out/ (packages made with --dev-script) and .cache/tests-linux (the published tests).
 # Every check writes its own line to OUTDIR/report.txt and nothing stops the rest.
-PART=$1 OUT=$2
-DESKTOP=${PART#computer-} # computer-gnome, computer-kde: the same desktop, for the live Computer Use run.
+PART=$1 OUT=$2 VERSION_WANTED=$VERSION NEXT_WANTED=$NEXT # os-release below has a VERSION too.
+DESKTOP=${PART#computer-}; DESKTOP=${DESKTOP#package-} # computer-gnome, computer-kde: the same desktop, for the live Computer Use run.
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 [ -e /.dockerenv ] || [ -e /run/.containerenv ] || { echo "refusing: this is not a container"; exit 2; }
 mkdir -p "$OUT"; : > "$OUT/report.txt"
@@ -32,7 +33,7 @@ fedora)
     libxkbcommon libwayland-client libwayland-cursor libwayland-egl webkit2gtk4.1 wpewebkit wpebackend-fdo libwpe glib2 dconf
     xorg-x11-server-Xwayland xdpyinfo wl-clipboard xclip xorg-x11-xauth xprop xrdb libnotify pipewire pipewire-pulseaudio wireplumber
     pulseaudio-utils pulseaudio-libs alsa-lib espeak-ng gnome-keyring libsecret xdg-desktop-portal bubblewrap google-noto-sans-fonts"
-  case $PART in computer-*) LIST="$LIST gtk3 gtk4 python3-pyqt6 qt6-qtwayland chromium at-spi2-core pipewire-utils gobject-introspection" ;; esac # The last: cairo's typelib, for Gtk 3.
+  case $PART in package-*) LIST="$LIST at-spi2-core" ;; computer-*) LIST="$LIST gtk3 gtk4 python3-pyqt6 qt6-qtwayland chromium at-spi2-core pipewire-utils gobject-introspection" ;; esac # The last: cairo's typelib, for Gtk 3.
   case $DESKTOP in
     gnome) LIST="$LIST gnome-shell mutter nautilus python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk" ;;
     kde) LIST="$LIST kwin plasma-workspace plasma-desktop qt6-qtwayland kf6-kded kf6-kwallet pam-kwallet qca-qt6-ossl xdg-desktop-portal-kde kscreen
@@ -50,7 +51,7 @@ fedora)
     libwpewebkit-2.0-1 libwpe-1.0-1 libwpebackend-fdo-1.0-1 libglib2.0-bin dconf-gsettings-backend dconf-service xwayland
     wl-clipboard xclip xauth x11-utils x11-xserver-utils libnotify-bin pipewire pipewire-pulse wireplumber pulseaudio-utils
     libpulse0 libasound2t64 espeak-ng gnome-keyring libsecret-tools xdg-desktop-portal bubblewrap fonts-noto-core"
-  case $PART in computer-*) LIST="$LIST gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 qt6-wayland gir1.2-atspi-2.0 at-spi2-core pipewire-bin"
+  case $PART in package-*) LIST="$LIST gir1.2-atspi-2.0 at-spi2-core" ;; computer-*) LIST="$LIST gir1.2-gtk-3.0 gir1.2-gtk-4.0 python3-pyqt6 qt6-wayland gir1.2-atspi-2.0 at-spi2-core pipewire-bin"
     [ "$ID" = debian ] && LIST="$LIST chromium" ;; esac
   case $DESKTOP in
     gnome) LIST="$LIST gnome-shell gjs nautilus mutter-common python3-dbusmock gnome-settings-daemon gsettings-desktop-schemas xdg-desktop-portal-gnome xdg-desktop-portal-gtk"
@@ -109,7 +110,7 @@ if [ "$PART" = programs ]; then # Computer Use with real programs.
   runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" sh "$REPO/scripts/limac/programs-test.sh" "$OUT"
   chmod -R a+rX "$OUT"; cat "$OUT/report.txt"; exit 0
 fi
-runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \
+runuser -u tester -- env VERSION="$VERSION_WANTED" NEXT="$NEXT_WANTED" HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \
   DEADLINE=$((START + 1140)) sh "$REPO/scripts/limac/linux-session.sh" "$PART" "$OUT"
 echo "session script ended with $?"
 chmod -R a+rX "$OUT"

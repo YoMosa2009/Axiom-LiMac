@@ -24,11 +24,13 @@ public sealed partial class ConnectorsPage : UserControl
         _session = session;
         session.ConnectorsChanged += () => Dispatcher.UIThread.Post(Load);
         OpenOAuthFolderButton.Click += (_, _) => _ = OpenFolderAsync();
-        ConnectGoogleButton.Click += (_, _) => _ = ConnectAsync("Connect Google", "Opening your browser to sign in with Google…", "Connected as ",
+        ConnectGoogleButton.Click += (_, _) => _ = !McpOAuthConfig.IsGoogleAppConfigured() ? ExplainAsync("Set up Google", ConnectorSetup.Google)
+            : ConnectAsync("Connect Google", "Opening your browser to sign in with Google…", "Connected as ",
             (service, token, progress) => service.ConnectGoogleAccountAsync(token, progress));
         ConnectGitHubButton.Click += (_, _) => _ = ConnectAsync("Connect GitHub", "Starting GitHub device login…", "GitHub connected as ",
             (service, token, progress) => service.ConnectGitHubAsync(token, progress));
-        ConnectTodoistButton.Click += (_, _) => _ = ConnectAsync("Connect Todoist", "Opening Todoist sign-in…", "Todoist connected as ",
+        ConnectTodoistButton.Click += (_, _) => _ = !McpOAuthConfig.IsTodoistAppConfigured() ? ExplainAsync("Set up Todoist", ConnectorSetup.Todoist)
+            : ConnectAsync("Connect Todoist", "Opening Todoist sign-in…", "Todoist connected as ",
             (service, token, progress) => service.ConnectTodoistAsync(token, progress));
         DisconnectGoogleButton.Click += (_, _) => _ = DisconnectAsync(service => service.DisconnectAllGoogle(), "Google account disconnected.");
         DisconnectGitHubButton.Click += (_, _) => _ = DisconnectAsync(service => service.DisconnectGitHub(), "GitHub disconnected.");
@@ -42,7 +44,7 @@ public sealed partial class ConnectorsPage : UserControl
     {
         if (_session?.Connectors is not { } service)
             return;
-        CloudHint.Text = _session.Cloud.HasValidKey
+        CloudHint.Text = _session.Cloud.HasValidKey && McpOAuthConfig.IsGoogleAppConfigured()
             ? "Click Connect — sign in with Google in your browser. Full Gmail + Drive tools (read/write/share). After app updates that add permissions, Disconnect and Connect again. Type @ in chat to mention a connector."
             : "Connect anytime. Tools activate when Cloud Mode is on with Axiom Cloud or an OpenRouter key. Type @ in chat to mention a connector.";
 
@@ -53,7 +55,7 @@ public sealed partial class ConnectorsPage : UserControl
             google = McpOAuthConfig.IsGoogleAppConfigured();
             github = McpOAuthConfig.IsGitHubAppConfigured();
             todoist = McpOAuthConfig.IsTodoistAppConfigured();
-            OAuthStatus.Text = McpConnectorTexts.OAuthAppStatus(google, github, todoist);
+            OAuthStatus.Text = ConnectorSetup.Status(google, github, todoist);
         }
         catch (Exception ex)
         {
@@ -62,11 +64,11 @@ public sealed partial class ConnectorsPage : UserControl
         }
 
         IReadOnlyList<McpConnectorInfo> connectors = service.GetConnectors();
-        Show(connectors, GoogleStatus, ConnectGoogleButton, DisconnectGoogleButton, google,
+        Show(connectors, GoogleStatus, ConnectGoogleButton, DisconnectGoogleButton, google, ConnectorSetup.GoogleNeeded,
             "Not connected — opens your browser to sign in", McpConnectorService.GmailId, McpConnectorService.GoogleDriveId);
-        Show(connectors, GitHubStatus, ConnectGitHubButton, DisconnectGitHubButton, github,
+        Show(connectors, GitHubStatus, ConnectGitHubButton, DisconnectGitHubButton, github, ConnectorSetup.GitHubMissing,
             "Not connected — opens browser device login", McpConnectorService.GitHubId);
-        Show(connectors, TodoistStatus, ConnectTodoistButton, DisconnectTodoistButton, todoist,
+        Show(connectors, TodoistStatus, ConnectTodoistButton, DisconnectTodoistButton, todoist, ConnectorSetup.TodoistNeeded,
             "Not connected — opens browser to sign in", McpConnectorService.TodoistId);
 
         // Only connected services are "active".
@@ -76,18 +78,19 @@ public sealed partial class ConnectorsPage : UserControl
             Active.Children.Add(new TextBlock { Text = "No services connected yet. Connect one above to use it in Chat.", Classes = { "note" } });
     }
 
-    private void Show(IReadOnlyList<McpConnectorInfo> connectors, TextBlock status, Button connect, Button disconnect, bool configured, string signedOut, params string[] ids)
+    private void Show(IReadOnlyList<McpConnectorInfo> connectors, TextBlock status, Button connect, Button disconnect, bool configured, string missing, string signedOut, params string[] ids)
     {
         McpConnectorInfo[] mine = connectors.Where(connector => ids.Contains(connector.Id) && connector.IsConnected).ToArray();
         bool connected = mine.Length > 0;
         string? account = mine.FirstOrDefault(connector => !string.IsNullOrWhiteSpace(connector.AccountLabel))?.AccountLabel;
-        status.Text = !connected ? configured ? signedOut : "OAuth app credentials missing — open OAuth app folder above"
+        status.Text = !connected ? configured ? signedOut : missing
             : account == null ? "Connected" : "Connected as " + account;
         status.Classes.Set("on", connected);
         connect.IsVisible = !connected;
         disconnect.IsVisible = connected;
         connect.IsEnabled = disconnect.IsEnabled = !_connecting;
-        connect.Content = _connecting ? "Connecting…" : "Connect";
+        connect.Content = _connecting ? "Connecting…" : configured || missing == ConnectorSetup.GitHubMissing ? "Connect" : "Set up…";
+        ToolTip.SetTip(connect, configured ? "Sign in with your browser" : "What to do before you can sign in");
     }
 
     private static Control StatusCard(McpConnectorInfo connector)
@@ -204,6 +207,14 @@ public sealed partial class ConnectorsPage : UserControl
         SetProgress($"GitHub code: {code}  (copied — paste it in the browser)");
         _ = PromptWindow.TellAsync(Owner, "GitHub device code",
             McpConnectorTexts.GitHubDeviceCode(code, parts.Length > 2 ? parts[2] : "https://github.com/login/device"));
+    }
+
+    /// <summary>Instead of a sign-in that cannot work: what the user needs first, and the folder to put it in.</summary>
+    private async Task ExplainAsync(string title, string steps)
+    {
+        if (await PromptWindow.ConfirmAsync(Owner, title, steps, "Open folder", "Close"))
+            await OpenFolderAsync();
+        Load();
     }
 
     private async Task OpenFolderAsync()

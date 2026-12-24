@@ -2,11 +2,13 @@
 # The part of linux-test.sh that runs as an ordinary user.
 #   linux-session.sh tests|gnome|kde|x11 OUTDIR            every step of a part
 #   linux-session.sh computer-gnome|computer-kde OUTDIR    Computer Use alone, live, at scale 100
+#   linux-session.sh package-gnome OUTDIR                  a published package, installed and used as a person does
 #   linux-session.sh one tests|gnome|kde|x11 OUTDIR SCALE  inside one message bus: a desktop at one scale
 PART=$1 OUT=$2
 [ "$1" = one ] && { PART=$2 OUT=$3 SCALE=$4; }
 COMPUTER= # computer-gnome and computer-kde: that desktop, with the live Computer Use run in place of the app.
-case $PART in computer-*) COMPUTER=1 PART=${PART#computer-} ;; esac
+PACKAGE= # package-gnome: that desktop, with the published package VERSION and its update to NEXT.
+case $PART in computer-*) COMPUTER=1 PART=${PART#computer-} ;; package-*) PACKAGE=1 PART=${PART#package-} ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1
 report() { echo "$1 $2: $3" | tee -a "$OUT/report.txt"; } # PASS|FAIL|SKIP|INFO name detail
@@ -562,6 +564,12 @@ one_scale() {
   python3 "$HERE/linux-desktop.py" shot "$PART" "$LOG/00-empty-desktop.png" > "$LOG/first-shot.txt" 2>&1 ||
     report FAIL "$SCALE/screenshot" "$(tail -1 "$LOG/first-shot.txt" | cut -c1-300)"
   if [ -n "$COMPUTER" ]; then computer_run; return; fi
+  if [ -n "$PACKAGE" ]; then
+    gsettings set org.gnome.desktop.interface toolkit-accessibility true
+    AXIOM_MANAGED_GATEWAY_URL=http://127.0.0.1:9/v1 AXIOM_TEST_DESKTOP=$PART timeout 560 python3 -W ignore "$HERE/linux-package.py" "$VERSION" "${NEXT:--}" "$OUT" > "$LOG/package.txt" 2>&1 ||
+      report FAIL package/script "ended with $?: $(tail -1 "$LOG/package.txt" | cut -c1-240)"
+    return
+  fi
   HAS_WPE=; ls /usr/lib*/libWPEWebKit-2.0.so.1 /usr/lib/*/libWPEWebKit-2.0.so.1 2> /dev/null | grep -q . && HAS_WPE=1
   # x = Avalonia on X11 (XWayland on a Wayland desktop), w = Avalonia's native Wayland backend.
   # gtk = WebKitGTK in a child window (what most computers get), gtkoffscreen = WebKitGTK drawn by Axiom, wpe = WPE WebKit.
@@ -597,7 +605,7 @@ if [ "$PART" = tests ]; then
 fi
 
 mkdir -p "$HOME/app" "$HOME/data"
-tar xzf "$REPO"/.out/Axiom-v1.18.0.1-linux-x64.tar.gz -C "$HOME/app" || { report FAIL package "no app package"; exit 0; }
+[ -n "$PACKAGE" ] || tar xzf "$REPO"/.out/Axiom-v1.18.0.1-linux-x64.tar.gz -C "$HOME/app" || { report FAIL package "no app package"; exit 0; }
 export APP="$HOME/app/Axiom"
 printf 'one\ntwo\n' > "$HOME/notes.md"; echo "A file that another program drags onto Axiom. It has enough letters to be read as text." > "$HOME/dropped.txt"
 espeak-ng -w "$HOME/spoken.wav" "$PHRASE" || report INFO voice "no speech synthesiser"
@@ -605,18 +613,19 @@ python3 "$HERE/fake_server.py" 18080 > "$OUT/server.log" 2>&1 & SERVER=$!
 export DEADLINE="${DEADLINE:-$(($(date +%s) + 840))}"
 SCALES="100 125 200"; NAMED=$PART
 [ -n "$COMPUTER" ] && { SCALES=100; NAMED=computer-$PART; }
+[ -n "$PACKAGE" ] && { SCALES=100; NAMED=package-$PART; }
 for SCALE in $SCALES; do
   # A fresh desktop for every scale, ended with everything it started.
   timeout -k 10 ${SCALE_SECONDS:-600} dbus-run-session -- sh "$0" one "$NAMED" "$OUT" $SCALE || report FAIL "$SCALE/session" "ended with $?"
-  pkill -u "$(id -u)" -f 'linux-desktop.py|gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|ksecretd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom' 2> /dev/null
+  pkill -u "$(id -u)" -f 'linux-desktop.py|gnome-shell|mutter|kwin_wayland|plasmashell|kded|kwalletd|ksecretd|Xwayland|Xvfb|openbox|pipewire|wireplumber|gnome-keyring|gsd-|xdg-desktop|xdg-document|at-spi|dbus-monitor|WebKit|/app/Axiom|/opt/Axiom' 2> /dev/null
   sleep 2; rm -f "$XDG_RUNTIME_DIR"/wayland-test* "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* /tmp/.X*-lock /tmp/.X11-unix/X* 2> /dev/null
 done
 
 if [ "$PART" = x11 ]; then # Real updates between real packages; the script makes its own virtual screens.
   if [ -e "$REPO"/.out/Axiom-v1.18.0.2-linux-x64.tar.gz ]; then
     timeout 600 sh "$HERE/update-test.sh" "$REPO/.out" "$OUT/updates" linux-x64 > "$OUT/updates.txt" 2>&1
-    for U in delta full bad-delta bad-full cut broken; do
-      case $U in delta | full) WANT="exactly version 1.18.0.2" ;; *) WANT=unchanged ;; esac
+    for U in delta full bad-delta bad-full cut broken final; do
+      case $U in final) WANT="exactly version 1.19.0" ;; delta | full) WANT="exactly version 1.18.0.2" ;; *) WANT=unchanged ;; esac
       # A bad or cut small package is followed by the full one, which is then expected to work.
       [ $U = bad-delta ] && WANT="exactly version 1.18.0.2"
       if grep -q "^$WANT" "$OUT/updates/$U.txt" 2> /dev/null; then report PASS "update/$U" "$WANT"

@@ -30,6 +30,8 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       only: ${{ inputs.only }}
+      version: ${{ inputs.version }}
+      next: ${{ inputs.next }}
   mac:
     if: inputs.system != 'linux'
     runs-on: macos-15
