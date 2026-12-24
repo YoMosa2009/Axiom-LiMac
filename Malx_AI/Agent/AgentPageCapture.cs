@@ -93,7 +93,9 @@ namespace Malx_AI.Agent
                             ? "The capture browser failed, not necessarily the page. Do not rebuild the page, download libraries or start a server "
                                 + "to work round it: check the file another way (read it back, or a syntax check) and finish, saying the visual check could not run. "
                             : "If the page comes from a local server, check that the server is running and answers this URL. ")
-                        + "No desktop windows were changed.");
+                        + "No desktop windows were changed.")
+                        // What the browser itself said, for the log and the tests; not for the model.
+                        { Data = { ["browser"] = browser.BrowserId + ": " + (stderr.Result.Length > 2000 ? stderr.Result[^2000..] : stderr.Result) } };
                 byte[] bytes = await File.ReadAllBytesAsync(png, deadline.Token).ConfigureAwait(false);
                 if (bytes.Length < 24 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
                     throw new InvalidOperationException("The background browser did not return a PNG image.");

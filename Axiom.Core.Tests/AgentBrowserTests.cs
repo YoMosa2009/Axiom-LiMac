@@ -212,9 +212,17 @@ public sealed class AgentBrowserTests
         Assert.SkipWhen(HeadlessBrowserSession.FindBrowser() == null, "No Chrome, Chromium, Edge or Brave on this computer.");
         string page = Path.Combine(_folder, "index.html");
         File.WriteAllText(page, "<!doctype html><title>Render</title><h1>Hello</h1>");
-        AgentScreenshot render = await AgentPageCapture.CaptureAsync(new Uri(page).AbsoluteUri, AgentScope.Folder(_folder), TestContext.Current.CancellationToken);
-        Assert.Contains(new Uri(page).AbsoluteUri, render.Description);
-        Assert.True(render.Width > 0 && render.PngBytes.Length > 100);
+        // Ten times on GitHub's computers: on a Mac there it failed once, with exit code 2 and no reason given.
+        var failures = new List<string>();
+        for (int i = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? 10 : 1; i > 0; i--)
+            try
+            {
+                AgentScreenshot render = await AgentPageCapture.CaptureAsync(new Uri(page).AbsoluteUri, AgentScope.Folder(_folder), TestContext.Current.CancellationToken);
+                Assert.Contains(new Uri(page).AbsoluteUri, render.Description);
+                Assert.True(render.Width > 0 && render.PngBytes.Length > 100);
+            }
+            catch (InvalidOperationException ex) { failures.Add($"{i}: {ex.Message}\n{ex.Data["browser"]}"); }
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 
     // ── Windows of other programs ───────────────────────────────────────
