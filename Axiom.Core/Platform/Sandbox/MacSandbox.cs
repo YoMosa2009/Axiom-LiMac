@@ -104,6 +104,8 @@ internal static unsafe class MacSandbox
                 {
                     _ = Libc.Kill(process, stop);
                     halted.Add(process);
+                    if (Ended.Count < 500)
+                        Ended.Enqueue($"{DateTime.UtcNow:HH:mm:ss} {process} {Name(process)}");
                 }
             }
             if (halted.Count == 0)
@@ -137,6 +139,15 @@ internal static unsafe class MacSandbox
 
     /// <summary>How often the system named a process that is older than the sandbox. For the tests: it must stay 0.</summary>
     internal static int Spared;
+
+    /// <summary>What was ended, by time, number and name. For the tests.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentQueue<string> Ended = new();
+
+    private static string Name(int id)
+    {
+        try { using var process = Process.GetProcessById(id); return process.ProcessName; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return "gone"; }
+    }
 
     private static bool StartedSince(Process process, DateTime since)
     {

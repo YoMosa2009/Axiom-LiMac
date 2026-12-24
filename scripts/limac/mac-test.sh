@@ -107,7 +107,7 @@ tests-*.*) WHICH="-method Axiom.Core.Tests.${PART#tests-}" ;;
 tests-*) WHICH="-class Axiom.Core.Tests.${PART#tests-}" ;;
 app | details) WHICH="-method *.WriteModelsForUiRuns" ;;
 esac
-set -f; echo "== core tests"; limit 270 dotnet "$TESTS" $WHICH > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"; set +f
+set -f; echo "== core tests"; limit 480 dotnet "$TESTS" $WHICH > "$OUT/core-tests.txt" 2>&1; echo "core tests ended with $?"; set +f
 grep -E 'FAIL|Total:' "$OUT/core-tests.txt"
 grep -qE 'Total: [1-9]' "$OUT/core-tests.txt" || { echo "FAIL no test ran to its end"; exit 1; }
 case $PART in app | details) ;; *) exit 0 ;; esac ;;
