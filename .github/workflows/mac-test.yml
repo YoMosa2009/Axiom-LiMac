@@ -44,7 +44,7 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
-        if: inputs.version == ''
+        if: inputs.version == '' || contains(inputs.only, 'signin')
         with:
           dotnet-version: 10.0.x
       - run: |

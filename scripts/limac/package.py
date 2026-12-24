@@ -146,6 +146,21 @@ def check_built_in(payload, address, connectors):
     print("  Sign-in built in for:", ", ".join(key[:-8] for key in connectors if key.endswith("ClientId")) or "no connector", flush=True)
 
 
+def check_clean(payload):
+    """Every copy starts as an empty app: no data, no logs, no switches for tests and no address of a test server."""
+    names = [name for name in files_of(payload) if re.search(r"(?i)\.(pdb|db|db-wal|db-shm|sqlite3?|log|bak|tmp|kvstate)$|(^|/)(chat_\d+|chats_index|branches_\d+|keys|workplace_[a-z_]+|agent_settings)\.json$", name)]
+    # .NET keeps the texts of a program as UTF-16 and the names of its types as plain letters.
+    marks = {"a switch for tests": ["AXIOM_DEV_", "AXIOM_UPDATE_FEED", "AXIOM_FEEDBACK_ENDPOINT"], "the address of a test server": ["127.0.0.1:18080", "localhost:18080"]}
+    for file in (path for path in payload.rglob("Axiom*.dll")):
+        data = file.read_bytes()
+        names += [f"{file.name} holds {what}" for what, texts in marks.items() if any(text.encode("utf-16-le") in data for text in texts)]
+        if b"DevScript" in data:
+            names.append(f"{file.name} obeys test scripts")
+    if names and not OPTIONS.dev_script:
+        raise SystemExit("this package is not a clean app: " + "; ".join(names))
+    print("  Clean app:", "no data, logs, test switches or test addresses" if not names else "NO, made for test runs", flush=True)
+
+
 def picture(size):
     from PIL import Image
     return Image.open(ROOT / "Malx_AI" / "Assets" / "AxiomAppIcon.png").convert("RGBA").resize((size, size), Image.LANCZOS)
@@ -308,6 +323,7 @@ def describe(path):
 def build(runtime, base, address, connectors):
     payload = build_payload(runtime)
     check_built_in(payload, address, connectors)
+    check_clean(payload)
     lines = [describe(archive(OUT / f"Axiom-v{VERSION}-{runtime}.tar.gz", payload))]
     if base:
         path, changes = delta(base, runtime)

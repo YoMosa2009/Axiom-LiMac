@@ -4,6 +4,7 @@
 # computer: Computer Use with a window of its own, Chrome and Safari;
 # PART sandbox and tests: the two halves of the tests, apart since a Mac was lost twice during them and said nothing;
 # app: the app itself; details and more: menus and small things in it; cloud: the Axiom Cloud account against the fake server; install: the Canvas attack and updates; download: a downloaded copy;
+# signin: which pages the connectors of the published test build VERSION open, without signing in;
 # dmg: the disk image, made here, or with VERSION from that published test build, whose image is then left in the results.
 OUT=$1 PART=$2; mkdir -p "$OUT"; cd "$(dirname "$0")/../.." || exit 1
 export NUGET_PACKAGES="$HOME/.nuget/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
@@ -62,6 +63,18 @@ find "$APP" -exec sh -c 'for F; do Q=$(xattr -p com.apple.quarantine "$F" 2> /de
 open "$APP" & sleep 25; screencapture -x "$OUT/2-started.png"
 if pgrep -fl "Axiom.app/Contents/MacOS/Axiom"; then echo "PASS it runs"; else echo "FAIL it does not run"; fi
 pkill -x Axiom; exit 0
+fi
+if [ "$PART" = signin ]; then
+WORK=$(mktemp -d); PAGE=https://github.com/YoMosa2009/Axiom-LiMac/releases
+dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
+TESTS=$(ls "$PWD"/Axiom.Core.Tests/bin/Debug/net*/Axiom.Core.Tests.dll | head -1)
+for R in osx-arm64 osx-x64; do
+  FILE=Axiom-v$VERSION-$R.tar.gz; curl -sSfL -o "$WORK/$FILE" "$PAGE/download/v$VERSION/$FILE" || exit 1
+  IS=$(shasum -a 256 "$WORK/$FILE" | cut -d' ' -f1); curl -sSfL "$PAGE/expanded_assets/v$VERSION" | grep -q "$IS" || { echo "FAIL $FILE differs from the page"; exit 1; }
+  mkdir "$WORK/$R"; tar xzf "$WORK/$FILE" -C "$WORK/$R"; echo "== $R"
+  AXIOM_PACKAGE_DIR="$WORK/$R/Axiom.app/Contents/Resources/app" limit 200 dotnet "$TESTS" -class Axiom.Core.Tests.PackagedSignInCheck -showLiveOutput 2>&1 | sed 's/.*\[OUTPUT\] //' | grep -vE '^ +at '
+done
+exit 0
 fi
 if [ "$PART" = computer ]; then # Computer Use with real programs, as far as this Mac's permissions go.
 dotnet build Axiom.Core.Tests -v quiet > "$OUT/build.txt" 2>&1 || { tail -30 "$OUT/build.txt"; exit 1; }
