@@ -12,7 +12,7 @@ namespace Axiom.Core.Tests;
 [Collection(nameof(PageCaptureTests))]
 public sealed class PageCaptureTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("axiom-page-").FullName;
+    private readonly string _folder = AgentScope.RealPath(Directory.CreateTempSubdirectory("axiom-page-").FullName); // macOS: /var is a link
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
@@ -22,7 +22,7 @@ public sealed class PageCaptureTests : IDisposable
         Assert.SkipWhen(HeadlessBrowserSession.FindBrowser() == null, "No Chrome, Chromium, Edge or Brave on this computer.");
         string page = Path.Combine(_folder, "index.html");
         File.WriteAllText(page, "<!doctype html><title>Render</title><h1>Hello</h1>");
-        // Ten times on GitHub's computers: on a Mac there it failed once, with exit code 2 and no reason given.
+        // Ten times on GitHub's computers: on a Mac there Chrome was once ended while closing, its picture already written.
         var failures = new List<string>();
         for (int i = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? 10 : 1; i > 0; i--)
         {
