@@ -10,7 +10,13 @@ public sealed partial class AppSession
     internal AxiomCloudAccount Account => _account ??= new(Cloud, Settings, Platform.Secrets, AxiomAccountClient.ConfiguredEndpoint())
     {
         SelectedModel = () => Engine.ModelId,
-        SelectModel = SelectModel,
+        SelectModel = id =>
+        {
+            SelectModel(id);
+            // Without the subscription, a key or a server, the model on this computer is what is left, as on Windows.
+            if (!Cloud.HasCredentialForModel(id) && Local.IsLoaded)
+                SelectLocalModel();
+        },
         OpenLink = Platform.Links.Open
     };
     private AxiomCloudAccount? _account;

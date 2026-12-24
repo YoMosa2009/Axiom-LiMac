@@ -1,6 +1,4 @@
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -83,19 +81,8 @@ internal sealed class CapabilityFlyout
     {
         Fill();
         _flyout.ShowAt(_button);
-        _ = Appear().RunAsync(_card);
+        Motion.Appear(_card, fromY: 14, milliseconds: 220);
     }
-
-    private static Animation Appear() => new()
-    {
-        Duration = TimeSpan.FromMilliseconds(220),
-        Easing = new CubicEaseOut(),
-        Children =
-        {
-            new KeyFrame { Cue = new Cue(0), Setters = { new Setter(Visual.OpacityProperty, 0d), new Setter(TranslateTransform.YProperty, 14d) } },
-            new KeyFrame { Cue = new Cue(1), Setters = { new Setter(Visual.OpacityProperty, 1d), new Setter(TranslateTransform.YProperty, 0d) } },
-        },
-    };
 
     /// <summary>The badge, the summary and, when open, the cards.</summary>
     public void Refresh()

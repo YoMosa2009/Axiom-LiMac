@@ -464,6 +464,7 @@ public sealed partial class WorkplacePage : UserControl
 
     private void FillTray()
     {
+        HashSet<string> shown = AttachmentChip.NamesIn(Tray);
         Tray.Children.Clear();
         IReadOnlyList<AttachmentReferenceEntry> index = _workspace.FileIndex();
         foreach ((WorkplaceFile file, AttachmentReferenceEntry entry) in _workspace.Files.Zip(index).Where(pair => pair.First.IsPending))
@@ -474,7 +475,10 @@ public sealed partial class WorkplacePage : UserControl
                 Number = entry.Number, Name = entry.Name, KindLabel = entry.KindLabel, IsImage = document.IsImage, PositionLabel = entry.PositionLabel,
                 SizeLabel = ChatDocumentContext.FormatAttachmentSize(document.FileSizeBytes), TotalCount = index.Count,
             };
-            Tray.Children.Add(new AttachmentChip(item, new ChatDocumentAttachment { Name = document.Name, Kind = document.Type, Base64Data = document.Base64Data }, Look("QuietButton"), () => _workspace.RemoveFile(file)));
+            var chip = new AttachmentChip(item, new ChatDocumentAttachment { Name = document.Name, Kind = document.Type, Base64Data = document.Base64Data }, Look("QuietButton"), () => _workspace.RemoveFile(file));
+            Tray.Children.Add(chip);
+            if (!shown.Contains(chip.FileName))
+                Motion.Appear(chip, fromY: 8, milliseconds: 200);
         }
         Tray.IsVisible = Tray.Children.Count > 0;
     }

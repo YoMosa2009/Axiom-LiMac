@@ -65,7 +65,7 @@ public sealed partial class CloudChatEngine
         return turn;
     }
 
-    private sealed record LoopResult(string Text, string Reasoning, OpenRouterTokenUsage? Usage);
+    private sealed record LoopResult(string Text, string Reasoning, OpenRouterTokenUsage? Usage, int ToolCalls);
 
     private async Task<LoopResult> RunToolLoopAsync(Turn turn, List<OpenRouterMessage> messages, string systemPrompt, bool thinking,
         Action<string> onToken, CancellationToken token)
@@ -88,7 +88,7 @@ public sealed partial class CloudChatEngine
         bool noMoreTools = false;
 
         LoopResult Result(OpenRouterChatResponse last) => new(cutOffText + last.Text,
-            string.Join("\n\n", reasoning.Where(part => !string.IsNullOrWhiteSpace(part)).Distinct(StringComparer.Ordinal)), last.Usage);
+            string.Join("\n\n", reasoning.Where(part => !string.IsNullOrWhiteSpace(part)).Distinct(StringComparer.Ordinal)), last.Usage, executed.Count);
 
         async Task<OpenRouterChatResponse> RequestAsync(bool withoutTools)
         {

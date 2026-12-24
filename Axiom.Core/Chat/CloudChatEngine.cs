@@ -123,7 +123,10 @@ public sealed partial class CloudChatEngine(OpenRouterChatService service)
             bool thinking = EffortPolicy.RequestsReasoning(ThinkingEnabled) && !turn.CanvasRequested;
             request.Add(new OpenRouterMessage("user", AddTurnContext(userText, history[..^1], persona, webContext, thinking), PreserveFullText: true,
                 ImageDataUrls: ChatDocumentContext.BuildImageDataUrls(pictures)));
+            (int earlier, int promptChars) = (request.Count - 1, request[^1].Text.Length);
             LoopResult result = await RunToolLoopAsync(turn, request, systemPrompt, thinking, OnToken, token).ConfigureAwait(false);
+            await BackendLogService.LogEventAsync("OpenRouterLatency",
+                $"Model:{service.ResolveModelLabel(ModelId)}\nThinking:{thinking}\nHistoryMessages:{earlier}\nPromptChars:{promptChars}\nToolCalls:{result.ToolCalls}\nElapsedMs:{clock.ElapsedMilliseconds}").ConfigureAwait(false);
             // A canvas page or SVG is checked, and fixed once if needed, before it is shown.
             string finalText = await PreflightCanvasAsync(userText, result.Text ?? string.Empty, token).ConfigureAwait(false);
             Settle(reply, finalText, result.Reasoning, stopped: false, result.Usage);

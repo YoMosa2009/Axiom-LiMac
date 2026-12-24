@@ -204,7 +204,10 @@ public sealed partial class MainWindow : Window
 
     private void ShowUpdate()
     {
+        bool opens = _updates.IsBannerOpen && !UpdateBanner.IsVisible;
         UpdateBanner.IsVisible = _updates.IsBannerOpen;
+        if (opens)
+            Motion.Appear(UpdateBanner, fromY: -24, milliseconds: 340);
         UpdateTitle.Text = _updates.Title;
         UpdateDetail.Text = _updates.Detail;
         UpdateAction.Content = _updates.Action;
@@ -243,6 +246,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowPage(Button tab)
     {
+        bool changed = !tab.Classes.Contains("active");
         foreach (Button other in new[] { ChatTab, WorkplaceTab, PersonaTab })
             other.Classes.Set("active", other == tab);
         ChatPage.IsVisible = tab == ChatTab;
@@ -253,6 +257,8 @@ public sealed partial class MainWindow : Window
         WorkplaceHost.IsVisible = tab == WorkplaceTab;
         if (_workplace != null)
             _workplace.IsVisible = tab == WorkplaceTab;
+        if (changed)
+            Motion.Appear(tab == ChatTab ? ChatPage : tab == PersonaTab ? Persona : WorkplaceHost, milliseconds: 160);
         // Persona keeps the chat list beside it, as on Windows.
         if (wasInWorkplace != InWorkplace)
             ShowSidebarFor(InWorkplace);
@@ -281,6 +287,8 @@ public sealed partial class MainWindow : Window
     {
         bool show = !Sidebar.IsVisible;
         SetSidebar(show);
+        if (show)
+            Motion.Appear(Sidebar, fromX: -24);
         _session.Settings.Set(SettingsStore.SidebarHiddenSetting, show ? "false" : "true");
     }
 
@@ -720,6 +728,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The files that go with the next message. Sent ones leave the tray and stay part of the conversation.</summary>
     private void FillTray()
     {
+        HashSet<string> shown = AttachmentChip.NamesIn(Tray);
         Tray.Children.Clear();
         List<ChatDocumentAttachment> files = _session.Chats.Current.AttachedDocuments;
         IReadOnlyList<AttachmentReferenceEntry> index = ChatDocumentContext.BuildChatAttachmentIndex(files);
@@ -735,7 +744,10 @@ public sealed partial class MainWindow : Window
                 PositionLabel = entry.PositionLabel,
                 TotalCount = index.Count,
             };
-            Tray.Children.Add(new AttachmentChip(item, file, Quiet, () => _session.Chats.RemoveFile(file)));
+            var chip = new AttachmentChip(item, file, Quiet, () => _session.Chats.RemoveFile(file));
+            Tray.Children.Add(chip);
+            if (!shown.Contains(chip.FileName))
+                Motion.Appear(chip, fromY: 8, milliseconds: 200);
         }
         Tray.IsVisible = Tray.Children.Count > 0;
         UpdateComposer();

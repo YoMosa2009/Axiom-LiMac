@@ -36,7 +36,12 @@ public sealed partial class SettingsPanel : UserControl
     }
 
     /// <summary>Settings always opens on Inference, as on Windows.</summary>
-    public void Load() => ShowPage("Inference");
+    public void Load()
+    {
+        ShowPage("Inference");
+        Motion.Appear(this);
+        Motion.Appear(Card, fromX: 28);
+    }
 
     internal void SetCompact(bool compact)
     {

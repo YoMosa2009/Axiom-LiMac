@@ -106,7 +106,7 @@ internal sealed partial class AgentWorkspace
             _compactionCard = null;
             divider.IsCompacting = false;
             divider.Content = notice.AfterOverflow && notice.Changed
-                ? $"The model's context was full. Compacted ~{AgentCompactionNotice.Short(notice.TokensBefore)} → ~{AgentCompactionNotice.Short(notice.TokensAfter)} tokens. Continuing the task."
+                ? $"The model's context was full. Compacted ~{AgentCompactionNotice.Short(notice.TokensBefore)} → ~{AgentCompactionNotice.Short(notice.TokensAfter)} tokens. Continuing your task."
                 : notice.Summary;
         });
         session.Compacted = description => _ = BackendLogService.LogEventAsync("ComputerAgent.Compaction",

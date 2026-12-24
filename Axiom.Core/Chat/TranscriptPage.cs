@@ -148,8 +148,8 @@ public static class TranscriptPage
 
           // ── Workplace cards ──
           // Whether a list is open is the reader's choice, so it survives every redraw of the card.
-          const fold = (key, open, name, summary) => {
-            const box = make('details', name), head = make('summary', '', summary); box.open = folds.has(key) ? folds.get(key) : open;
+          const fold = (key, open, name, summary, spoken) => {
+            const box = make('details', name), head = make('summary', '', summary); if (spoken) head.setAttribute('aria-label', spoken); box.open = folds.has(key) ? folds.get(key) : open;
             head.onclick = () => folds.set(key, !box.open); box.append(head); return box;
           };
           const icon = path => {
@@ -157,10 +157,10 @@ public static class TranscriptPage
             svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('aria-hidden', 'true'); line.setAttribute('d', path); svg.append(line); return svg;
           };
           function drawSteps(id, steps) {
-            const box = fold(steps.key, steps.open, 'steps', steps.summary);
+            const box = fold(steps.key, steps.open, 'steps', steps.summary, 'Steps the model took: ' + steps.summary);
             for (const row of steps.rows) {
               const line = make('div', 'step'); line.append(icon(row.icon));
-              if (row.detail) { const detail = fold(steps.key + '/' + row.detail.slice(0, 200), false, '', row.text); detail.append(make('div', '', row.detail)); line.append(detail); }
+              if (row.detail) { const detail = fold(steps.key + '/' + row.detail.slice(0, 200), false, '', row.text, 'Thinking process; open to read it'); detail.append(make('div', '', row.detail)); line.append(detail); }
               else {
                 const text = make('div');
                 if (row.picture) { const open = make('button', '', row.text); open.title = 'Open the picture'; open.onclick = () => post({ type: 'picture', id, source: row.picture }); text.append(open); }

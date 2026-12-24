@@ -14,8 +14,14 @@ internal sealed class AttachmentChip : Border
 {
     private const double TileSize = 52;
 
+    public string FileName { get; }
+
+    /// <summary>The files a tray shows, so that only a new one is animated when it is filled again.</summary>
+    public static HashSet<string> NamesIn(Panel tray) => tray.Children.OfType<AttachmentChip>().Select(chip => chip.FileName).ToHashSet();
+
     public AttachmentChip(AttachmentPreviewItem item, ChatDocumentAttachment file, Avalonia.Styling.ControlTheme quiet, Action onRemove)
     {
+        FileName = item.Name;
         CornerRadius = new CornerRadius(10);
         BorderThickness = new Thickness(1);
         Padding = new Thickness(4);
