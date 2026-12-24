@@ -68,6 +68,16 @@ def speech_models():
                 raise SystemExit(f"{name} did not match its SHA-256 and was deleted; run again")
 
 
+# .NET 10.0.12 does not start where only OpenSSL 4 is installed, such as Fedora 45; this version does.
+OLDEST_DOTNET = "10.0.16"
+
+
+def dotnet_version():
+    """The .NET that goes into the package: what this computer's SDK brings, or newer."""
+    known = subprocess.run(["dotnet", "msbuild", str(PROJECT), "-getProperty:BundledNETCoreAppPackageVersion"], capture_output=True, text=True, check=True).stdout.strip()
+    return max(known, OLDEST_DOTNET, key=lambda version: [int(part) for part in version.split(".")])
+
+
 def publish(runtime):
     if "musl" not in runtime:
         speech_models()
@@ -76,7 +86,7 @@ def publish(runtime):
         print("WARNING: no embedding model in Malx_AI/EmbeddingModels, so this package gets none", flush=True)
     folder = ROOT / ".cache" / "publish" / runtime
     shutil.rmtree(folder, ignore_errors=True)
-    subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none", f"-p:Version={VERSION}",
+    subprocess.run(["dotnet", "publish", str(PROJECT), "-c", "Release", "-r", runtime, "--self-contained", "-p:DebugType=none", f"-p:Version={VERSION}", f"-p:RuntimeFrameworkVersion={dotnet_version()}",
                     f"-p:TestBuild={str(OPTIONS.test).lower()}", f"-p:DevScript={str(OPTIONS.dev_script).lower()}",
                     "-o", str(folder), "-v", "q", "-clp:NoSummary;ErrorsOnly"], check=True)
     for litter in folder.rglob(".DS_Store"):  # came with three.js
@@ -147,6 +157,14 @@ def check_built_in(payload, address, connectors):
         raise SystemExit("the package holds a sign-in value that must not be in it: " + (", ".join(held) or "one of Google's"))
     print("  Axiom Cloud:", "address built in" if address else "not in this package", flush=True)
     print("  Sign-in built in for:", ", ".join(key[:-8] for key in connectors if key.endswith("ClientId")) or "no connector", flush=True)
+
+
+def check_dotnet(payload):
+    included = json.loads(next(payload.rglob("Axiom.runtimeconfig.json")).read_text(encoding="utf-8"))["runtimeOptions"]["includedFrameworks"]
+    version = next(item["version"] for item in included if item["name"] == "Microsoft.NETCore.App")
+    if [int(part) for part in version.split(".")] < [int(part) for part in OLDEST_DOTNET.split(".")]:
+        raise SystemExit(f"the package holds .NET {version}, older than {OLDEST_DOTNET}")
+    print("  .NET", version, flush=True)
 
 
 def check_clean(payload):
@@ -325,6 +343,7 @@ def describe(path):
 
 def build(runtime, base, address, connectors):
     payload = build_payload(runtime)
+    check_dotnet(payload)
     check_built_in(payload, address, connectors)
     check_clean(payload)
     lines = [describe(archive(OUT / f"Axiom-v{VERSION}-{runtime}.tar.gz", payload))]

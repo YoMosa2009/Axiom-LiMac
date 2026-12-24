@@ -13,6 +13,7 @@ using static Axiom.Core.Tests.FakeChatServer;
 namespace Axiom.Core.Tests;
 
 /// <summary>The connectors against a made-up Google, GitHub and Todoist on this computer. Nothing leaves it.</summary>
+[Collection("computer use")] // One of them runs it, and only one can run at a time.
 public sealed class ConnectorTests : IDisposable
 {
     private static readonly string AccessToken = "made-up-access-" + new string('a', 3000);
