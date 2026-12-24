@@ -110,7 +110,7 @@ if [ "$PART" = programs ]; then # Computer Use with real programs.
   runuser -u tester -- env HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" sh "$REPO/scripts/limac/programs-test.sh" "$OUT"
   chmod -R a+rX "$OUT"; cat "$OUT/report.txt"; exit 0
 fi
-runuser -u tester -- env VERSION="$VERSION_WANTED" NEXT="$NEXT_WANTED" HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \
+runuser -u tester -- env PUBLISHED="$VERSION_WANTED" PUBLISHED_NEXT="$NEXT_WANTED" HOME="$(getent passwd tester | cut -d: -f6)" USER=tester XDG_RUNTIME_DIR="/run/user/$TESTER" LANG=C.UTF-8 PATH="$PATH:/usr/sbin" \
   DEADLINE=$((START + 1140)) sh "$REPO/scripts/limac/linux-session.sh" "$PART" "$OUT"
 echo "session script ended with $?"
 chmod -R a+rX "$OUT"

@@ -7,7 +7,7 @@
 PART=$1 OUT=$2
 [ "$1" = one ] && { PART=$2 OUT=$3 SCALE=$4; }
 COMPUTER= # computer-gnome and computer-kde: that desktop, with the live Computer Use run in place of the app.
-PACKAGE= # package-gnome: that desktop, with the published package VERSION and its update to NEXT.
+PACKAGE= # package-gnome: that desktop, with the published package PUBLISHED and its update to PUBLISHED_NEXT.
 case $PART in computer-*) COMPUTER=1 PART=${PART#computer-} ;; package-*) PACKAGE=1 PART=${PART#package-} ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../.." && pwd)
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1
@@ -566,7 +566,7 @@ one_scale() {
   if [ -n "$COMPUTER" ]; then computer_run; return; fi
   if [ -n "$PACKAGE" ]; then
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
-    AXIOM_MANAGED_GATEWAY_URL=http://127.0.0.1:9/v1 AXIOM_TEST_DESKTOP=$PART timeout 560 python3 -W ignore "$HERE/linux-package.py" "$VERSION" "${NEXT:--}" "$OUT" > "$LOG/package.txt" 2>&1 ||
+    AXIOM_MANAGED_GATEWAY_URL=http://127.0.0.1:9/v1 AXIOM_TEST_DESKTOP=$PART timeout 560 python3 -W ignore "$HERE/linux-package.py" "$PUBLISHED" "${PUBLISHED_NEXT:--}" "$OUT" > "$LOG/package.txt" 2>&1 ||
       report FAIL package/script "ended with $?: $(tail -1 "$LOG/package.txt" | cut -c1-240)"
     return
   fi
