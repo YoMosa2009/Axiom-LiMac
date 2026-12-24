@@ -6,8 +6,8 @@ namespace Axiom.Desktop.Views;
 /// <summary>Settings › Cloud AI: signing in to Axiom Cloud, the free trial and the subscription.</summary>
 public sealed partial class AxiomCloudCard : UserControl
 {
-    private const string Terms = "https://github.com/YoMosa2009/Axiom/blob/main/TERMS.md";
-    private const string Privacy = "https://github.com/YoMosa2009/Axiom/blob/main/PRIVACY.md";
+    private const string Terms = "https://github.com/YoMosa2009/Axiom-Harness/blob/main/TERMS.md";
+    private const string Privacy = "https://github.com/YoMosa2009/Axiom-Harness/blob/main/PRIVACY.md";
 
     private AxiomCloudAccount? _account;
 

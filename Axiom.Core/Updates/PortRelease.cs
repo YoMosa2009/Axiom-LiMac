@@ -10,7 +10,7 @@ namespace Axiom.Core.Updates;
 /// </summary>
 internal static partial class PortRelease
 {
-    public const string PublicFeed = "https://api.github.com/repos/YoMosa2009/Axiom/releases/latest";
+    public const string PublicFeed = "https://api.github.com/repos/YoMosa2009/Axiom-Harness/releases/latest";
     /// <summary>Unfinished builds of the Linux and macOS edition, only for copies built with TestBuild=true.</summary>
     public const string TestFeed = "https://api.github.com/repos/YoMosa2009/Axiom-LiMac/releases?per_page=30";
 
